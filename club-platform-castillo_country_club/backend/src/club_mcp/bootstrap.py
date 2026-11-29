@@ -528,6 +528,35 @@ def build_runtime() -> Runtime:
     except Exception as exc:
         logger.warning("[bootstrap] AI Guardian (modelos) no evaluó el registry: %s", exc)
 
+    # Ola 5.3 (Q-IAC-03, ADR-0016): el guardian de MEMORIA y
+    # CONOCIMIENTO — tercera verificación en el punto de composición:
+    # la política de memoria (capas+TTL+detector PII MEM-02) y la
+    # política KG (cada categoría de ingesta del RAG con nivel de
+    # acceso y retención declarados) como artefactos versionados.
+    # Línea de falla individual: una categoría sin ley o un detector
+    # sin piso rompe CI nombrando capa+campo. Doctrina idéntica al
+    # 5.1/5.2: warning en dev, gate en CI, superficie intacta.
+    try:
+        from club_mcp.ai.memoria import MEMORIA_VERSION as _MEMV
+        from club_mcp.ai.memoria import verificar_memoria
+
+        veredicto_memoria = verificar_memoria()
+        if veredicto_memoria.permitido:
+            logger.info(
+                "[bootstrap] AI Guardian (memoria v%s): política VERDE — "
+                "%s · PII vetada · linaje obligatorio",
+                _MEMV,
+                veredicto_memoria.resumen(),
+            )
+        else:
+            logger.warning(
+                "[bootstrap] AI Guardian (memoria v%s): DENY — %s (CI lo bloquea)",
+                _MEMV,
+                veredicto_memoria.resumen(),
+            )
+    except Exception as exc:
+        logger.warning("[bootstrap] AI Guardian (memoria) no evaluó la política: %s", exc)
+
     # B0.5 — close the HITL loop
     for agent_name, tool_name, method_name in _EXECUTOR_BINDINGS:
         target = next((a for a in agents if a.agent_name == agent_name), None)
