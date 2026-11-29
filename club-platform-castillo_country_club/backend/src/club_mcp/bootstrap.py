@@ -239,6 +239,8 @@ def build_runtime() -> Runtime:
         # G12 byte a byte (smoke B0 intacto).
         from club_mcp.db.orm.repositories.llm_calls_repo import (
             LLMCallsRepository as _LLMCallsRepoORM,
+        )
+        from club_mcp.db.orm.repositories.llm_calls_repo import (
             TokenUsageLedgerPersistent as _LedgerORM,
         )
 
@@ -469,6 +471,30 @@ def build_runtime() -> Runtime:
         logger.info("Agent registered: %s (%d tools)", agent.agent_name, count)
 
     registry = AgentRegistry(agents)
+
+    # Ola 5.1 (Q-IAC-01, ADR-0014): el AI Guardian verifica la flota
+    # contra ai/manifest.py en el punto de composición — default-DENY.
+    # La flota vive en runtime; este es el punto de aplicación de su
+    # registro. Doctrina del gobierno (fabrica.py): el arranque NUNCA
+    # muere por el guardian, pero tampoco opera sin él — warning en
+    # dev; el gate de CI (test_manifest_flota) hace fallar el pipeline
+    # si la flota no valida. Superficie MCP intacta: 19/207/207.
+    try:
+        from club_mcp.ai.guardian import verificar_flota
+
+        veredicto_flota = verificar_flota(agentes=agents)
+        if veredicto_flota.permitido:
+            logger.info(
+                "[bootstrap] AI Guardian: flota VERDE — %s",
+                veredicto_flota.resumen(),
+            )
+        else:
+            logger.warning(
+                "[bootstrap] AI Guardian: flota DENY — %s (CI lo bloquea)",
+                veredicto_flota.resumen(),
+            )
+    except Exception as exc:
+        logger.warning("[bootstrap] AI Guardian no evaluó la flota: %s", exc)
 
     # B0.5 — close the HITL loop
     for agent_name, tool_name, method_name in _EXECUTOR_BINDINGS:
