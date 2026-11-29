@@ -28,6 +28,7 @@ Diseño (transporte centralizado, no try/except regados por método):
 Invarianza de contrato: los 6 consumidores actuales NO cambian firma ni
 tipo de retorno — sólo ganan resiliencia dentro de las mismas dicts.
 """
+
 from __future__ import annotations
 
 import asyncio
@@ -52,6 +53,7 @@ logger = logging.getLogger(__name__)
 # ══════════════════════════════════════════════════════════════════
 # CircuitBreaker — sin dependencias nuevas (asyncio.Lock)
 # ══════════════════════════════════════════════════════════════════
+
 
 class CircuitBreaker:
     """Circuit breaker por proveedor (estados estándar).
@@ -99,9 +101,7 @@ class CircuitBreaker:
         async with self._lock:
             self._failures.clear()
             if self._state != self.CLOSED:
-                logger.info(
-                    "CircuitBreaker[%s] HALF_OPEN→CLOSED (probe OK)", self.name
-                )
+                logger.info("CircuitBreaker[%s] HALF_OPEN→CLOSED (probe OK)", self.name)
                 self._state = self.CLOSED
 
     async def record_failure(self) -> None:
@@ -116,8 +116,7 @@ class CircuitBreaker:
         self._state = self.OPEN
         self._opened_at = now
         logger.warning(
-            "CircuitBreaker[%s] → OPEN tras %d fallos en %.0fs; "
-            "degradando a fallback por %.0fs",
+            "CircuitBreaker[%s] → OPEN tras %d fallos en %.0fs; degradando a fallback por %.0fs",
             self.name,
             len(self._failures),
             self.window_seconds,
@@ -136,6 +135,7 @@ class CircuitBreaker:
 # ══════════════════════════════════════════════════════════════════
 # OllamaFallback — settings fantasma se vuelve real
 # ══════════════════════════════════════════════════════════════════
+
 
 class OllamaFallback:
     """Cliente Ollama mínimo: settings ollama_host/ollama_fast_model."""
@@ -186,6 +186,7 @@ class OllamaFallback:
 # TokenUsageLedger — Q-LLM-02 contorno sin DB nueva
 # ══════════════════════════════════════════════════════════════════
 
+
 class TokenUsageLedger:
     """Acumula usage por día de proceso + presupuesto con umbrales.
 
@@ -206,9 +207,7 @@ class TokenUsageLedger:
             today = time.strftime("%Y-%m-%d")
             if today != self._today:
                 self._today, self._tokens, self._calls = today, 0, 0
-            self._tokens += int(usage.get("input_tokens", 0)) + int(
-                usage.get("output_tokens", 0)
-            )
+            self._tokens += int(usage.get("input_tokens", 0)) + int(usage.get("output_tokens", 0))
             self._calls += 1
             pct = self._tokens / self.daily_budget if self.daily_budget else 0.0
             signal = None
@@ -325,6 +324,19 @@ class ResilientClaudeService:
         el ledger lo persiste con la llamada. Sin él, comportamiento
         byte a byte el de antes (las llamadas sin spec quedan NULL:
         honestas, no inventadas).
+
+        Ola 5.2 (Q-IAC-02, MG-04): presupuesto POR REQUEST amarrado al
+        model_registry — ANTES del intento físico, el sobre de tokens
+        del pin resuelto decide: ``max_tokens`` + entrada estimada no
+        pueden exceder el sobre del modelo (fail-closed nombrando pin
+        + límite, sin LLM en el camino de decisión — la misma línea de
+        falla individual del guardian 5.1, ahora en la economía de
+        cada request). La llamada que excede el sobre NO consume SDK:
+        sale con ``budget_request`` explicando el rechazo. La
+        estimación de entrada es honesta y conservadora: system +
+        user + history en caracteres // 4 (la regla de oro de los
+        tokens para inglés/español de club) — nunca subestimar el
+        coste que el gobierno va a cobrar.
         """
         prompt_meta: dict[str, Any] | None = None
         if prompt_name is not None:
@@ -336,14 +348,73 @@ class ResilientClaudeService:
                 "version": spec.version,
                 "sha256": spec.sha256,
             }
+
+        # MG-04 (Ola 5.2): el sobre por request del pin VIVO — el
+        # gobierno del modelo decide ANTES del SDK. Un pin no
+        # registrado NO existe para el gobierno: default-DENY con el
+        # nombre del huérfano (resolver() lanza ValueError nombrándolo
+        # — el catch de abajo lo vuelve rechazo estructurado, no
+        # crash del flujo reactivo). ``getattr``: el contrato de
+        # _acall es la ORQUESTACIÓN — inners de prueba sin .model
+        # (object()) no gobiernan modelo, y el sobre default del
+        # registry los deja pasar sin romper el contrato RV-1.
+        entrada_estimada = (
+            len(system_prompt)
+            + len(user_prompt or "")
+            + sum(len(str(m.get("content", ""))) for m in (history or []))
+        ) // 4
+        pin_modelo: str | None = getattr(self.inner, "model", None)
+        try:
+            from club_mcp.ai.model_registry import resolver
+
+            spec_pin = resolver(pin_modelo)
+            sobre = spec_pin.presupuesto_request_tokens
+            if entrada_estimada + max_tokens > sobre:
+                logger.warning(
+                    "MG-04 presupuesto por request: %d entrada est. + %d "
+                    "salida > sobre %d del pin '%s' — request rechazado "
+                    "antes del SDK",
+                    entrada_estimada,
+                    max_tokens,
+                    sobre,
+                    spec_pin.pin,
+                )
+                return {
+                    "content": "",
+                    "usage": {"input_tokens": 0, "output_tokens": 0},
+                    "error": "budget_request_excedido",
+                    "budget_request": {
+                        "pin": spec_pin.pin,
+                        "entrada_estimada_tokens": entrada_estimada,
+                        "max_tokens": max_tokens,
+                        "sobre_tokens": sobre,
+                        "mensaje": (
+                            f"el request excede el sobre de {sobre} tokens "
+                            f"del pin '{spec_pin.pin}' (entrada est. "
+                            f"{entrada_estimada} + salida {max_tokens}) — "
+                            "reducir contexto o max_tokens"
+                        ),
+                    },
+                }
+            pin_modelo = spec_pin.pin
+        except ValueError as exc:
+            # default-DENY del registry: pin no gobernado — rechazo
+            # nombrado, no crash (la flota sigue sirviendo tools; el
+            # CI de model_registry es el gate que impide llegar aquí).
+            logger.warning("MG-04 default-DENY del model_registry: %s", exc)
+            return {
+                "content": "",
+                "usage": {"input_tokens": 0, "output_tokens": 0},
+                "error": "modelo_no_registrado",
+                "budget_request": {"mensaje": str(exc)},
+            }
+
         last_exc: Exception | None = None
         for attempt in range(1, self.max_attempts + 1):
             if not await self.breaker.allow():
                 break
             try:
-                response = await self._attempt(
-                    system_prompt, user_prompt, max_tokens, history
-                )
+                response = await self._attempt(system_prompt, user_prompt, max_tokens, history)
                 await self.breaker.record_success()
                 content = response.content[0].text if response.content else ""
                 usage = {
@@ -356,6 +427,14 @@ class ResilientClaudeService:
                 out = {"content": content, "usage": usage}
                 if budget:
                     out["budget_alert"] = budget
+                # Ola 5.2 (Q-IAC-02): el pin que gobernó la llamada
+                # viaja en el dict EXTERIOR (como budget_alert — el
+                # contrato RV-1 de usage EXACTO queda intacto: las
+                # 2 llaves + prompt opcional). llm_calls ya persiste
+                # su columna model; esto expone el pin GOBERNADO al
+                # caller para evidencia sin tocar el ledger viejo.
+                if pin_modelo is not None:
+                    out["pin_modelo"] = pin_modelo
                 return out
             except Exception as exc:
                 last_exc = exc
@@ -382,9 +461,7 @@ class ResilientClaudeService:
         # agotados intentos o circuito abierto → fallback Ollama
         if self.use_fallback and self.fallback is not None:
             try:
-                fb = await self.fallback.chat(
-                    system_prompt, user_prompt or "", max_tokens
-                )
+                fb = await self.fallback.chat(system_prompt, user_prompt or "", max_tokens)
                 fb["degraded"] = True
                 fb["provider_error"] = str(last_exc) if last_exc else "circuit_open"
                 logger.warning(
@@ -416,14 +493,11 @@ class ResilientClaudeService:
             f"Usuario actual: {user_name} (rol: {user_role}). "
             f"Ajusta el nivel de detalle según el rol."
         )
-        result = await self._acall(
-            context, user_message, 2048, history, prompt_name=prompt_name
-        )
+        result = await self._acall(context, user_message, 2048, history, prompt_name=prompt_name)
         if result.get("error"):
             return {
                 "content": (
-                    "Lo siento, hubo un error procesando tu solicitud. "
-                    "Por favor intenta de nuevo."
+                    "Lo siento, hubo un error procesando tu solicitud. Por favor intenta de nuevo."
                 ),
                 "stop_reason": "error",
                 "usage": result["usage"],
@@ -442,9 +516,7 @@ class ResilientClaudeService:
         max_tokens: int = 2048,
         prompt_name: str | None = None,
     ) -> dict[str, Any]:
-        return await self._acall(
-            system_prompt, user_prompt, max_tokens, prompt_name=prompt_name
-        )
+        return await self._acall(system_prompt, user_prompt, max_tokens, prompt_name=prompt_name)
 
     async def generate_json(
         self,
@@ -454,9 +526,7 @@ class ResilientClaudeService:
         fallback: Any = None,
         prompt_name: str | None = None,
     ) -> dict[str, Any]:
-        result = await self._acall(
-            system_prompt, user_prompt, max_tokens, prompt_name=prompt_name
-        )
+        result = await self._acall(system_prompt, user_prompt, max_tokens, prompt_name=prompt_name)
         if result.get("error"):
             return fallback if fallback is not None else {"error": result["error"]}
         content = result["content"]
@@ -488,9 +558,8 @@ class ResilientClaudeService:
 # wiring — bootstrap inyecta el resilient en lugar del plano
 # ══════════════════════════════════════════════════════════════════
 
-def build_resilient_claude_service(
-    inner: Any, *, use_fallback: bool = True
-) -> ClaudeServiceLike:
+
+def build_resilient_claude_service(inner: Any, *, use_fallback: bool = True) -> ClaudeServiceLike:
     """Factory usada por bootstrap.py (y tests).
 
     G12.1: tipada contra el Protocol (unión de los 7 métodos) — el

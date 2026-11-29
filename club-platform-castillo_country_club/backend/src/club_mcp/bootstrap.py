@@ -20,6 +20,7 @@ HITL closure (B0.5): _EXECUTOR_BINDINGS registers post-approval
 executors on the shared ApprovalEngine — approving now EXECUTES.
 Verified seed only; remaining pairs land with their batches.
 """
+
 from __future__ import annotations
 
 import importlib
@@ -108,6 +109,7 @@ def _load_repo_class(repo_key: str) -> type:
             return attr
     # P2-C3h b0t: fallback — convención de nombre + escaneo del módulo
     from importlib import import_module as _b0t_import
+
     _b0t_mod = None
     _b0t_err = None
     try:
@@ -118,7 +120,11 @@ def _load_repo_class(repo_key: str) -> type:
         _b0t_parts = [p.title() if not p.isdigit() else p for p in repo_key.split("_")]
         _b0t_base = "".join(_b0t_parts)
         _b0t_strip = repo_key[:-5] if repo_key.endswith("_repo") else repo_key
-        _b0t_base2 = "".join(p.title() if not p.isdigit() else p for p in _b0t_strip.split("_")) if _b0t_strip else _b0t_base
+        _b0t_base2 = (
+            "".join(p.title() if not p.isdigit() else p for p in _b0t_strip.split("_"))
+            if _b0t_strip
+            else _b0t_base
+        )
         _b0t_cands = []
         for _b0t_s in (_b0t_base, _b0t_base2 + "Repo", _b0t_base2 + "Repository", _b0t_base2):
             if _b0t_s and _b0t_s not in _b0t_cands:
@@ -128,8 +134,11 @@ def _load_repo_class(repo_key: str) -> type:
             if isinstance(_b0t_cls, type):
                 return _b0t_cls
         _b0t_defined = sorted(
-            _n for _n, _v in vars(_b0t_mod).items()
-            if isinstance(_v, type) and _v.__module__ == _b0t_mod.__name__ and not _n.startswith("_")
+            _n
+            for _n, _v in vars(_b0t_mod).items()
+            if isinstance(_v, type)
+            and _v.__module__ == _b0t_mod.__name__
+            and not _n.startswith("_")
         )
         if len(_b0t_defined) == 1:
             return getattr(_b0t_mod, _b0t_defined[0])
@@ -137,9 +146,7 @@ def _load_repo_class(repo_key: str) -> type:
             f"Repository class not found for '{repo_key}' in {module_name}"
             f" (candidatas: {_b0t_cands}; clases definidas: {_b0t_defined})"
         )
-    raise LookupError(
-        f"Repository module not found for '{repo_key}': {module_name} ({_b0t_err})"
-    )
+    raise LookupError(f"Repository module not found for '{repo_key}': {module_name} ({_b0t_err})")
 
 
 def _agent_class(module_name: str) -> type:
@@ -164,14 +171,9 @@ def _bind_executor(agent: BaseAgent, method_name: str) -> Callable:
     """
     method = getattr(agent, method_name, None)
     if method is None:
-        raise AttributeError(
-            f"{agent.agent_name} no tiene el método '{method_name}'"
-        )
+        raise AttributeError(f"{agent.agent_name} no tiene el método '{method_name}'")
     sig = inspect.signature(method)
-    free = [
-        p for p in sig.parameters.values()
-        if p.kind not in (p.VAR_POSITIONAL, p.VAR_KEYWORD)
-    ]
+    free = [p for p in sig.parameters.values() if p.kind not in (p.VAR_POSITIONAL, p.VAR_KEYWORD)]
     if len(free) == 1:
         only = free[0].name
 
@@ -386,9 +388,7 @@ def build_runtime() -> Runtime:
                 DocumentIntelligenceRepository as _DocIntelRepoORM,
             )
 
-            return _DocIntelRepoORM(
-                _persist_engine, claude_service=claude_service
-            )
+            return _DocIntelRepoORM(_persist_engine, claude_service=claude_service)
         if key == "ml_intelligence_repo":
             # Ola 2.1-decimonovena: READ-ONLY cross-domain — Q-PER-01
             # CERRADO (0 repos in-memory). El swap es un data-layer:
@@ -452,7 +452,8 @@ def build_runtime() -> Runtime:
                 kwargs[pname] = None
                 logger.warning(
                     "[bootstrap] %s.%s sin resolución explícita — None",
-                    cls.__name__, pname,
+                    cls.__name__,
+                    pname,
                 )
         agents.append(cls(**kwargs))
         logger.info("[bootstrap] agente cableado: %s", agents[-1].agent_name)
@@ -496,6 +497,37 @@ def build_runtime() -> Runtime:
     except Exception as exc:
         logger.warning("[bootstrap] AI Guardian no evaluó la flota: %s", exc)
 
+    # Ola 5.2 (Q-IAC-02, ADR-0015): el guardian del MODEL REGISTRY —
+    # mismo punto de composición, segunda verificación: los 6 agentes
+    # LLM del manifest declaran un pin; el registry debe gobernar ese
+    # pin con stage vivo y JOIN agente↔modelo honesto. Línea de falla
+    # individual extendida al gobierno de modelos: editar sin bump de
+    # REGISTRY_VERSION rompe CI nombrando pin+campo. Doctrina idéntica
+    # al 5.1: warning en dev, gate en CI, superficie intacta.
+    try:
+        from club_mcp.ai.model_registry import (
+            REGISTRY_VERSION as _REGV,
+        )
+        from club_mcp.ai.model_registry import (
+            verificar_registry,
+        )
+
+        fallos_registry = verificar_registry()
+        if fallos_registry:
+            logger.warning(
+                "[bootstrap] AI Guardian (modelos v%s): registry DENY — %s (CI lo bloquea)",
+                _REGV,
+                fallos_registry[0].detalle,
+            )
+        else:
+            logger.info(
+                "[bootstrap] AI Guardian (modelos v%s): registry VERDE — "
+                "pins gobernados · flota LLM amarrada",
+                _REGV,
+            )
+    except Exception as exc:
+        logger.warning("[bootstrap] AI Guardian (modelos) no evaluó el registry: %s", exc)
+
     # B0.5 — close the HITL loop
     for agent_name, tool_name, method_name in _EXECUTOR_BINDINGS:
         target = next((a for a in agents if a.agent_name == agent_name), None)
@@ -508,14 +540,18 @@ def build_runtime() -> Runtime:
             )
             logger.info(
                 "[bootstrap] executor HITL: %s.%s → %s",
-                agent_name, tool_name, method_name,
+                agent_name,
+                tool_name,
+                method_name,
             )
         except AttributeError as exc:
             logger.warning("[bootstrap] executor omitido: %s", exc)
 
     logger.info(
         "Runtime listo: %d agentes · %d tools · %d executores HITL",
-        len(agents), total_tools, len(_EXECUTOR_BINDINGS),
+        len(agents),
+        total_tools,
+        len(_EXECUTOR_BINDINGS),
     )
     return Runtime(
         agents=agents,
@@ -536,4 +572,3 @@ def get_runtime() -> Runtime:
     if _RUNTIME is None:
         _RUNTIME = build_runtime()
     return _RUNTIME
-
