@@ -1,7 +1,7 @@
 # MASTER_CHECKPOINT.md — Project State & Execution Plan
 ## Castillo Country Club · Intelligence Platform 2027
 ### Level 6+ Agency · Apple/Xiaomi Production Grade
-### Version: 9.38 · Generación G43 (retro vanguardia Ola 3 absorbida — RV-1 prompt_sha256 en llm_calls: deuda ADR-0009 PAGADA, el registro de costo LLM ES registro de evidencia golden · RV-2 blindaje determinista del RAG: la fusión RRF pineada como álgebra exacta y el cross-encoder por contrato, sin modelo ni red · GAP DV-001 CERRADO — Olas 5-6 ejecutables tras el gate S44 de papers) · Date: 2026-11-28
+### Version: 9.39 · Generación G45 (OLA 5 COMPLETA absorbida — Q-IAC 01-04 CERRADOS: la IA de la plataforma queda REGISTRADA (manifest 19 agentes · 207 tools) · LIMITADA (registry de pins + presupuesto por request MG-04 pre-SDK) · con MEMORIA GOBERNADA (ley de memoria: PII vetada UY, linaje obligatorio, TTL por capas, KG 8 categorías con ley) · EVALUABLE EN RAI (manifest 7 pilares × NIST AI RMF × 23 evidencias vivas, veredicto sellado al ledger) · cuatro guardianes AI en el arranque · runs #95-#98 VERDES 5/5) · Date: 2026-11-30
 ### Updates: G9 — absorción serie B1-B6 (504b53d · 207 tools · 818
 ###          tests), P0 utilities + gate verify-build-css v1.0.0,
 ###          manifest v3.8.0 (0004), §3.7 NUEVO, §14/§15 re-escritos;
@@ -84,6 +84,25 @@
 ###          YAML sin comillas) · approvals +
 ###          ledger hash-chain R-6 + spans
 ###          OTel R-1 · ADR-0007)
+###          G45 — OLA 5 COMPLETA absorbida (era IaC
+###          charter §5.5 guía G44 · Q-IAC-01..04
+###          CERRADOS: ai/manifest+guardian (19/207
+###          espejo vivo, línea de falla individual ·
+###          ADR-0014) · model_registry con pins
+###          inmutables + promoción como acto de
+###          gobierno (golden+four-eyes+ledger) + MG-04
+###          presupuesto pre-SDK (ADR-0015) · memoria
+###          con ley: PII vetada UY fail-closed, la
+###          memoria del error como ciudadana del
+###          ledger (linaje obligatorio, default-DENY),
+###          TTL por capas + KG 8 categorías (ADR-0016)
+###          · rai.manifest 7 pilares × NIST AI RMF ×
+###          23 evidencias vivas, veredicto sellado al
+###          MISMO ledger (ADR-0017) · cuatro guardianes
+###          AI en el arranque · runs #95-#98 VERDES
+###          5/5 · pytest 1276→1439 · superficie
+###          19/207/207 INTACTA · Ola 6 ejecutable con
+###          charter y búsquedas dirigidas G45);
 ###          G43 — retro vanguardia Ola 3 absorbida
 ###          (RV-1 prompt_sha256 en llm_calls — deuda
 ###          ADR-0009 PAGADA, el registro de costo LLM
@@ -4496,6 +4515,34 @@ para "PRODUCTION GRADE 2027" — todo lo demás sí puede esperar.
             además el retrieval del RAG que alimentaría
             respuestas futuras]
 
+═══ P2 · ERA IAC — OLA 5 (charter §5.5 guía G44 · CERRADA runs #95-#98) ═══
+  Q-IAC-01  ✅ CERRADO (Ola 5.1 · 0081 · 4bdece4 · run #95):
+            ai/manifest.py AgenteSpec frozen + FLOTA 19/207 espejo
+            del árbol + MANIFEST_VERSION=1 + ai/guardian.py
+            verificar_flota default-DENY con línea de falla
+            individual (agente+campo+tool) + primer guardian AI en
+            bootstrap · suite 36 · ADR-0014.
+  Q-IAC-02  ✅ CERRADO (Ola 5.2 · 0082 · e776b29 · run #96):
+            ai/model_registry.py pins inmutables (alias de ciclo de
+            vida VETADOS) + promoción canary→default como veredicto
+            sellado (golden VERDE adjunto + four-eyes + evento al
+            ledger) + MG-04 presupuesto por request ANTES del SDK ·
+            línea de falla registry↔manifest · suite 29 · ADR-0015.
+  Q-IAC-03  ✅ CERRADO (Ola 5.3 · 0083 · bba29e4 · run #97):
+            ai/memoria.py 3 capas con presupuesto y TTL perezoso +
+            MEM-02 detector PII determinista UY (fail-closed
+            nombrando entidad+span) + MEM-03 memoria del error con
+            autor arnés/veredicto + linaje al ledger (default-DENY
+            sin linaje) + POLITICA_KG v1 (8 categorías con nivel+
+            retención) · suite 58 · ADR-0016.
+  Q-IAC-04  ✅ CERRADO (Ola 5.4 · 0084 · b09e9a2 · run #98):
+            ai/rai.py RAI_VERSION=1 · 7 pilares × NIST AI RMF × 23
+            evidencias vivas verificadas por existencia+veredicto —
+            la evaluación no se autodeclara, se demuestra ·
+            registrar_veredicto_rai (actor rai-guardian · evento
+            veredicto_rai · sin PII) al MISMO ledger · EU AI Act
+            Art. 9-15 como vanguardia · suite 40 · ADR-0017.
+
 ═══ P2 · GOBERNANZA BACKEND (cerrar el perímetro — #66) ═══
   Q-GOV-01  guardian backend-aware: checks X-29+ consumiendo
             BACKEND_REGISTRY (manifest §16) — drift backend = error,
@@ -4544,6 +4591,6 @@ CONTEO: P0=4 · P1=6 · P2=8 · P3=9 → 27 ítems (matemática explícita).
 
 ---
 
-END OF MASTER_CHECKPOINT.md v9.38 · Generación G43 (sincronizada con
-MASTER_BASE.md v9.38 y MASTER_CHECKLIST.md v9.38
+END OF MASTER_CHECKPOINT.md v9.39 · Generación G45 (sincronizada con
+MASTER_BASE.md v9.39 y MASTER_CHECKLIST.md v9.39
 

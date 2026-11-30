@@ -1,7 +1,7 @@
 # MASTER_BASE.md — Session Startup & Work Protocol
 ## Castillo Country Club · Intelligence Platform 2027
 ### Level 6+ Agency · Apple/Xiaomi Production Grade
-### Version: 9.38 · Generación G43 (retro vanguardia Ola 3 absorbida — RV-1 prompt_sha256 en llm_calls: deuda ADR-0009 PAGADA, el registro de costo LLM ES registro de evidencia golden · RV-2 blindaje determinista del RAG: la fusión RRF pineada como álgebra exacta y el cross-encoder por contrato, sin modelo ni red · GAP DV-001 CERRADO — Olas 5-6 ejecutables tras el gate S44 de papers) · Date: 2026-11-28
+### Version: 9.39 · Generación G45 (OLA 5 COMPLETA absorbida — Q-IAC 01-04 CERRADOS: la IA de la plataforma queda REGISTRADA (manifest 19 agentes · 207 tools) · LIMITADA (registry de pins + presupuesto por request MG-04 pre-SDK) · con MEMORIA GOBERNADA (ley de memoria: PII vetada UY, linaje obligatorio, TTL por capas, KG 8 categorías con ley) · EVALUABLE EN RAI (manifest 7 pilares × NIST AI RMF × 23 evidencias vivas, veredicto sellado al ledger) · cuatro guardianes AI en el arranque · runs #95-#98 VERDES 5/5) · Date: 2026-11-30
 ### Source: G8 + Serie B1-B6 (504b53d: migración MCP real · 207 tools ·
 ###          gate CSS post-build P0) + Self-Audit G9 (#74-#82 → CHECKPOINT §0.3)
 
@@ -1530,7 +1530,19 @@ aditivo) · G43/RV-1: flujo _acall
 reactivo — usage["prompt"] con
 prompt_name/version/sha256 del spec
 VIVO, toda llamada amarrada al golden
-set (deuda ADR-0009 PAGADA)
+set (deuda ADR-0009 PAGADA) · G45/OLA
+5 COMPLETA (era IaC): manifest+guardian
+(19 agentes · 207 tools espejo vivo,
+línea de falla individual) +
+model_registry (pins inmutables ·
+promoción con golden+four-eyes+ledger ·
+MG-04 presupuesto pre-SDK) + memoria
+con ley (PII vetada UY · memoria del
+error con linaje · TTL por capas · KG 8
+categorías) + rai (7 pilares × NIST AI
+RMF × 23 evidencias vivas · veredicto
+sellado al ledger) — cuatro guardianes
+AI en el arranque
 │   ├── api/                      ← FastAPI routes (5 routers)
 │   ├── auth/                     ← JWT, RBAC 196/196, middleware
 │   │                               (secreto JWT hardcodeado → Q-SEC-01)
@@ -1603,7 +1615,7 @@ set (deuda ADR-0009 PAGADA)
 │                                   prompt_name · prompt_version ·
 │                                   prompt_sha256 — G43/RV-1, deuda
 │                                   ADR-0009: el costo ES evidencia)
-├── tests/unit/                   ← 29+3+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1 archivos · 1276 tests PASSED
+├── tests/unit/                   ← 29+3+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1+1 archivos · 1439 tests PASSED
 │                                   (808 def + 16 parametrizados + 173
 │                                   persistencia write-restart-read —
                                    B2/B3/B4 33 + Q-SEC 19 + Ola 2.1 3
@@ -1635,7 +1647,10 @@ set (deuda ADR-0009 PAGADA)
                                    backtesting 57 + Ola 4.4 puerto/CLI
                                    41 + G43/RV-1 llm_calls prompt
                                    evidence 12 + G43/RV-2 rag hybrid
-                                   RRF determinism 23)
+                                   RRF determinism 23 + Ola 5.1
+                                   manifest+guardian 36 + Ola 5.2
+                                   model_registry 29 + Ola 5.3
+                                   memoria+KG 58 + Ola 5.4 rai 40)
 └── scripts/smoke_b0.py           ← gate ejecutable B0 (39/39 runtime · 207)
 
 frontend/tools/                   ← Automation (estado real G9)
@@ -1946,7 +1961,7 @@ Estado P2-C3 / gate B0          CHECKPOINT        §3.6 + §14 (G8)
 
 ---
 
-END OF MASTER_BASE.md v9.38 · Generación G43 (sincronizada con
-MASTER_CHECKPOINT.md v9.38 y MASTER_CHECKLIST.md v9.38
+END OF MASTER_BASE.md v9.39 · Generación G45 (sincronizada con
+MASTER_CHECKPOINT.md v9.39 y MASTER_CHECKLIST.md v9.39
 
 

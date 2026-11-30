@@ -1,7 +1,7 @@
 # MASTER_CHECKLIST.md — Validation Gates & Standards
 ## Castillo Country Club · Intelligence Platform 2027
 ### Level 6+ Agency · Apple/Xiaomi Production Grade
-### Version: 9.38 · Generación G43 (retro vanguardia Ola 3 absorbida — RV-1 prompt_sha256 en llm_calls: deuda ADR-0009 PAGADA, el registro de costo LLM ES registro de evidencia golden · RV-2 blindaje determinista del RAG: la fusión RRF pineada como álgebra exacta y el cross-encoder por contrato, sin modelo ni red · GAP DV-001 CERRADO — Olas 5-6 ejecutables tras el gate S44 de papers) · 180 checks · ZERO tolerance
+### Version: 9.39 · Generación G45 (OLA 5 COMPLETA absorbida — Q-IAC 01-04 CERRADOS: la IA de la plataforma queda REGISTRADA (manifest 19 agentes · 207 tools) · LIMITADA (registry de pins + presupuesto por request MG-04 pre-SDK) · con MEMORIA GOBERNADA (ley de memoria: PII vetada UY, linaje obligatorio, TTL por capas, KG 8 categorías con ley) · EVALUABLE EN RAI (manifest 7 pilares × NIST AI RMF × 23 evidencias vivas, veredicto sellado al ledger) · cuatro guardianes AI en el arranque · runs #95-#98 VERDES 5/5) · 180 checks · ZERO tolerance
 ### Updates: G9 — §16.1/§16.3 regenerados al estado real del repo
 ###          (504b53d: manifest v3.8.0 · VI v3.3.0 · guardian v4.1.3 ·
 ###          NEW verify-build-css v1.0.0 · smoke 207 · pytest 818);
@@ -12,6 +12,83 @@
 
 
 
+## CHANGELOG G45 (v9.38 → v9.39)
+
+OLA 5 COMPLETA (charter §5.5 guía G44,
+era IaC) — Q-IAC-01..04 CERRADOS EN
+TIERRA, runs #95-#98 VERDES 5/5:
+- Q-IAC-01 (0081 · 4bdece4 · run #95):
+  ai/manifest.py — registro declarativo
+  de la flota: AgenteSpec frozen (19
+  agentes · 207 tools, espejo VIVO del
+  árbol) + MANIFEST_VERSION=1 + sha256
+  determinista · ai/guardian.py —
+  verificar_flota default-DENY con LÍNEA
+  DE FALLA INDIVIDUAL (agente+campo+tool
+  nombrados) · primer guardian AI en el
+  arranque (warning dev · gate CI) ·
+  suite 36 · ADR-0014 · pytest
+  1276→1312.
+- Q-IAC-02 (0082 · e776b29 · run #96):
+  ai/model_registry.py — REGISTRY_VERSION
+  =1 + ModelSpec con pin inmutable (alias
+  latest/stable/prod VETADOS — resolver()
+  = @champion) + máquina de estados
+  canary→default→deprecated con PROMOCIÓN
+  COMO ACTO DE GOBIERNO (golden VERDE
+  adjunto + four-eyes umbral 0 USD +
+  evento promocion_modelo al ledger) ·
+  MG-04 presupuesto por request ANTES del
+  SDK (sobre ⇒ budget_request_excedido
+  con 0 tokens, nombrando pin+límite) ·
+  línea de falla registry↔manifest ·
+  suite 29 · ADR-0015 · pytest 1312→1341.
+- Q-IAC-03 (0083 · bba29e4 · run #97):
+  ai/memoria.py — MEMORIA_VERSION=1 +
+  3 capas con presupuesto (trabajo/
+  episódica con TTL perezoso por último
+  acceso/error inmutable) · MEM-02:
+  detector PII determinista con
+  reconocedores UY (cédula · RUT · +598
+  · deny-list — doctrina Presidio sin
+  dependencia, fail-closed nombrando
+  entidad+span) · MEM-03: la memoria del
+  error como CIUDADANA DEL LEDGER —
+  registrar_leccion exige autor arnés/
+  veredicto + hash del evento fuente;
+  sin linaje verificable NO entra al
+  contexto (default-DENY) · POLITICA_KG
+  v1: 8 categorías VIVAS con nivel mínimo
+  + retención · suite 58 · ADR-0016 ·
+  pytest 1341→1399.
+- Q-IAC-04 (0084 · b09e9a2 · run #98):
+  ai/rai.py — RAI_VERSION=1 + manifest
+  de los 7 pilares del charter
+  (accountability/transparencia/
+  privacidad/seguridad/fairness/robustez/
+  auditoría) mapeados al ciclo NIST AI
+  RMF (Gobernar/Mapear/Medir/Gestionar)
+  con 23 EVIDENCIAS VIVAS del árbol —
+  la evaluación NO se autodeclara: se
+  demuestra (pilar sin evidencia = falsa
+  compliance que rompe CI nombrando
+  pilar+campo) · registrar_veredicto_rai:
+  actor rai-guardian · evento
+  veredicto_rai · sin PII · sellado al
+  MISMO ledger de gobierno (compliance
+  portable) · EU AI Act Art. 9-15 como
+  vanguardia (~13 meses antes del reloj
+  Digital Omnibus) · suite 40 ·
+  ADR-0017 · pytest 1399→1439.
+- Estado: pytest 1276→1439 monótono ·
+  superficie MCP INTACTA 19/207/207 en
+  TODA la era · MC 13/13 (v9.39) ·
+  cuatro guardianes AI en el arranque
+  (flota · registry · memoria · RAI ·
+  warning dev · gate CI) · ADRs
+  0014-0017 · Ola 6 (red-team + evals)
+  ejecutable con charter §5.5 y buscadas
+  las dirigidas de apertura en G45.
 ## CHANGELOG G43 (v9.37 → v9.38)
 
 RETRO VANGUARDIA OLA 3 — RV-1 + RV-2
@@ -2560,5 +2637,5 @@ Frontend files                 1163          find G8 (digest G7 = 1.151 — delt
 
 ---
 
-END OF MASTER_CHECKLIST.md v9.38 · Generación G43 (sincronizada con
-MASTER_BASE.md v9.38 y MASTER_CHECKPOINT.md v9.38
+END OF MASTER_CHECKLIST.md v9.39 · Generación G45 (sincronizada con
+MASTER_BASE.md v9.39 y MASTER_CHECKPOINT.md v9.39
