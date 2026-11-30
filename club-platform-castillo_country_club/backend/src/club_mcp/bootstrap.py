@@ -557,6 +557,37 @@ def build_runtime() -> Runtime:
     except Exception as exc:
         logger.warning("[bootstrap] AI Guardian (memoria) no evaluó la política: %s", exc)
 
+    # Ola 5.4 (Q-IAC-04, ADR-0017): el guardian de RAI — cuarta
+    # verificación en el punto de composición: el manifest RAI con
+    # los 7 pilares (accountability/transparencia/privacidad/
+    # seguridad/fairness/robustez/auditoría) mapeados al ciclo NIST
+    # AI RMF, cada pilar con evidencia VIVA del árbol (módulo+
+    # símbolos) verificada por existencia + veredicto. La
+    # evaluación no se autodeclara: se demuestra — un pilar sin
+    # evidencia ejecutable es falsa compliance y rompe CI nombrando
+    # pilar+campo. Doctrina idéntica al 5.1/5.2/5.3: warning en
+    # dev, gate en CI, superficie intacta.
+    try:
+        from club_mcp.ai.rai import RAI_VERSION as _RAIV
+        from club_mcp.ai.rai import evaluar_rai
+
+        veredicto_rai = evaluar_rai()
+        if veredicto_rai.permitido:
+            logger.info(
+                "[bootstrap] AI Guardian (RAI v%s): manifest VERDE — "
+                "%s · evidencia verificada contra el árbol",
+                _RAIV,
+                veredicto_rai.resumen(),
+            )
+        else:
+            logger.warning(
+                "[bootstrap] AI Guardian (RAI v%s): DENY — %s (CI lo bloquea)",
+                _RAIV,
+                veredicto_rai.resumen(),
+            )
+    except Exception as exc:
+        logger.warning("[bootstrap] AI Guardian (RAI) no evaluó el manifest: %s", exc)
+
     # B0.5 — close the HITL loop
     for agent_name, tool_name, method_name in _EXECUTOR_BINDINGS:
         target = next((a for a in agents if a.agent_name == agent_name), None)
