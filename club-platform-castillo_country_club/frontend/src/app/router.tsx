@@ -135,6 +135,9 @@ const RecommendationsDashboard = lazy(() =>
 // AI / ML
 const MLDashboardPage = lazy(() => import("@/shared/components/ml/MLDashboardPage"));
 const AISystemPage = lazy(() => import("@/features/ai-system/AISystemPage"));
+// Fase 2.1 (Q-FE-01 · ADR-0024): el panel de confianza — la pantalla
+// insignia del gobierno de IA (badge con recibo + acta + skills).
+const TrustPage = lazy(() => import("@/features/trust/TrustPage"));
 
 // Operations
 const OperationsDashboard = lazy(() => import("@/features/operations/OperationsDashboard"));
@@ -198,6 +201,18 @@ export const router = createBrowserRouter([
           <ErrorBoundary level="route">
             <PermissionGate roles={["ADMIN"]}>
               <AISystemPage />
+            </PermissionGate>
+          </ErrorBoundary>
+        ),
+      },
+      {
+        // Fase 2.1 (Q-FE-01): el panel de confianza — ADMIN/JUNTA (la
+        // pantalla que la junta muestra al auditor: badge con recibo).
+        path: "admin/confianza",
+        element: (
+          <ErrorBoundary level="route">
+            <PermissionGate roles={["ADMIN", "JUNTA"]}>
+              <TrustPage />
             </PermissionGate>
           </ErrorBoundary>
         ),

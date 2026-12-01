@@ -19,9 +19,10 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from club_mcp.agents.base import BaseAgent
-from club_mcp.api.routes import agents, auth, chat, health
+from club_mcp.api.routes import agents, auth, chat, gobierno, health
 from club_mcp.api.routes.documents import router as documents_router
 from club_mcp.registry import AgentRegistry
+
 
 logger = logging.getLogger(__name__)
 
@@ -109,6 +110,12 @@ def create_api_app(
     app.include_router(chat.router, prefix="/api/chat", tags=["chat"])
     app.include_router(health.router, prefix="/api", tags=["health"])
     app.include_router(documents_router, prefix="/api/documents", tags=["documents"])
+    # Fase 2.1 (Q-FE-01 · ADR-0024): el puente de CONFIANZA — el panel
+    # consume los artefactos reales del gobierno (acta de arranque ·
+    # skills atestadas · verificación del tercero). READ-ONLY por
+    # diseño; endpoint bridge, NO tool MCP (superficie 19/207/207
+    # intacta — charter Fase 2).
+    app.include_router(gobierno.router, prefix="/api/gobierno", tags=["gobierno"])
 
     logger.info(
         "API app created: %d agents, %d tools",

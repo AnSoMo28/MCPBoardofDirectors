@@ -1,7 +1,7 @@
 # MASTER_CHECKLIST.md — Validation Gates & Standards
 ## Castillo Country Club · Intelligence Platform 2027
 ### Level 6+ Agency · Apple/Xiaomi Production Grade
-### Version: 9.42 · Generación G48 (SKILLS OPERATIVAS GOBERNADAS — Q-SK-01 CERRADO: el conocimiento procedural del club nace CIUDADANO DE PRIMERA CLASE del gobierno · 6 skills operativas (aplicar-parche · responder-hit-red-team · rotar-pin-modelo · renovar-presupuesto · exportar-bundle-evidencia · atender-solicitud-tercero) con front-matter versionado y sha256 en el índice LEY (INDICE.json) · guardian skills del acta de arranque pasa de 'ausente' a VERDE — las skills viajan en el MISMO evento que flota/pins/memoria/RAI/constitución · «¿qué sabía hacer?» se responde con el mismo artefacto que «¿qué estaba cargado?» (ADR-0023 · secuencia 6.5→6.6 completada) · runs #104-#108 esperados) · Date: 2026-12-01
+### Version: 9.43 · Generación G48 (FASE 2 ARRANCADA — Q-FE-01 CERRADO: el panel de confianza, la PRIMERA PANTALLA INSIGNIA — el gobierno de IA con cara visible · endpoint /api/gobierno/confianza READ-ONLY que sirve el ACTA completa (6 guardianes con sha del canon vivo + skills atestadas + comandos de verificación del tercero) — UNA SOLA FUENTE: medir_arranque, el frontend no puede desincronizarse del acta · feature trust/ (TrustBadge con afirmación honesta por partial-success + checklist dinámica + skills + audit trail) · patrones BD-5 aplicados (Dynamic Checklist · Audit Trail · trust calibration · partial success) · ruta admin/confianza ADMIN/JUNTA · ADR-0024 · run #110 esperado) · Date: 2026-12-01
 ### Updates: G9 — §16.1/§16.3 regenerados al estado real del repo
 ###          (504b53d: manifest v3.8.0 · VI v3.3.0 · guardian v4.1.3 ·
 ###          NEW verify-build-css v1.0.0 · smoke 207 · pytest 818);
@@ -43,8 +43,8 @@ runs #100-#103 VERDES 5/5:
   (fail-closed) · v1 (4.4) INTACTO retrocompatible
   · CLI tercero +2 checks · PUERTO_VERSION=2 ·
   suite 30 · ADR-0021 · reporte de cierre Olas 5-6
-  · pytest 1538→1591.
-- Estado: pytest 1439→1591 monótono · superficie
+  · pytest 1538→1599.
+- Estado: pytest 1439→1599 monótono · superficie
   19/207/207 INTACTA · MC 13/13 v9.40 · ADRs
   0018-0021 · la cadena exportable queda COMPLETA:
   prompt→llamada→veredicto→familia→raíz, verificada
@@ -2675,5 +2675,5 @@ Frontend files                 1163          find G8 (digest G7 = 1.151 — delt
 
 ---
 
-END OF MASTER_CHECKLIST.md v9.42 · Generación G48 (sincronizada con
+END OF MASTER_CHECKLIST.md v9.43 · Generación G48 (sincronizada con
 MASTER_BASE.md v9.40 y MASTER_CHECKPOINT.md v9.40

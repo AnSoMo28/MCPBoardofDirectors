@@ -1,7 +1,7 @@
 # MASTER_CHECKPOINT.md — Project State & Execution Plan
 ## Castillo Country Club · Intelligence Platform 2027
 ### Level 6+ Agency · Apple/Xiaomi Production Grade
-### Version: 9.42 · Generación G48 (SKILLS OPERATIVAS GOBERNADAS — Q-SK-01 CERRADO: el conocimiento procedural del club nace CIUDADANO DE PRIMERA CLASE del gobierno · 6 skills operativas (aplicar-parche · responder-hit-red-team · rotar-pin-modelo · renovar-presupuesto · exportar-bundle-evidencia · atender-solicitud-tercero) con front-matter versionado y sha256 en el índice LEY (INDICE.json) · guardian skills del acta de arranque pasa de 'ausente' a VERDE — las skills viajan en el MISMO evento que flota/pins/memoria/RAI/constitución · «¿qué sabía hacer?» se responde con el mismo artefacto que «¿qué estaba cargado?» (ADR-0023 · secuencia 6.5→6.6 completada) · runs #104-#108 esperados) · Date: 2026-12-01
+### Version: 9.43 · Generación G48 (FASE 2 ARRANCADA — Q-FE-01 CERRADO: el panel de confianza, la PRIMERA PANTALLA INSIGNIA — el gobierno de IA con cara visible · endpoint /api/gobierno/confianza READ-ONLY que sirve el ACTA completa (6 guardianes con sha del canon vivo + skills atestadas + comandos de verificación del tercero) — UNA SOLA FUENTE: medir_arranque, el frontend no puede desincronizarse del acta · feature trust/ (TrustBadge con afirmación honesta por partial-success + checklist dinámica + skills + audit trail) · patrones BD-5 aplicados (Dynamic Checklist · Audit Trail · trust calibration · partial success) · ruta admin/confianza ADMIN/JUNTA · ADR-0024 · run #110 esperado) · Date: 2026-12-01
 ### Updates: G9 — absorción serie B1-B6 (504b53d · 207 tools · 818
 ###          tests), P0 utilities + gate verify-build-css v1.0.0,
 ###          manifest v3.8.0 (0004), §3.7 NUEVO, §14/§15 re-escritos;
@@ -102,7 +102,7 @@
 ###          tercero checks 7+8 · ADR-0021 · DV-003
 ###          evaluado y resuelto por decisión) ·
 ###          reporte de cierre Olas 5-6 · runs
-###          #100-#108 VERDES 5/5 · pytest 1439→1591 ·
+###          #100-#110 VERDES 5/5 · pytest 1439→1599 ·
 ###          superficie 19/207/207 INTACTA · MC 13/13);
 ###          G45 — OLA 5 COMPLETA absorbida (era IaC
 ###          charter §5.5 guía G44 · Q-IAC-01..04
@@ -333,8 +333,8 @@ EN TIERRA, runs #100-#103 VERDES 5/5:
   ledger del bundle acción+seq+hash · inteligencia
   estructural) · PUERTO_VERSION=2 · suite 30 ·
   ADR-0021 · reporte de cierre Olas 5-6 · pytest
-  1538→1591.
-- Estado: pytest 1439→1591 monótono · superficie
+  1538→1599.
+- Estado: pytest 1439→1599 monótono · superficie
   MCP INTACTA 19/207/207 en TODA la era · MC 13/13
   (v9.40) · ADRs 0018-0021 · la familia de
   veredictos queda EXPORTABLE: un tercero re-deriva
@@ -4672,6 +4672,6 @@ CONTEO: P0=4 · P1=6 · P2=8 · P3=9 → 27 ítems (matemática explícita).
 
 ---
 
-END OF MASTER_CHECKPOINT.md v9.42 · Generación G48 (sincronizada con
+END OF MASTER_CHECKPOINT.md v9.43 · Generación G48 (sincronizada con
 MASTER_BASE.md v9.40 y MASTER_CHECKLIST.md v9.40
 
