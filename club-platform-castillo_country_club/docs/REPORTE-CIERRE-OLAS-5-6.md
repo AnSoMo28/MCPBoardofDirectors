@@ -78,8 +78,8 @@ se invalida, se extiende.
 | DV-003 | La CLI standalone duplica constantes del módulo (precio documentado de la portabilidad H-11; drift blindado por test). **Evaluado en 6.4: permanece por decisión.** | ADR-0021 §alternativas |
 | — | Muestreo EN LÍNEA del tráfico llm_calls con juez LLM pineado (MG-04) + context recall. El hard-gate mide patrones deterministas primero. | ADR-0020 §deuda |
 | — | Exportación del registry de pins 5.2 como cuarto componente del bundle (hoy viaja citado por el veredicto_evals). | ADR-0021 §deuda |
-| DV-006 | `arranque_guardianes` al ledger en cada boot — decisión del propietario, no deuda (el arranque es read-only por diseño). | ADR-0017 §6 |
-| H-4 | **merge `audit/p2c3 → master`** — la recomendación vigente: UN solo merge de la era IaC completa, ahora que la Ola 6 cerró. Es decisión del propietario. | guía G45 §6 |
+| DV-006 | ~~`arranque_guardianes` al ledger en cada boot~~ **CERRADA en Ola 6.5 (Q-DV-06 · ADR-0022): el acta de arranque se mide y se sella — los 6 guardianes con su sha del canon vivo viajan en el mismo ledger y, con el puerto v3, bajo la misma raíz Merkle del bundle.** | ADR-0022 |
+| H-4 | ~~**merge `audit/p2c3 → master`**~~ **CERRADO (2026-12-01): fast-forward puro de la era IaC completa a master (run #106 VERDE — la primera corrida de CI sobre master en la historia del repo; parche 0090: el workflow ahora dispara sobre master).** | guía G45 §6 · MERGE-H4 |
 
 ## 5 · LA VISIÓN QUE ABRE (2027)
 

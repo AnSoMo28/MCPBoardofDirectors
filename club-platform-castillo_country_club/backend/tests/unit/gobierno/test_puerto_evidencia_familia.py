@@ -126,7 +126,9 @@ def _canon(obj: object) -> str:
 class TestFamiliaCompleta:
     def test_el_formato_es_v2_y_la_version_del_puerto_bumpea(self) -> None:
         assert FORMATO_BUNDLE_V2 == "gobierno-evidencia-v2"
-        assert PUERTO_VERSION == 2
+        # v3 (Ola 6.5 · ADR-0022): el acta de arranque como componente
+        # — bump de puerto, la ley del corpus que solo crece.
+        assert PUERTO_VERSION == 3
 
     def test_bundle_v2_lleva_familia_e_inteligencia(self) -> None:
         b = _bundle_familia()

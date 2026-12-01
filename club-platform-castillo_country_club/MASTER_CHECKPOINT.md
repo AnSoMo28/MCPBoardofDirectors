@@ -1,7 +1,7 @@
 # MASTER_CHECKPOINT.md — Project State & Execution Plan
 ## Castillo Country Club · Intelligence Platform 2027
 ### Level 6+ Agency · Apple/Xiaomi Production Grade
-### Version: 9.40 · Generación G46 (OLA 6 COMPLETA absorbida — Q-RT-01/02 + Q-EV-01/02 CERRADOS: la IA de la plataforma queda ATACADA (banco OWASP LLM 2025 v2 con recibos Merkle + orquestador donde el atacante PAGA del MISMO MG-04 con factura de tokens) · MEDIDA (evals con golden de genealogía sellada DV-005, el dataset ES subgrafo verificable del ledger · pisos 85/70/70) · TESTIFICADA (bundle v2: los TRES veredictos de la familia con sus recibos + flota + RAI bajo la MISMA raíz Merkle) · runs #100-#103 VERDES 5/5) · Date: 2026-12-01
+### Version: 9.41 · Generación G47 (ARRANQUE AUDITABLE — Q-DV-06 CERRADO: la deuda DV-006 se convierte en decisión tomada · el acta `arranque_guardianes` sella al ledger los SEIS guardianes de la era en t=0 (flota 19/207 · modelos+pins · memoria · RAI · constitución · skills) cada uno con su sha del canon VIVO · puerto v3: el acta viaja en el MISMO bundle bajo la MISMA raíz Merkle (cadena exportable completa arranque→gobierno→familia→raíz) · CLI standalone verificar_arranque.py (stdlib puro, el tercero re-deriva offline) · bootstrap SELLA ya no solo loggea · ADR-0022 · runs #104-#107 esperados) · Date: 2026-12-01
 ### Updates: G9 — absorción serie B1-B6 (504b53d · 207 tools · 818
 ###          tests), P0 utilities + gate verify-build-css v1.0.0,
 ###          manifest v3.8.0 (0004), §3.7 NUEVO, §14/§15 re-escritos;
@@ -102,7 +102,7 @@
 ###          tercero checks 7+8 · ADR-0021 · DV-003
 ###          evaluado y resuelto por decisión) ·
 ###          reporte de cierre Olas 5-6 · runs
-###          #100-#103 VERDES 5/5 · pytest 1439→1568 ·
+###          #100-#107 VERDES 5/5 · pytest 1439→1576 ·
 ###          superficie 19/207/207 INTACTA · MC 13/13);
 ###          G45 — OLA 5 COMPLETA absorbida (era IaC
 ###          charter §5.5 guía G44 · Q-IAC-01..04
@@ -333,8 +333,8 @@ EN TIERRA, runs #100-#103 VERDES 5/5:
   ledger del bundle acción+seq+hash · inteligencia
   estructural) · PUERTO_VERSION=2 · suite 30 ·
   ADR-0021 · reporte de cierre Olas 5-6 · pytest
-  1538→1568.
-- Estado: pytest 1439→1568 monótono · superficie
+  1538→1576.
+- Estado: pytest 1439→1576 monótono · superficie
   MCP INTACTA 19/207/207 en TODA la era · MC 13/13
   (v9.40) · ADRs 0018-0021 · la familia de
   veredictos queda EXPORTABLE: un tercero re-deriva
@@ -4672,6 +4672,6 @@ CONTEO: P0=4 · P1=6 · P2=8 · P3=9 → 27 ítems (matemática explícita).
 
 ---
 
-END OF MASTER_CHECKPOINT.md v9.40 · Generación G46 (sincronizada con
+END OF MASTER_CHECKPOINT.md v9.41 · Generación G47 (sincronizada con
 MASTER_BASE.md v9.40 y MASTER_CHECKLIST.md v9.40
 

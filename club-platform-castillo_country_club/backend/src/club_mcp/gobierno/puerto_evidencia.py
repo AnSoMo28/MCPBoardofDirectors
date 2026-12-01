@@ -69,6 +69,17 @@ raíz Merkle:
   contra los hashes que ya viven en los módulos, sin confiar en el
   bundle.
 
+V3 (Ola 6.5 · Q-DV-06 · ADR-0022 — EL ARRANQUE BAJO LA RAÍZ): el
+bundle exporta también el ACTA DE ARRANQUE — el evento
+``arranque_guardianes`` del ledger viaja como componente ``arranque``
+con su canon verificado (los 6 guardianes medidos en t=0: flota ·
+modelos · memoria · RAI · constitución · skills, cada uno con su sha
+del canon vivo). La cadena exportable queda completa de PUNTA A
+PUNTA: arranque → gobierno → familia → raíz. Auto-detección honesta
+idéntica a la de v2: el formato lo decide lo que el ledger CONTIENE —
+sin acta de arranque, v1/v2 como siempre (la historia no se invalida,
+se extiende).
+
 La verificación (módulo y CLI standalone) re-deriva TODO: los hashes
 de los componentes nuevos, la raíz Merkle que ahora amarra también la
 familia, y la correspondencia veredicto ↔ evento del ledger DENTRO
@@ -103,10 +114,12 @@ from club_mcp.gobierno.politicas import ACCION_REGISTRO
 
 # ── Constantes versionadas ────────────────────────────────────────
 
-PUERTO_VERSION = 2
+PUERTO_VERSION = 3
 """Versión del PUERTO (bump obligatorio en toda extensión — la ley
 del corpus que solo crece). v2 (Ola 6.4): familia de veredictos con
-recibos + registro de inteligencia bajo la misma raíz."""
+recibos + registro de inteligencia bajo la misma raíz. v3 (Ola 6.5):
+el acta de arranque como componente — la cadena exportable de punta a
+punta: arranque → gobierno → familia → raíz."""
 
 FORMATO_BUNDLE = "gobierno-evidencia-v1"
 """El formato de NACIMIENTO del puerto (Ola 4.4 — gobierno desnudo).
@@ -120,10 +133,18 @@ misma raíz Merkle. ``emitir()`` lo elige SOLO cuando la familia está
 COMPLETA (auto-detección honesta: el formato describe lo que el
 ledger contiene, no lo que el emisor promete)."""
 
+FORMATO_BUNDLE_V3 = "gobierno-evidencia-v3"
+"""El bundle con ARRANQUE ATTESTADO (Ola 6.5 · ADR-0022 · Q-DV-06):
+el acta ``arranque_guardianes`` viaja como componente verificado bajo
+la misma raíz. Se elige SOLO cuando el ledger contiene el acta Y la
+familia completa — sin arranque, v2; sin familia, v1 (cada era suma,
+ninguna invalida)."""
+
 NOMBRE_CONSTITUCION = "constitucion"
 NOMBRE_LEDGER = "ledger"
 NOMBRE_FAMILIA = "familia_veredictos"
 NOMBRE_INTELIGENCIA = "inteligencia"
+NOMBRE_ARRANQUE = "arranque"
 PREFIJO_ESPEJO = "espejo/"
 PREFIJO_INFORME = "informe/"
 
@@ -268,10 +289,10 @@ class ManifiestoEvidencia:
             d = json.loads(texto)
         except json.JSONDecodeError as e:
             raise EvidenciaError(f"manifiesto ilegible: {e}") from e
-        if d.get("formato") not in (FORMATO_BUNDLE, FORMATO_BUNDLE_V2):
+        if d.get("formato") not in (FORMATO_BUNDLE, FORMATO_BUNDLE_V2, FORMATO_BUNDLE_V3):
             raise EvidenciaError(
                 f"formato {d.get('formato')!r} ∉ "
-                f"{{{FORMATO_BUNDLE!r}, {FORMATO_BUNDLE_V2!r}}}"
+                f"{{{FORMATO_BUNDLE!r}, {FORMATO_BUNDLE_V2!r}, {FORMATO_BUNDLE_V3!r}}}"
             )
         try:
             return cls(
@@ -394,8 +415,11 @@ class BundleEvidencia:
                 f"v{man.constitucion_version} sha {man.constitucion_sha[:16]}…"
             )
         # (5) v2: familia de veredictos COMPLETA y amarrada al ledger del bundle
-        if man.formato == FORMATO_BUNDLE_V2:
+        if man.formato in (FORMATO_BUNDLE_V2, FORMATO_BUNDLE_V3):
             _verificar_familia_componente(por_nombre, ledger)
+        # (6) v3: acta de arranque amarrada al ledger del bundle
+        if man.formato == FORMATO_BUNDLE_V3:
+            _verificar_arranque_componente(por_nombre, ledger)
         return cls(manifiesto=man, constitucion=const, componentes=tuple(por_nombre[n] for n in sorted(por_nombre)))
 
 
@@ -446,6 +470,77 @@ def _verificar_familia_componente(
                 f"evento seq={ev.seq} dice accion={ev.accion!r} hash "
                 f"{ev.hash[:16]}… ≠ registro {v['hash'][:16]}…"
             )
+
+
+def _verificar_arranque_componente(
+    por_nombre: dict[str, ComponenteEvidencia],
+    ledger: LedgerGobierno,
+) -> None:
+    """(6) El acta de arranque v3 — verificada contra el ledger del bundle.
+
+    Fail-closed total: el componente ``arranque`` debe existir, traer
+    el canon del acta (los 6 guardianes medidos), AMARRAR al evento
+    ``arranque_guardianes`` del ledger DENTRO del mismo bundle (seq +
+    acta_sha256 recalculados) y el canon debe calzar con el sha
+    sellado. Un acta que afirme un arranque que el ledger no contiene
+    es una historia inventada — bundle inválido.
+    """
+    from club_mcp.gobierno.arranque import ACCION_ARRANQUE, acta_de_evento
+
+    comp = por_nombre.get(NOMBRE_ARRANQUE)
+    if comp is None:
+        raise EvidenciaError(
+            "bundle v3 sin componente arranque — no es evidencia de "
+            "arranque atestado (falta el componente)"
+        )
+    try:
+        d = json.loads(comp.contenido)
+        seq = int(d["seq"])
+        acta_sha = str(d["acta_sha256"])
+    except (json.JSONDecodeError, KeyError, TypeError, ValueError) as e:
+        raise EvidenciaError(f"acta de arranque ilegible: {e}") from e
+    eventos = {ev.seq: ev for ev in ledger.eventos()}
+    try:
+        ev = eventos[seq]
+    except KeyError as e:
+        raise EvidenciaError(
+            f"acta de arranque apunta a seq={seq} que NO existe en el "
+            "ledger del bundle"
+        ) from e
+    if ev.accion != ACCION_ARRANQUE:
+        raise EvidenciaError(
+            f"acta de arranque apunta a seq={seq} pero el evento es "
+            f"{ev.accion!r} — no es un acta de arranque"
+        )
+    if ev.detalles.get("acta_sha256") != acta_sha:
+        raise EvidenciaError(
+            f"acta de arranque no amarra al ledger: sha declarado "
+            f"{acta_sha[:16]}… ≠ evento {str(ev.detalles.get('acta_sha256'))[:16]}…"
+        )
+    # el canon del componente debe SER el acta del evento (round-trip)
+    try:
+        acta = acta_de_evento(ev)
+    except Exception as e:  # ArranqueError — evento mutado
+        raise EvidenciaError(f"acta del evento no verifica: {e}") from e
+    if json.loads(comp.contenido)["guardianes"] != json.loads(
+        json.dumps(
+            [
+                {
+                    "guardian": g.guardian,
+                    "estado": g.estado,
+                    "version": g.version,
+                    "sha": g.sha,
+                    "resumen": g.resumen,
+                    "detalle": g.detalle,
+                }
+                for g in acta.guardianes
+            ]
+        )
+    ):
+        raise EvidenciaError(
+            "componente arranque ≠ acta del evento — el canon del "
+            "arranque fue mutado"
+        )
 
 
 def _cargar_constitucion_componente(
@@ -509,6 +604,53 @@ def _resumen_veredicto(ev: EventoGobierno) -> str:
         f"v{d.get('evals_version')} · {d.get('casos_total')} casos · "
         f"genealogía {d.get('genealogia_verificada')}/{d.get('casos_total')} · {m}"
     )
+
+
+def _arranque_del_ledger(
+    ledger: LedgerGobierno,
+) -> dict[str, Any] | None:
+    """El ÚLTIMO acta de arranque del ledger, como dict del componente.
+
+    Auto-detección honesta (misma doctrina que la familia): el formato
+    lo decide lo que el ledger CONTIENE. Sin evento ``arranque_guardianes``
+    → ``None`` (bundle v1/v2, el contrato intacto). Con acta → el dict
+    con seq + acta_sha256 + los guardianes del canon — verificado por
+    ``_verificar_arranque_componente`` al re-derivar.
+    """
+    from club_mcp.gobierno.arranque import ACCION_ARRANQUE, acta_de_evento
+
+    acta = None
+    for ev in ledger.eventos():
+        if ev.accion == ACCION_ARRANQUE:
+            acta = ev  # el ÚLTIMO arranque: la historia acumula, el
+            # bundle atestigua el estado corriente del gobierno
+    if acta is None:
+        return None
+    try:
+        reconstruida = acta_de_evento(acta)  # canon verificado (tamper)
+    except Exception:  # ArranqueError — acta rota no viaja
+        raise EvidenciaError(
+            f"acta de arranque del ledger (seq={acta.seq}) no verifica — "
+            "evidencia rota no viaja"
+        ) from None
+    return {
+        "seq": acta.seq,
+        "acta_sha256": acta.detalles["acta_sha256"],
+        "arranque_version": reconstruida.version,
+        "ts": reconstruida.ts,
+        "permitido": reconstruida.permitido,
+        "guardianes": [
+            {
+                "guardian": g.guardian,
+                "estado": g.estado,
+                "version": g.version,
+                "sha": g.sha,
+                "resumen": g.resumen,
+                "detalle": g.detalle,
+            }
+            for g in reconstruida.guardianes
+        ],
+    }
 
 
 def _inteligencia_json() -> str:
@@ -599,6 +741,8 @@ class PuertoEvidencia:
 
         familia = self._familia_del_ledger()  # None | lista completa (o raise)
         es_v2 = familia is not None
+        arranque_dict = _arranque_del_ledger(self._ledger)  # None | dict verificado
+        es_v3 = es_v2 and arranque_dict is not None
 
         # estado del ledger PRE-sello — lo que el bundle captura
         ledger_json = self._ledger.a_json()
@@ -620,6 +764,11 @@ class PuertoEvidencia:
             componentes.append(
                 ComponenteEvidencia(NOMBRE_INTELIGENCIA, _inteligencia_json())
             )
+        if es_v3:
+            assert arranque_dict is not None  # para mypy
+            componentes.append(
+                ComponenteEvidencia(NOMBRE_ARRANQUE, _canon(arranque_dict))
+            )
 
         for e in espejos:
             try:
@@ -632,7 +781,12 @@ class PuertoEvidencia:
 
         raiz = _merkle_root_hojas([c.hash for c in componentes])
         ts = self._ts()
-        formato = FORMATO_BUNDLE_V2 if es_v2 else FORMATO_BUNDLE
+        if es_v3:
+            formato = FORMATO_BUNDLE_V3
+        elif es_v2:
+            formato = FORMATO_BUNDLE_V2
+        else:
+            formato = FORMATO_BUNDLE
         # el snapshot se sella AL LEDGER: raíz + conteos — el cierre como hecho
         detalles_sello: dict[str, Any] = {
             "formato": formato,
@@ -647,6 +801,10 @@ class PuertoEvidencia:
             assert familia is not None  # para mypy
             detalles_sello["familia_veredictos"] = len(familia)
             detalles_sello["puerto_version"] = PUERTO_VERSION
+        if es_v3:
+            assert arranque_dict is not None  # para mypy
+            detalles_sello["arranque_seq"] = arranque_dict["seq"]
+            detalles_sello["arranque_sha256"] = arranque_dict["acta_sha256"]
         self._ledger.registrar(
             actor="gobierno", rol="sistema", accion=ACCION_SNAPSHOT,
             recurso=f"bundle/{raiz[:12]}",
@@ -734,18 +892,25 @@ def verificar_bundle(bundle_json: str) -> tuple[bool, str]:
         return False, f"bundle inválido: {e}"
     m = b.manifiesto
     familia_msg = ""
-    if m.formato == FORMATO_BUNDLE_V2:
+    if m.formato in (FORMATO_BUNDLE_V2, FORMATO_BUNDLE_V3):
         fam = json.loads(b.componente(NOMBRE_FAMILIA).contenido)
         con_recibo = sum(1 for v in fam["veredictos"] if v["recibo"] is not None)
         familia_msg = (
             f" · familia {len(fam['veredictos'])} veredictos "
             f"({con_recibo} con recibo Merkle)"
         )
+    arranque_msg = ""
+    if m.formato == FORMATO_BUNDLE_V3:
+        arr = json.loads(b.componente(NOMBRE_ARRANQUE).contenido)
+        arranque_msg = (
+            f" · arranque {'VERDE' if arr['permitido'] else 'ROJO'} "
+            f"(v{arr['arranque_version']} · {len(arr['guardianes'])} guardianes)"
+        )
     return True, (
         f"bundle {m.formato} ÍNTEGRO · raíz {m.raiz_bundle[:16]}… · "
         f"{len(m.componentes)} componentes · constitución v{m.constitucion_version} "
         f"sha {m.constitucion_sha[:16]}… · ledger {m.ledger_eventos} eventos "
-        f"· {m.ledger_epochs} épocas{familia_msg} · snapshot {m.snapshot_ts}"
+        f"· {m.ledger_epochs} épocas{familia_msg}{arranque_msg} · snapshot {m.snapshot_ts}"
     )
 
 

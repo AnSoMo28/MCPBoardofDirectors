@@ -1,9 +1,27 @@
 # MASTER_BASE.md — Session Startup & Work Protocol
 ## Castillo Country Club · Intelligence Platform 2027
 ### Level 6+ Agency · Apple/Xiaomi Production Grade
-### Version: 9.40 · Generación G46 (OLA 6 COMPLETA absorbida — Q-RT-01/02 + Q-EV-01/02 CERRADOS: la IA de la plataforma queda ATACADA (banco OWASP LLM 2025 v2 con recibos Merkle + orquestador donde el atacante PAGA del MISMO MG-04 con factura de tokens) · MEDIDA (evals con golden de genealogía sellada DV-005, el dataset ES subgrafo verificable del ledger · pisos 85/70/70) · TESTIFICADA (bundle v2: los TRES veredictos de la familia con sus recibos + flota + RAI bajo la MISMA raíz Merkle) · runs #100-#103 VERDES 5/5) · Date: 2026-12-01
+### Version: 9.41 · Generación G47 (ARRANQUE AUDITABLE — Q-DV-06 CERRADO: la deuda DV-006 se convierte en decisión tomada · el acta `arranque_guardianes` sella al ledger los SEIS guardianes de la era en t=0 (flota 19/207 · modelos+pins · memoria · RAI · constitución · skills) cada uno con su sha del canon VIVO · puerto v3: el acta viaja en el MISMO bundle bajo la MISMA raíz Merkle (cadena exportable completa arranque→gobierno→familia→raíz) · CLI standalone verificar_arranque.py (stdlib puro, el tercero re-deriva offline) · bootstrap SELLA ya no solo loggea · ADR-0022 · runs #104-#107 esperados) · Date: 2026-12-01
 ### Source: G8 + Serie B1-B6 (504b53d: migración MCP real · 207 tools ·
 ###          gate CSS post-build P0) + Self-Audit G9 (#74-#82 → CHECKPOINT §0.3)
+
+## CHANGELOG G47 (v9.40 → v9.41)
+OLA 6.5 — ARRANQUE AUDITABLE (Q-DV-06 · DV-006 CERRADA):
+el acta `arranque_guardianes` mide los SEIS guardianes en
+t=0 (flota · modelos · memoria · RAI · constitución ·
+skills) con su sha del canon vivo y se SELLA al ledger
+(ADR-0022) — tamper-evidence del acta (canon recalculado
+vs sellado), verdad observada (deny/error/ausente
+nombrados, nunca callados), arranque que nunca muere
+(doctrina fabrica intacta, CI es el gate). Puerto v3:
+el acta viaja en el bundle bajo la MISMA raíz Merkle —
+la cadena exportable queda COMPLETA: arranque →
+gobierno → familia → raíz. CLI verificar_arranque.py
+para el tercero (stdlib puro). Bootstrap SELLA ya no
+solo loggea (el cierre real de la deuda). pytest
+1568→1576 · superficie 19/207/207 INTACTA · MC 13/13.
+El guardian skills nace 'ausente' — se enciende con
+Q-SK-01 (ADR-0023, 6.6).
 
 ## CHANGELOG G46 (v9.39 → v9.40)
 OLA 6 COMPLETA — RED-TEAM + EVALS + BUNDLE DE INTELIGENCIA
@@ -1974,7 +1992,7 @@ Estado P2-C3 / gate B0          CHECKPOINT        §3.6 + §14 (G8)
 
 ---
 
-END OF MASTER_BASE.md v9.40 · Generación G46 (sincronizada con
+END OF MASTER_BASE.md v9.41 · Generación G47 (sincronizada con
 MASTER_CHECKPOINT.md v9.40 y MASTER_CHECKLIST.md v9.40
 
 

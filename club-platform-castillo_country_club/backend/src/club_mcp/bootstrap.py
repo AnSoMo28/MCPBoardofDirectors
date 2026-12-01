@@ -588,6 +588,40 @@ def build_runtime() -> Runtime:
     except Exception as exc:
         logger.warning("[bootstrap] AI Guardian (RAI) no evaluó el manifest: %s", exc)
 
+    # Ola 6.5 (Q-DV-06, ADR-0022): ARRANQUE AUDITABLE — el cierre de la
+    # deuda DV-006. Los 4 guardianes de arriba ya corrían en t=0, pero
+    # su veredicto vivía solo en logs efímeros. Ahora el arranque SE
+    # SELLA al ledger de gobierno como evento ``arranque_guardianes``
+    # (los 6 guardianes de la era: flota · modelos · memoria · RAI ·
+    # constitución · skills) — el acta viaja en el mismo libro que
+    # amarra veredictos y snapshots, y con el puerto v3 bajo la MISMA
+    # raíz Merkle del bundle. Doctrina intacta: el arranque NUNCA muere
+    # por el gobierno — el sellado es best-effort con acta de verdad
+    # (un guardian en DENY entra al acta como tal; el gate de CI
+    # sigue siendo el que bloquea).
+    try:
+        from club_mcp.gobierno.arranque import sellar_arranque
+        from club_mcp.gobierno.ledger import LedgerGobierno
+
+        _led_arranque = LedgerGobierno()
+        _acta, _evento_arranque = sellar_arranque(_led_arranque, agentes=agents)
+        if _acta.permitido:
+            logger.info(
+                "[bootstrap] arranque auditable: acta VERDE sellada @ seq %d — %s",
+                _evento_arranque.seq,
+                _acta.resumen(),
+            )
+        else:
+            _rojos = [g.guardian for g in _acta.guardianes if g.estado not in ("verde", "ausente")]
+            logger.warning(
+                "[bootstrap] arranque auditable: acta ROJA sellada @ seq %d "
+                "(guardianes: %s) — CI lo bloquea",
+                _evento_arranque.seq,
+                ", ".join(_rojos),
+            )
+    except Exception as exc:
+        logger.warning("[bootstrap] arranque auditable no pudo sellarse: %s", exc)
+
     # B0.5 — close the HITL loop
     for agent_name, tool_name, method_name in _EXECUTOR_BINDINGS:
         target = next((a for a in agents if a.agent_name == agent_name), None)
