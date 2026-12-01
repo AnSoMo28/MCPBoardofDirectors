@@ -1,9 +1,27 @@
 # MASTER_BASE.md — Session Startup & Work Protocol
 ## Castillo Country Club · Intelligence Platform 2027
 ### Level 6+ Agency · Apple/Xiaomi Production Grade
-### Version: 9.41 · Generación G47 (ARRANQUE AUDITABLE — Q-DV-06 CERRADO: la deuda DV-006 se convierte en decisión tomada · el acta `arranque_guardianes` sella al ledger los SEIS guardianes de la era en t=0 (flota 19/207 · modelos+pins · memoria · RAI · constitución · skills) cada uno con su sha del canon VIVO · puerto v3: el acta viaja en el MISMO bundle bajo la MISMA raíz Merkle (cadena exportable completa arranque→gobierno→familia→raíz) · CLI standalone verificar_arranque.py (stdlib puro, el tercero re-deriva offline) · bootstrap SELLA ya no solo loggea · ADR-0022 · runs #104-#107 esperados) · Date: 2026-12-01
+### Version: 9.42 · Generación G48 (SKILLS OPERATIVAS GOBERNADAS — Q-SK-01 CERRADO: el conocimiento procedural del club nace CIUDADANO DE PRIMERA CLASE del gobierno · 6 skills operativas (aplicar-parche · responder-hit-red-team · rotar-pin-modelo · renovar-presupuesto · exportar-bundle-evidencia · atender-solicitud-tercero) con front-matter versionado y sha256 en el índice LEY (INDICE.json) · guardian skills del acta de arranque pasa de 'ausente' a VERDE — las skills viajan en el MISMO evento que flota/pins/memoria/RAI/constitución · «¿qué sabía hacer?» se responde con el mismo artefacto que «¿qué estaba cargado?» (ADR-0023 · secuencia 6.5→6.6 completada) · runs #104-#108 esperados) · Date: 2026-12-01
 ### Source: G8 + Serie B1-B6 (504b53d: migración MCP real · 207 tools ·
 ###          gate CSS post-build P0) + Self-Audit G9 (#74-#82 → CHECKPOINT §0.3)
+
+## CHANGELOG G48 (v9.41 → v9.42)
+OLA 6.6 — SKILLS OPERATIVAS GOBERNADAS (Q-SK-01 ·
+ADR-0023): 6 procedimientos críticos del club como
+archivos markdown versionados (front-matter id/
+version/owner/trigger/proposito/salida) regidos por el
+índice LEY INDICE.json — verificar_skills() re-deriva
+cada sha contra el árbol: skill mutada/ausente/huérfana
+= DENY nombrado (default-DENY de la era aplicado al
+conocimiento). El guardian skills del acta de arranque
+(6.5) pasa de 'ausente' a VERDE con el sha del índice:
+«¿qué sabía hacer?» viaja sellado en el MISMO evento
+que la flota y la constitución. Markdown, no runtime
+(legible por el director, blindado por la suite; el
+runtime de plugins futuro se gobernaría desde esta
+misma capa). pytest 1576→1591 · superficie 19/207/207
+INTACTA · MC 13/13. La secuencia 6.5→6.6 queda
+completa: arranque atestado + skills atestadas.
 
 ## CHANGELOG G47 (v9.40 → v9.41)
 OLA 6.5 — ARRANQUE AUDITABLE (Q-DV-06 · DV-006 CERRADA):
@@ -1992,7 +2010,7 @@ Estado P2-C3 / gate B0          CHECKPOINT        §3.6 + §14 (G8)
 
 ---
 
-END OF MASTER_BASE.md v9.41 · Generación G47 (sincronizada con
+END OF MASTER_BASE.md v9.42 · Generación G48 (sincronizada con
 MASTER_CHECKPOINT.md v9.40 y MASTER_CHECKLIST.md v9.40
 
 
