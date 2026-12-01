@@ -14,7 +14,9 @@ mismo (sha-256 + canon JSON determinista) y contesta con exit code 0
 (Ola 4.1), ahora para el bundle completo.
 
 Qué verifica (fail-closed, en orden):
-  1. FORMATO — manifiesto ``gobierno-evidencia-v1`` legible y completo.
+  1. FORMATO — manifiesto ``gobierno-evidencia-v1`` (gobierno desnudo,
+     Ola 4.4) o ``gobierno-evidencia-v2`` (evidencia de inteligencia,
+     Ola 6.4) — la historia no se invalida, se extiende.
   2. CONJUNTO — cada componente declarado existe (ni fantasma ni faltante).
   3. HASHES — sha256(nombre + \\n + contenido) recalculado de cada
      componente calza con el manifiesto: un byte mutado = inválido.
@@ -31,6 +33,16 @@ Qué verifica (fail-closed, en orden):
      id/efecto/prioridad, economía): el documento que el bundle dice
      ser. (La validación SEMÁNTICA completa es del runtime; el tercero
      valida estructura + amarrado por hash.)
+  7. FAMILIA (v2) — el componente ``familia_veredictos`` existe, trae
+     los TRES veredictos (red_team · red_team_orquestado · evals) y
+     cada uno AMARRA al ledger del mismo bundle: acción + seq + hash
+     del evento real. Los recibos Merkle se verifican con el folding
+     RFC 6962 de ``verificar_recibo.py`` (los de época cerrada; los de
+     época abierta viajan null con la NOTA de la doctrina 4.4).
+  8. INTELIGENCIA (v2) — el componente ``inteligencia`` es el registro
+     estructural: flota (19 agentes · 207 tools · sha256) + RAI (7
+     pilares · sha256). El tercero compara los sha contra lo que el
+     árbol del club publica — acá valida estructura y presencia.
 
 Uso avanzado:
     python3 verificar_bundle.py bundle.json --raiz PUBLICADA.txt
@@ -48,8 +60,12 @@ import sys
 
 
 FORMATO_BUNDLE = "gobierno-evidencia-v1"
+FORMATO_BUNDLE_V2 = "gobierno-evidencia-v2"
 NOMBRE_LEDGER = "ledger"
 NOMBRE_CONSTITUCION = "constitucion"
+NOMBRE_FAMILIA = "familia_veredictos"
+NOMBRE_INTELIGENCIA = "inteligencia"
+ACCIONES_FAMILIA = ("veredicto_red_team", "veredicto_red_team_orquestado", "veredicto_evals")
 CAMPOS_EVENTO = ("seq", "ts", "actor", "rol", "accion", "recurso", "detalles")
 GENESIS = "0" * 64
 USO = "uso: python3 verificar_bundle.py BUNDLE.json [--raiz RAIZ_PUBLICADA.txt]"
@@ -150,6 +166,90 @@ def _verificar_constitucion(contenido: str) -> tuple[bool, str]:
     return True, f"constitucion-ejecutable-v1 · v{d['version']} · {len(pols)} políticas"
 
 
+def _verificar_familia(contenido: str, eventos: list[dict[str, object]]) -> tuple[bool, str]:
+    """(7) El registro de la familia 6.x — amarrado al ledger del bundle.
+
+    Fail-closed: los TRES veredictos (red_team · orquestado · evals),
+    cada uno amarrado por acción + seq + hash al evento real del
+    ledger exportado, y cada recibo de época cerrada verificado con el
+    folding RFC 6962 (mismo algoritmo que verificar_recibo.py — la
+    CLI standalone no puede confiar en el módulo, lo duplica a
+    propósito, y el test de contrato amarra la duplicación).
+    """
+    try:
+        fam = json.loads(contenido)
+        veredictos = fam["veredictos"]
+        assert isinstance(veredictos, list)
+    except (json.JSONDecodeError, KeyError, TypeError, AssertionError) as e:
+        return False, f"registro de familia ilegible: {e}"
+    acciones = [v.get("accion") for v in veredictos]
+    if sorted(a for a in acciones if a) != sorted(ACCIONES_FAMILIA):
+        return False, (
+            f"familia incompleta: {sorted(a for a in acciones if a)} — "
+            f"se exigen los TRES ({', '.join(ACCIONES_FAMILIA)})"
+        )
+    por_seq = {e.get("seq"): e for e in eventos}
+    con_recibo = 0
+    for v in veredictos:
+        try:
+            ev = por_seq[v["seq"]]
+            assert ev["accion"] == v["accion"]
+            assert ev["hash"] == v["hash"]
+        except (KeyError, TypeError, AssertionError) as e:
+            return False, (
+                f"veredicto {v.get('accion')!r} no amarra al ledger del "
+                f"bundle (seq {v.get('seq')!r}): {e}"
+            )
+        r = v.get("recibo")
+        if r is None:
+            continue  # época abierta — doctrina 4.4, la cadena ya sella
+        con_recibo += 1
+        # folding RFC 6962: hoja + camino → raíz de época declarada
+        actual = str(r["event_hash"])
+        try:
+            for paso in r["merkle_path"]:
+                if paso["lado"] == "d":
+                    actual = _sha256(actual + paso["hash"])
+                elif paso["lado"] == "i":
+                    actual = _sha256(paso["hash"] + actual)
+                else:
+                    return False, f"recibo con lado inválido: {paso['lado']!r}"
+        except (KeyError, TypeError) as e:
+            return False, f"recibo malformado de seq {v.get('seq')}: {e}"
+        if actual != str(r["epoch_root"]):
+            return False, (
+                f"recibo de {v['accion']!r} no verifica: raíz derivada "
+                f"{actual[:16]}… ≠ declarada {str(r['epoch_root'])[:16]}…"
+            )
+    return True, f"familia {len(veredictos)} veredictos ({con_recibo} con recibo Merkle)"
+
+
+def _verificar_inteligencia(contenido: str) -> tuple[bool, str]:
+    """(8) El registro de inteligencia — estructura viva (5.1 + 5.4).
+
+    El tercero valida estructura y presencia (flota con sha · RAI con
+    7 pilares y sha); los sha se comparan contra lo que el árbol del
+    club publica por fuera — acá se verifica que el registro es el
+    formato declarado, no una promesa suelta.
+    """
+    try:
+        d = json.loads(contenido)
+        assert d["formato"] == "inteligencia-v1"
+        flota = d["flota"]
+        assert isinstance(flota["total_agentes"], int) and flota["total_agentes"] > 0
+        assert isinstance(flota["total_tools"], int) and flota["total_tools"] > 0
+        assert len(str(flota["sha256"])) == 64
+        rai = d["rai"]
+        assert isinstance(rai["total_pilares"], int) and rai["total_pilares"] == 7
+        assert len(str(rai["sha256"])) == 64
+    except (json.JSONDecodeError, KeyError, TypeError, AssertionError) as e:
+        return False, f"registro de inteligencia ilegible: {e}"
+    return True, (
+        f"inteligencia: flota {flota['total_agentes']}/{flota['total_tools']} · "
+        f"RAI {rai['total_pilares']} pilares"
+    )
+
+
 def verificar_bundle(bundle: dict[str, object]) -> tuple[bool, str]:
     """Verdad única: TODO lo declarado se recalcula desde el artefacto."""
     # 1 · formato y manifiesto
@@ -157,7 +257,8 @@ def verificar_bundle(bundle: dict[str, object]) -> tuple[bool, str]:
         crudo = bundle["manifiesto"]
         assert isinstance(crudo, dict)
         man: dict[str, object] = crudo
-        assert man["formato"] == FORMATO_BUNDLE
+        formato = str(man["formato"])
+        assert formato in (FORMATO_BUNDLE, FORMATO_BUNDLE_V2)
         comps = bundle["componentes"]
         assert isinstance(comps, list)
         pares = man["componentes"]
@@ -201,9 +302,24 @@ def verificar_bundle(bundle: dict[str, object]) -> tuple[bool, str]:
     okc, msgc = _verificar_constitucion(por_nombre[NOMBRE_CONSTITUCION])
     if not okc:
         return False, f"constitución del bundle: {msgc}"
+    # 7+8 · familia e inteligencia (solo formato v2)
+    familia_msg = ""
+    if formato == FORMATO_BUNDLE_V2:
+        if NOMBRE_FAMILIA not in por_nombre:
+            return False, "bundle v2 sin familia_veredictos — no es evidencia de inteligencia puesta a prueba"
+        eventos = json.loads(por_nombre[NOMBRE_LEDGER]).get("eventos", [])
+        okf, msgf = _verificar_familia(por_nombre[NOMBRE_FAMILIA], eventos)
+        if not okf:
+            return False, f"familia del bundle: {msgf}"
+        if NOMBRE_INTELIGENCIA not in por_nombre:
+            return False, "bundle v2 sin inteligencia — falta el registro de la flota y del RAI"
+        oki, msgi = _verificar_inteligencia(por_nombre[NOMBRE_INTELIGENCIA])
+        if not oki:
+            return False, f"inteligencia del bundle: {msgi}"
+        familia_msg = f" · {msgf} · {msgi}"
     return True, (
-        f"bundle {FORMATO_BUNDLE} ÍNTEGRO · raíz {raiz[:16]}… · "
-        f"{len(declarados)} componentes · {msg} · {msgc} · snapshot {str(man.get('snapshot_ts'))!s}"
+        f"bundle {formato} ÍNTEGRO · raíz {raiz[:16]}… · "
+        f"{len(declarados)} componentes · {msg} · {msgc}{familia_msg} · snapshot {str(man.get('snapshot_ts'))!s}"
     )
 
 

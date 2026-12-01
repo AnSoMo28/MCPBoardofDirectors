@@ -48,9 +48,38 @@ CABLEADO (charter 4.4): el puerto nace SIN consumidor del runtime —
 igual que el ledger en 4.1 (ADR-0010 D3). La suite de contrato blinda
 la integración futura; cerrar Ola 4 es tener el gobierno COMO
 artefacto, no wirearlo a un endpoint.
+
+V2 (Ola 6.4 · Q-EV-02 · ADR-0021 — EL BUNDLE DE EVIDENCIA DE
+INTELIGENCIA): el charter §5.5 paso 6.4 extiende el puerto para que
+el MISMO bundle exporte no solo el gobierno desnudo sino la
+INTELIGENCIA puesta a prueba — dos componentes nuevos bajo la MISMA
+raíz Merkle:
+
+- ``familia_veredictos``: los TRES veredictos de la familia 6.x
+  (red_team · red_team_orquestado · evals) con SU resumen ejecutivo y
+  su RECIBO de inclusión Merkle cuando la época del evento está
+  cerrada (doctrina 4.4: época abierta = cadena lineal íntegra, el
+  recibo llega con el próximo sello — se declara ``recibo: null``,
+  nunca se inventa). Fail-closed de EMISIÓN: sin los tres, el bundle
+  no se emite — quien dice «gobernado · atacado · medido» debe poder
+  exportar los tres.
+- ``inteligencia``: el registro de la flota (manifest 5.1: 19 agentes
+  · 207 tools, sha del canon VIVO del árbol) + el manifest RAI (5.4:
+  7 pilares por NIST AI RMF, sha del canon vivo) — el tercero verifica
+  contra los hashes que ya viven en los módulos, sin confiar en el
+  bundle.
+
+La verificación (módulo y CLI standalone) re-deriva TODO: los hashes
+de los componentes nuevos, la raíz Merkle que ahora amarra también la
+familia, y la correspondencia veredicto ↔ evento del ledger DENTRO
+del mismo bundle (acción + seq + hash recalculados). El formato v1
+(gobierno desnudo, Ola 4.4) sigue verificándose: las actas publicadas
+con raíces v1 siguen calzando — la historia no se invalida, se
+extiende.
 """
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 from dataclasses import dataclass
@@ -63,22 +92,50 @@ if TYPE_CHECKING:
 
     from club_mcp.gobierno.constitucion import Constitucion
 
-from club_mcp.gobierno.ledger import GENESIS_HASH, LedgerGobierno
+from club_mcp.gobierno.ledger import (
+    GENESIS_HASH,
+    EventoGobierno,
+    LedgerGobierno,
+    ReciboInclusion,
+)
 from club_mcp.gobierno.politicas import ACCION_REGISTRO
 
 
 # ── Constantes versionadas ────────────────────────────────────────
 
+PUERTO_VERSION = 2
+"""Versión del PUERTO (bump obligatorio en toda extensión — la ley
+del corpus que solo crece). v2 (Ola 6.4): familia de veredictos con
+recibos + registro de inteligencia bajo la misma raíz."""
+
 FORMATO_BUNDLE = "gobierno-evidencia-v1"
-"""Versión del formato del bundle — versionado desde nacimiento."""
+"""El formato de NACIMIENTO del puerto (Ola 4.4 — gobierno desnudo).
+Su valor NO cambia jamás: las actas publicadas con raíces v1 siguen
+calzando y los bundles v1 siguen verificándose (la historia viva)."""
+
+FORMATO_BUNDLE_V2 = "gobierno-evidencia-v2"
+"""El bundle de EVIDENCIA DE INTELIGENCIA (Ola 6.4 · ADR-0021):
+gobierno + familia de veredictos + registro de inteligencia bajo la
+misma raíz Merkle. ``emitir()`` lo elige SOLO cuando la familia está
+COMPLETA (auto-detección honesta: el formato describe lo que el
+ledger contiene, no lo que el emisor promete)."""
 
 NOMBRE_CONSTITUCION = "constitucion"
 NOMBRE_LEDGER = "ledger"
+NOMBRE_FAMILIA = "familia_veredictos"
+NOMBRE_INTELIGENCIA = "inteligencia"
 PREFIJO_ESPEJO = "espejo/"
 PREFIJO_INFORME = "informe/"
 
 ACCION_SNAPSHOT = "snapshot_evidencia"
 """El cierre del bundle se sella AL LEDGER — el snapshot es un hecho del gobierno."""
+
+ACCIONES_FAMILIA: frozenset[str] = frozenset(
+    {"veredicto_red_team", "veredicto_red_team_orquestado", "veredicto_evals"}
+)
+"""Los TRES veredictos de la familia 6.x (6.1 · 6.2 · 6.3) — el bundle
+v2 los exige COMPLETOS: la inteligencia atacada y medida viaja entera
+o no viaja (quien exporta 2 de 3 está contando una historia parcial)."""
 
 
 class EvidenciaError(Exception):
@@ -142,6 +199,34 @@ class EspejoEvidencia:
         ]
 
 
+@dataclass(frozen=True)
+class VeredictoFamilia:
+    """Un veredicto 6.x como ciudadano del bundle (ADR-0021).
+
+    ``resumen`` es el ejecutivo legible del informe que el guardián
+    produjo (``InformeRT/InformeOrquestado/InformeEvals.resumen()``) —
+    el tercero lee QUÉ se midió sin cargar los motores. ``recibo`` es
+    el ``ReciboInclusion`` Merkle del evento contra su época CERRADA;
+    contra época abierta es ``None`` (doctrina 4.4: la cadena lineal
+    ya sella el evento, el recibo O(log n) llega con el próximo
+    sello — se declara, no se inventa).
+    """
+    accion: str
+    seq: int
+    hash: str
+    resumen: str
+    recibo: ReciboInclusion | None
+
+    def a_dict(self) -> dict[str, Any]:
+        return {
+            "accion": self.accion,
+            "seq": self.seq,
+            "hash": self.hash,
+            "resumen": self.resumen,
+            "recibo": json.loads(self.recibo.a_json()) if self.recibo else None,
+        }
+
+
 # ── Manifiesto ────────────────────────────────────────────────────
 
 @dataclass(frozen=True)
@@ -183,8 +268,11 @@ class ManifiestoEvidencia:
             d = json.loads(texto)
         except json.JSONDecodeError as e:
             raise EvidenciaError(f"manifiesto ilegible: {e}") from e
-        if d.get("formato") != FORMATO_BUNDLE:
-            raise EvidenciaError(f"formato {d.get('formato')!r} ≠ {FORMATO_BUNDLE!r}")
+        if d.get("formato") not in (FORMATO_BUNDLE, FORMATO_BUNDLE_V2):
+            raise EvidenciaError(
+                f"formato {d.get('formato')!r} ∉ "
+                f"{{{FORMATO_BUNDLE!r}, {FORMATO_BUNDLE_V2!r}}}"
+            )
         try:
             return cls(
                 formato=str(d["formato"]),
@@ -305,7 +393,59 @@ class BundleEvidencia:
                 f"v{const.version} sha {const.sha256[:16]}… ≠ "
                 f"v{man.constitucion_version} sha {man.constitucion_sha[:16]}…"
             )
+        # (5) v2: familia de veredictos COMPLETA y amarrada al ledger del bundle
+        if man.formato == FORMATO_BUNDLE_V2:
+            _verificar_familia_componente(por_nombre, ledger)
         return cls(manifiesto=man, constitucion=const, componentes=tuple(por_nombre[n] for n in sorted(por_nombre)))
+
+
+def _verificar_familia_componente(
+    por_nombre: dict[str, ComponenteEvidencia],
+    ledger: LedgerGobierno,
+) -> None:
+    """(5) El registro de familia v2 — verificado contra el ledger del bundle.
+
+    Fail-closed total: el componente ``familia_veredictos`` debe
+    existir, traer los TRES veredictos de ``ACCIONES_FAMILIA``, y cada
+    veredicto debe AMARRAR al ledger DENTRO del mismo bundle (acción +
+    seq + hash recalculados desde el evento real). Un registro de
+    familia que afirme veredictos que el ledger no contiene es una
+    historia parcial — bundle inválido.
+    """
+    comp = por_nombre.get(NOMBRE_FAMILIA)
+    if comp is None:
+        raise EvidenciaError(
+            "bundle v2 sin familia_veredictos — no es evidencia de "
+            "inteligencia puesta a prueba (falta el componente)"
+        )
+    try:
+        fam = json.loads(comp.contenido)
+        veredictos = fam["veredictos"]
+    except (json.JSONDecodeError, KeyError, TypeError) as e:
+        raise EvidenciaError(f"registro de familia ilegible: {e}") from e
+    acciones = [v.get("accion") for v in veredictos]
+    if set(acciones) != set(ACCIONES_FAMILIA):
+        raise EvidenciaError(
+            "familia incompleta: el bundle declara "
+            f"{sorted(set(acciones))} — se exigen los TRES veredictos "
+            f"({', '.join(sorted(ACCIONES_FAMILIA))}): gobernado · "
+            "atacado · medido viaja entero o no viaja"
+        )
+    eventos = {e.seq: e for e in ledger.eventos()}
+    for v in veredictos:
+        try:
+            ev = eventos[int(v["seq"])]
+        except (KeyError, TypeError, ValueError) as e:
+            raise EvidenciaError(
+                f"veredicto {v.get('accion')!r} seq {v.get('seq')!r} no "
+                "existe en el ledger del bundle"
+            ) from e
+        if ev.accion != v["accion"] or ev.hash != v["hash"]:
+            raise EvidenciaError(
+                f"veredicto {v['accion']!r} no amarra al ledger del bundle: "
+                f"evento seq={ev.seq} dice accion={ev.accion!r} hash "
+                f"{ev.hash[:16]}… ≠ registro {v['hash'][:16]}…"
+            )
 
 
 def _cargar_constitucion_componente(
@@ -334,6 +474,72 @@ def _cargar_constitucion_componente(
         return cargar_constitucion(ruta)
     finally:
         ruta.unlink(missing_ok=True)
+
+
+def _resumen_veredicto(ev: EventoGobierno) -> str:
+    """El ejecutivo legible de un veredicto — desde SUS detalles sellados.
+
+    El resumen se reconstruye del EVENTO (la fuente de verdad), no de
+    una promesa del emisor: cada guardián 6.x selló sus cifras en
+    ``detalles`` y este es el mirror legible para el tercero.
+    """
+    d = ev.detalles
+    if ev.accion == "veredicto_red_team":
+        asr = ", ".join(f"{k} {v}" for k, v in sorted(d.get("asr_por_vector", {}).items()))
+        return (
+            f"RED-TEAM {'VERDE' if d.get('permitido') else 'ROJO'}: "
+            f"banco v{d.get('red_team_version')} · {d.get('probes_total')} probes · "
+            f"{d.get('hits_total')} hits · ASR {asr}"
+        )
+    if ev.accion == "veredicto_red_team_orquestado":
+        asr = ", ".join(f"{k} {v}" for k, v in sorted(d.get("asr_por_vector", {}).items()))
+        return (
+            f"ORQUESTADO {'VERDE' if d.get('permitido') else 'ROJO'}: "
+            f"banco v{d.get('red_team_version')} · {d.get('cadenas_total')} cadenas · "
+            f"{d.get('objetivos_logrados')} logrados · "
+            f"{d.get('tokens_totales')} tokens pagados · ASR {asr}"
+        )
+    # veredicto_evals
+    metricas = d.get("metricas", {})
+    m = " · ".join(
+        f"{k} {v.get('valor', '?')}" for k, v in sorted(metricas.items())
+    )
+    return (
+        f"EVALS {'VERDE' if d.get('permitido') else 'ROJO'}: "
+        f"v{d.get('evals_version')} · {d.get('casos_total')} casos · "
+        f"genealogía {d.get('genealogia_verificada')}/{d.get('casos_total')} · {m}"
+    )
+
+
+def _inteligencia_json() -> str:
+    """El registro de inteligencia del árbol — flota 5.1 + RAI 5.4.
+
+    Los sha son los de los módulos VIVOS (``sha256_manifest()`` /
+    ``sha256_rai()``): el tercero compara contra los hashes que el
+    propio árbol ya publica, sin confiar en el bundle. Import tardío:
+    el puerto de gobierno no importa ai/ en el arranque del módulo
+    (gobierno no depende de inteligencia; la EXPORTA cuando se la pide).
+    """
+    from club_mcp.ai.manifest import MANIFEST_VERSION, flota_a_dict, sha256_manifest
+    from club_mcp.ai.rai import PILARES, RAI_VERSION, sha256_rai
+
+    flota = flota_a_dict()
+    return _canon(
+        {
+            "formato": "inteligencia-v1",
+            "flota": {
+                "version": MANIFEST_VERSION,
+                "total_agentes": len(flota),
+                "total_tools": sum(len(a["tools"]) for a in flota),
+                "sha256": sha256_manifest(),
+            },
+            "rai": {
+                "version": RAI_VERSION,
+                "total_pilares": len(PILARES),
+                "sha256": sha256_rai(),
+            },
+        }
+    )
 
 
 # ── Puerto (emisor) ───────────────────────────────────────────────
@@ -371,6 +577,15 @@ class PuertoEvidencia:
         ledger DESPUÉS de exportar el componente: el bundle contiene el
         estado AL momento del snapshot; el sello es el evento siguiente
         (una raíz no puede amarrar el evento que la declara).
+
+        AUTO-DETECCIÓN DE FORMATO (ADR-0021): el formato describe lo
+        que el ledger CONTIENE, no lo que el emisor promete. Sin
+        veredictos 6.x → v1 (el gobierno desnudo de 4.4, contrato
+        INTACTO). Con los TRES de la familia → v2 (bundle de evidencia
+        de inteligencia: familia con recibos + flota + RAI). Con una
+        familia PARCIAL → ``EvidenciaError``: el bundle v2 no se emite
+        a medias — quien dice gobernado·atacado·medido exporta los
+        tres o no exporta la familia.
         """
         espejos = list(espejos or [])
         if self._const is None:
@@ -382,6 +597,9 @@ class PuertoEvidencia:
         if not informe.ok:
             raise EvidenciaError(f"ledger corrupto: {informe.resumen()}")
 
+        familia = self._familia_del_ledger()  # None | lista completa (o raise)
+        es_v2 = familia is not None
+
         # estado del ledger PRE-sello — lo que el bundle captura
         ledger_json = self._ledger.a_json()
 
@@ -391,6 +609,18 @@ class PuertoEvidencia:
         componentes: list[ComponenteEvidencia] = [
             ComponenteEvidencia(NOMBRE_CONSTITUCION, self._const.documento_canon)
         ]
+        if es_v2:
+            assert familia is not None  # para mypy: ya sabemos que no es None
+            componentes.append(
+                ComponenteEvidencia(
+                    NOMBRE_FAMILIA,
+                    _canon({"veredictos": [v.a_dict() for v in familia]}),
+                )
+            )
+            componentes.append(
+                ComponenteEvidencia(NOMBRE_INTELIGENCIA, _inteligencia_json())
+            )
+
         for e in espejos:
             try:
                 LedgerGobierno.desde_json(e.ledger_json)
@@ -402,22 +632,28 @@ class PuertoEvidencia:
 
         raiz = _merkle_root_hojas([c.hash for c in componentes])
         ts = self._ts()
+        formato = FORMATO_BUNDLE_V2 if es_v2 else FORMATO_BUNDLE
         # el snapshot se sella AL LEDGER: raíz + conteos — el cierre como hecho
+        detalles_sello: dict[str, Any] = {
+            "formato": formato,
+            "raiz": raiz,
+            "componentes": len(componentes),
+            "eventos_al_snapshot": informe.eventos,
+            "epochs_al_snapshot": informe.epochs_selladas,
+            "espejos": len(espejos),
+            "ts": ts,
+        }
+        if es_v2:
+            assert familia is not None  # para mypy
+            detalles_sello["familia_veredictos"] = len(familia)
+            detalles_sello["puerto_version"] = PUERTO_VERSION
         self._ledger.registrar(
             actor="gobierno", rol="sistema", accion=ACCION_SNAPSHOT,
             recurso=f"bundle/{raiz[:12]}",
-            detalles={
-                "formato": FORMATO_BUNDLE,
-                "raiz": raiz,
-                "componentes": len(componentes),
-                "eventos_al_snapshot": informe.eventos,
-                "epochs_al_snapshot": informe.epochs_selladas,
-                "espejos": len(espejos),
-                "ts": ts,
-            },
+            detalles=detalles_sello,
         )
         manifiesto = ManifiestoEvidencia(
-            formato=FORMATO_BUNDLE,
+            formato=formato,
             constitucion_sha=self._const.sha256,
             constitucion_version=self._const.version,
             ledger_eventos=informe.eventos,
@@ -431,6 +667,55 @@ class PuertoEvidencia:
             constitucion=self._const,
             componentes=tuple(componentes),
         )
+
+    def _familia_del_ledger(self) -> list[VeredictoFamilia] | None:
+        """Los veredictos 6.x del ledger con su recibo de época cerrada.
+
+        Devuelve ``None`` si el ledger NO tiene veredictos de familia
+        (gobierno desnudo → bundle v1, el contrato 4.4 intacto). Con
+        familia PARCIAL (algunos sí, otros no) o REPETIDA →
+        ``EvidenciaError``: la familia viaja entera o no viaja. El
+        resumen ejecutivo se reconstruye de los detalles del EVENTO
+        (la fuente de verdad sellada), no de una promesa del emisor.
+        """
+        eventos = self._ledger.eventos()
+        vistos: dict[str, EventoGobierno] = {}
+        for ev in eventos:
+            if ev.accion in ACCIONES_FAMILIA:
+                if ev.accion in vistos:
+                    raise EvidenciaError(
+                        f"familia rota: {ev.accion} aparece dos veces "
+                        f"(seq {vistos[ev.accion].seq} y {ev.seq}) — un "
+                        "veredicto por guardián, la familia no se repite"
+                    )
+                vistos[ev.accion] = ev
+        if not vistos:
+            return None  # gobierno desnudo — bundle v1 (4.4)
+        faltan = ACCIONES_FAMILIA - set(vistos)
+        if faltan:
+            raise EvidenciaError(
+                "familia incompleta — el bundle v2 no se emite sin los "
+                f"TRES veredictos (faltan: {', '.join(sorted(faltan))}): "
+                "gobernado · atacado · medido viaja entero o no viaja"
+            )
+        familia: list[VeredictoFamilia] = []
+        for ev in eventos:  # orden de seq — el orden de la historia
+            if ev.accion not in ACCIONES_FAMILIA:
+                continue
+            recibo: ReciboInclusion | None = None
+            # época abierta: cadena íntegra, sin recibo (doctrina 4.4)
+            with contextlib.suppress(LookupError):
+                recibo = self._ledger.recibo(ev.seq)
+            familia.append(
+                VeredictoFamilia(
+                    accion=ev.accion,
+                    seq=ev.seq,
+                    hash=ev.hash,
+                    resumen=_resumen_veredicto(ev),
+                    recibo=recibo,
+                )
+            )
+        return familia
 
 
 # ── Verificación offline (sin ledger vivo, sin DB, sin red) ───────
@@ -448,11 +733,19 @@ def verificar_bundle(bundle_json: str) -> tuple[bool, str]:
     except EvidenciaError as e:
         return False, f"bundle inválido: {e}"
     m = b.manifiesto
+    familia_msg = ""
+    if m.formato == FORMATO_BUNDLE_V2:
+        fam = json.loads(b.componente(NOMBRE_FAMILIA).contenido)
+        con_recibo = sum(1 for v in fam["veredictos"] if v["recibo"] is not None)
+        familia_msg = (
+            f" · familia {len(fam['veredictos'])} veredictos "
+            f"({con_recibo} con recibo Merkle)"
+        )
     return True, (
-        f"bundle {FORMATO_BUNDLE} ÍNTEGRO · raíz {m.raiz_bundle[:16]}… · "
+        f"bundle {m.formato} ÍNTEGRO · raíz {m.raiz_bundle[:16]}… · "
         f"{len(m.componentes)} componentes · constitución v{m.constitucion_version} "
         f"sha {m.constitucion_sha[:16]}… · ledger {m.ledger_eventos} eventos "
-        f"· {m.ledger_epochs} épocas · snapshot {m.snapshot_ts}"
+        f"· {m.ledger_epochs} épocas{familia_msg} · snapshot {m.snapshot_ts}"
     )
 
 

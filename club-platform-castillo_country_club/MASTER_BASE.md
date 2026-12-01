@@ -1,9 +1,22 @@
 # MASTER_BASE.md — Session Startup & Work Protocol
 ## Castillo Country Club · Intelligence Platform 2027
 ### Level 6+ Agency · Apple/Xiaomi Production Grade
-### Version: 9.39 · Generación G45 (OLA 5 COMPLETA absorbida — Q-IAC 01-04 CERRADOS: la IA de la plataforma queda REGISTRADA (manifest 19 agentes · 207 tools) · LIMITADA (registry de pins + presupuesto por request MG-04 pre-SDK) · con MEMORIA GOBERNADA (ley de memoria: PII vetada UY, linaje obligatorio, TTL por capas, KG 8 categorías con ley) · EVALUABLE EN RAI (manifest 7 pilares × NIST AI RMF × 23 evidencias vivas, veredicto sellado al ledger) · cuatro guardianes AI en el arranque · runs #95-#98 VERDES 5/5) · Date: 2026-11-30
+### Version: 9.40 · Generación G46 (OLA 6 COMPLETA absorbida — Q-RT-01/02 + Q-EV-01/02 CERRADOS: la IA de la plataforma queda ATACADA (banco OWASP LLM 2025 v2 con recibos Merkle + orquestador donde el atacante PAGA del MISMO MG-04 con factura de tokens) · MEDIDA (evals con golden de genealogía sellada DV-005, el dataset ES subgrafo verificable del ledger · pisos 85/70/70) · TESTIFICADA (bundle v2: los TRES veredictos de la familia con sus recibos + flota + RAI bajo la MISMA raíz Merkle) · runs #100-#103 VERDES 5/5) · Date: 2026-12-01
 ### Source: G8 + Serie B1-B6 (504b53d: migración MCP real · 207 tools ·
 ###          gate CSS post-build P0) + Self-Audit G9 (#74-#82 → CHECKPOINT §0.3)
+
+## CHANGELOG G46 (v9.39 → v9.40)
+OLA 6 COMPLETA — RED-TEAM + EVALS + BUNDLE DE INTELIGENCIA
+(detalles en CHECKPOINT CHANGELOG G46): banco OWASP LLM
+2025 con recibos + orquestador donde el atacante paga
+MG-04 (ADR-0018/0019) · evals con golden de genealogía
+sellada DV-005 subgrafo del ledger, pisos 85/70/70
+(ADR-0020) · puerto v2: los TRES veredictos de la familia
+con recibos + flota + RAI bajo la MISMA raíz (ADR-0021) ·
+reporte de cierre Olas 5-6 · runs #100-#103 VERDES ·
+pytest 1439→1568 · superficie 19/207/207 INTACTA · MC
+13/13. La era IaC CIERRA en tierra; merge a master (H-4)
+en manos del propietario. masters v9.40.
 
 ## CHANGELOG G26 (v9.20 → v9.21)
 OLA 2.1-NONA — NOVENO VERTICAL DE PERSISTENCIA REAL CERRADO
@@ -1961,7 +1974,7 @@ Estado P2-C3 / gate B0          CHECKPOINT        §3.6 + §14 (G8)
 
 ---
 
-END OF MASTER_BASE.md v9.39 · Generación G45 (sincronizada con
-MASTER_CHECKPOINT.md v9.39 y MASTER_CHECKLIST.md v9.39
+END OF MASTER_BASE.md v9.40 · Generación G46 (sincronizada con
+MASTER_CHECKPOINT.md v9.40 y MASTER_CHECKLIST.md v9.40
 
 

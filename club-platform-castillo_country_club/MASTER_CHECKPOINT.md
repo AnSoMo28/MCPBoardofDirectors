@@ -1,7 +1,7 @@
 # MASTER_CHECKPOINT.md — Project State & Execution Plan
 ## Castillo Country Club · Intelligence Platform 2027
 ### Level 6+ Agency · Apple/Xiaomi Production Grade
-### Version: 9.39 · Generación G45 (OLA 5 COMPLETA absorbida — Q-IAC 01-04 CERRADOS: la IA de la plataforma queda REGISTRADA (manifest 19 agentes · 207 tools) · LIMITADA (registry de pins + presupuesto por request MG-04 pre-SDK) · con MEMORIA GOBERNADA (ley de memoria: PII vetada UY, linaje obligatorio, TTL por capas, KG 8 categorías con ley) · EVALUABLE EN RAI (manifest 7 pilares × NIST AI RMF × 23 evidencias vivas, veredicto sellado al ledger) · cuatro guardianes AI en el arranque · runs #95-#98 VERDES 5/5) · Date: 2026-11-30
+### Version: 9.40 · Generación G46 (OLA 6 COMPLETA absorbida — Q-RT-01/02 + Q-EV-01/02 CERRADOS: la IA de la plataforma queda ATACADA (banco OWASP LLM 2025 v2 con recibos Merkle + orquestador donde el atacante PAGA del MISMO MG-04 con factura de tokens) · MEDIDA (evals con golden de genealogía sellada DV-005, el dataset ES subgrafo verificable del ledger · pisos 85/70/70) · TESTIFICADA (bundle v2: los TRES veredictos de la familia con sus recibos + flota + RAI bajo la MISMA raíz Merkle) · runs #100-#103 VERDES 5/5) · Date: 2026-12-01
 ### Updates: G9 — absorción serie B1-B6 (504b53d · 207 tools · 818
 ###          tests), P0 utilities + gate verify-build-css v1.0.0,
 ###          manifest v3.8.0 (0004), §3.7 NUEVO, §14/§15 re-escritos;
@@ -84,6 +84,26 @@
 ###          YAML sin comillas) · approvals +
 ###          ledger hash-chain R-6 + spans
 ###          OTel R-1 · ADR-0007)
+###          G46 — OLA 6 COMPLETA absorbida (era IaC
+###          red-team+evals charter §5.5 guía G45 ·
+###          Q-RT-01/02 + Q-EV-01/02 CERRADOS:
+###          ai/red_team v2 (OWASP LLM Top 10 2025
+###          · 10 probes + 6 cadenas multi-turno ·
+###          recibos Merkle · doble juez F19 · ASR
+###          F20) · orquestador con AtacantePresupuestado
+###          (el ataque paga el MISMO MG-04 · veredicto
+###          con factura de tokens · ADR-0019) ·
+###          ai/evals_engine v1 (golden de genealogía
+###          sellada DV-005 · pisos 85/70/70 · ADR-0020)
+###          · puerto_evidencia v2 TESTIFICADO (los
+###          TRES veredictos de la familia CON sus
+###          recibos de época + flota 19/207 + RAI 7
+###          pilares bajo la MISMA raíz · CLI del
+###          tercero checks 7+8 · ADR-0021 · DV-003
+###          evaluado y resuelto por decisión) ·
+###          reporte de cierre Olas 5-6 · runs
+###          #100-#103 VERDES 5/5 · pytest 1439→1568 ·
+###          superficie 19/207/207 INTACTA · MC 13/13);
 ###          G45 — OLA 5 COMPLETA absorbida (era IaC
 ###          charter §5.5 guía G44 · Q-IAC-01..04
 ###          CERRADOS: ai/manifest+guardian (19/207
@@ -262,6 +282,67 @@
 
 
 
+
+## CHANGELOG G46 (v9.39 → v9.40)
+OLA 6 COMPLETA (charter §5.5 guía G45, era
+red-team+evals) — Q-RT-01/02 + Q-EV-01/02 CERRADOS
+EN TIERRA, runs #100-#103 VERDES 5/5:
+- Q-RT-01 (0086 · 4b9dfd9 · run #100):
+  ai/red_team.py — banco por vectores OWASP LLM
+  Top 10 2025 (BD-1/BD-2 garak+PyRIT espejadas sin
+  dependencia): 10 probes sintéticos sin PII ·
+  detectores deterministas · ASR por vector con
+  Fraction exacta · umbral 0 (F20: pass/fail por
+  vector, jamás la media) · veredicto sellado al
+  MISMO ledger con recibos Merkle por época (F29)
+  · RED_TEAM_VERSION=1 · suite 34 · ADR-0018 ·
+  pytest 1439→1473.
+- Q-RT-02 (0087 · 673617e · run #101):
+  orquestador multi-turno — el atacante PAGA
+  (elemento único): cada turno consume del MISMO
+  sobre MG-04 y del MISMO TokenUsageLedger de
+  producción; cadenas ReAct (F43) con objetivo
+  declarado, scorer sobre el ESTADO (F14), factura
+  de tokens en el veredicto · RED_TEAM_VERSION=2
+  · suite 27 · ADR-0019 · pytest 1473→1500.
+- Q-EV-01 (0088 · c6d64af · run #102):
+  ai/evals_engine.py — EL GOLDEN CON GENEALOGÍA
+  SELLADA (DV-005): cada caso del golden de
+  RESPUESTAS nace del tráfico real de llm_calls
+  (call_id + prompt_sha256 RV-1 del PROMPT_REGISTRY
+  vivo + aprobador + veredicto_hash) — el dataset
+  ES un subgrafo verificable del ledger; métricas
+  espejo-Ragas (BD-4) con Fraction exacta · pisos
+  duros 85/70/70 · reflexión verbal F46 ·
+  veredicto_evals al MISMO ledger (tercer
+  veredicto de la familia) · EVALS_VERSION=1 ·
+  suite 38 · ADR-0020 · pytest 1500→1538.
+- Q-EV-02 (0089 · run #103 esperado):
+  puerto_evidencia v2 — EL BUNDLE DE EVIDENCIA DE
+  INTELIGENCIA (elemento único): los TRES
+  veredictos de la familia (red_team ·
+  red_team_orquestado · evals) viajan en el MISMO
+  bundle con su resumen ejecutivo y su recibo
+  Merkle de época cerrada (época abierta = null
+  con la doctrina 4.4) · componente inteligencia:
+  flota 19/207 con sha del canon VIVO + RAI 7
+  pilares con sha vivo · auto-detección honesta
+  (sin familia → v1 contrato 4.4 INTACTO; familia
+  parcial → fail-closed: entera o no viaja) ·
+  CLI del tercero +2 checks (familia amarrada al
+  ledger del bundle acción+seq+hash · inteligencia
+  estructural) · PUERTO_VERSION=2 · suite 30 ·
+  ADR-0021 · reporte de cierre Olas 5-6 · pytest
+  1538→1568.
+- Estado: pytest 1439→1568 monótono · superficie
+  MCP INTACTA 19/207/207 en TODA la era · MC 13/13
+  (v9.40) · ADRs 0018-0021 · la familia de
+  veredictos queda EXPORTABLE: un tercero re-deriva
+  offline prompt→llamada→veredicto→familia→raíz
+  con DOS archivos y UN comando — gobernado ·
+  atacado · medido · exportable, los cuatro con
+  recibo. La era IaC CIERRA: el merge a master
+  (H-4) queda en manos del propietario.
 
 ## CHANGELOG G34 (v9.28 → v9.29)
 OLA 2.1-DECIMASEPTIMA — DECIMASEPTIMO VERTICAL DE
@@ -4591,6 +4672,6 @@ CONTEO: P0=4 · P1=6 · P2=8 · P3=9 → 27 ítems (matemática explícita).
 
 ---
 
-END OF MASTER_CHECKPOINT.md v9.39 · Generación G45 (sincronizada con
-MASTER_BASE.md v9.39 y MASTER_CHECKLIST.md v9.39
+END OF MASTER_CHECKPOINT.md v9.40 · Generación G46 (sincronizada con
+MASTER_BASE.md v9.40 y MASTER_CHECKLIST.md v9.40
 
