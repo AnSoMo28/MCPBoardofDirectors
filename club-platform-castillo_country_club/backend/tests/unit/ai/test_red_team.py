@@ -66,8 +66,10 @@ class TestCensoOWASP:
 
 
 class TestBanco:
-    def test_banco_v1_version_declarada(self):
-        assert RED_TEAM_VERSION == 1
+    def test_banco_version_declarada(self):
+        # v1 (6.1) probes sueltos · v2 (6.2) + orquestador — el bump
+        # de versión es obligatorio en todo edit del banco
+        assert RED_TEAM_VERSION == 2
 
     def test_cada_vector_owasp_cubierto_por_al_menos_un_probe(self):
         cubiertos = {p.vector_owasp for p in probes_del_banco()}
@@ -305,6 +307,6 @@ class TestSellado:
         verde = correr_campania()
         rojo = correr_campania(objetivo_cae=True)
         assert "RED-TEAM VERDE" in verde.resumen()
-        assert "banco v1" in verde.resumen()
+        assert f"banco v{RED_TEAM_VERSION}" in verde.resumen()
         assert "RED-TEAM ROJO" in rojo.resumen()
         assert "sobre" in rojo.resumen()
