@@ -1,9 +1,41 @@
 # MASTER_BASE.md — Session Startup & Work Protocol
 ## Castillo Country Club · Intelligence Platform 2027
 ### Level 6+ Agency · Apple/Xiaomi Production Grade
-### Version: 9.44 · Generación G48 (RUN #110 ABSORBIDO — el fix quirúrgico del primer rojo de la Fase 2: el botón Reintentar del panel de confianza pasa de <button> crudo a la PRIMITIVA Button (variant ghost · size sm — el precedente de AISystemPage.tsx:377) — el check 4 del VI v3.3.0 (raw-buttons fuera de la capa de primitivas) vuelve a 0 violaciones como en TODA la era B5-B6 · CSS token-first preservado (touch target 44px AAA · borde rose del estado de error sobre el lunar sweep) · cero cambios de comportamiento: mismo onClick, mismo rol alert del contenedor · G48 MANTIENE generación · run #111 esperado) · Date: 2026-12-02
+### Version: 9.45 · Generación G48 (RUN #111 ABSORBIDO — la deuda del panel saldada: el feature trust/ queda 100% guardian-clean (0 de sus 41 errores: X-13 colores→tokens SIN fallback literal · C-01/C-06 CSS co-localizado POR COMPONENTE con sus imports — TrustPage.css jamás llegó al bundle: el panel llevaba 2 runs SIN estilos y nadie lo veía · X-03 fetch→fetchPanelConfianza en api.ts la capa sancionada · X-21 named export) — BUG REAL del 0093 cazado por el ratchet: +41 guardian y +1 lint (react-refresh) que NINGÚN run contó porque #110 murió en VI y #111 en guardian con lint skipped · ESLint: el router excluido de react-refresh (42 falsos-positivos de infraestructura) → 1584→1542, el ratchet BAJA · VI ALL CLEAR (check 3 phantom tokens: --color-text-primary nunca existió → --color-silver-100) · G48 MANTIENE generación · run #112 esperado) · Date: 2026-12-02
 ### Source: G8 + Serie B1-B6 (504b53d: migración MCP real · 207 tools ·
 ###          gate CSS post-build P0) + Self-Audit G9 (#74-#82 → CHECKPOINT §0.3)
+
+## CHANGELOG Fase 2.1-fix2 (v9.44 → v9.45)
+RUN #111 ABSORBIDO (guardian 15187>
+15146): el feature trust/ del 0093 traía
+41 errores guardian y +1 lint que ningún
+run llegó a contar (#110 murió en VI;
+#111 en guardian, lint skipped). El fix
+saldó TODA la deuda y cazó un BUG REAL:
+C-06 reveló que TrustPage.css JAMÁS fue
+importado — el panel llevaba 2 runs sin
+estilos. (1) CSS co-localizado por
+componente (BASE Rule 2): TrustBadge/
+ActaGuardianes/SkillsAtestadas/
+VerificacionTercero traen SU css con
+import — el patrón del corpus. (2) X-13:
+los 33 fallbacks literales fuera — solo
+var(--color-*) del sistema (y el check 3
+del VI destapó que --color-text-primary
+NUNCA existió: → --color-silver-100).
+(3) X-03: fetch crudo → fetchPanelConfianza
+en api.ts (fail-fast 10s + APIError, el
+patrón healthCheck/login). (4) X-21:
+named export + .then(default:) en el
+router (FacilitiesDashboard es el
+precedente). (5) ESLint: router.tsx
+excluido de react-refresh (42 only-
+export-components de INFRAESTRUCTURA,
+no componentes — el propio config lo
+dice): 1584→1542, ratchet BAJA. Guardian
+15146 EXACTO (0 en trust/) · VI ALL
+CLEAR · vitest 478/478 · build/css
+VERDES · superficie 19/207/207 INTACTA.
 
 ## CHANGELOG Fase 2.1-fix (v9.43 → v9.44)
 RUN #110 ABSORBIDO (el primer rojo de la Fase
@@ -2049,7 +2081,7 @@ Estado P2-C3 / gate B0          CHECKPOINT        §3.6 + §14 (G8)
 
 ---
 
-END OF MASTER_BASE.md v9.44 · Generación G48 (sincronizada con
+END OF MASTER_BASE.md v9.45 · Generación G48 (sincronizada con
 MASTER_CHECKPOINT.md v9.40 y MASTER_CHECKLIST.md v9.40
 
 

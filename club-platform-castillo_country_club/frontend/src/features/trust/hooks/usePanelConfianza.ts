@@ -2,18 +2,17 @@
 // src/features/trust/hooks/usePanelConfianza.ts
 // Fase 2.1 — Q-FE-01 · El feed del panel (ADR-0024)
 //
-// Consume /api/gobierno/confianza con los estados diseñados (loading
-// · error · data) — el patrón de api.ts del corpus (fetch + estados
-// explícitos, cero spinners decorativos: agentic waiting es estado,
-// no animación).
+// Consume el panel vía fetchPanelConfianza (api.ts, la capa MCP/REST
+// sancionada — X-03) con los estados diseñados (loading · error ·
+// data): fetch + estados explícitos, cero spinners decorativos —
+// agentic waiting es estado, no animación (BD-5).
 // ═══════════════════════════════════════════════════════════════
 
 import { useCallback, useEffect, useState } from "react";
 
-import type { PanelConfianza } from "../types";
+import { fetchPanelConfianza } from "@/shared/lib/api";
 
-const API_BASE = "/api" as const;
-const ENDPOINT = `${API_BASE}/gobierno/confianza`;
+import type { PanelConfianza } from "../types";
 
 interface EstadoPanel {
   data: PanelConfianza | null;
@@ -32,11 +31,7 @@ export function usePanelConfianza(): EstadoPanel & { recargar: () => void } {
   useEffect(() => {
     let vivo = true;
     setCargando(true);
-    fetch(ENDPOINT)
-      .then(async (r) => {
-        if (!r.ok) throw new Error(`HTTP ${r.status}`);
-        return (await r.json()) as PanelConfianza;
-      })
+    fetchPanelConfianza<PanelConfianza>()
       .then((d) => {
         if (!vivo) return;
         setData(d);

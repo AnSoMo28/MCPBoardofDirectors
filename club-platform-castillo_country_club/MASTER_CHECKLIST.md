@@ -1,7 +1,7 @@
 # MASTER_CHECKLIST.md — Validation Gates & Standards
 ## Castillo Country Club · Intelligence Platform 2027
 ### Level 6+ Agency · Apple/Xiaomi Production Grade
-### Version: 9.44 · Generación G48 (RUN #110 ABSORBIDO — el fix quirúrgico del primer rojo de la Fase 2: el botón Reintentar del panel de confianza pasa de <button> crudo a la PRIMITIVA Button (variant ghost · size sm — el precedente de AISystemPage.tsx:377) — el check 4 del VI v3.3.0 (raw-buttons fuera de la capa de primitivas) vuelve a 0 violaciones como en TODA la era B5-B6 · CSS token-first preservado (touch target 44px AAA · borde rose del estado de error sobre el lunar sweep) · cero cambios de comportamiento: mismo onClick, mismo rol alert del contenedor · G48 MANTIENE generación · run #111 esperado) · Date: 2026-12-02
+### Version: 9.45 · Generación G48 (RUN #111 ABSORBIDO — la deuda del panel saldada: el feature trust/ queda 100% guardian-clean (0 de sus 41 errores: X-13 colores→tokens SIN fallback literal · C-01/C-06 CSS co-localizado POR COMPONENTE con sus imports — TrustPage.css jamás llegó al bundle: el panel llevaba 2 runs SIN estilos y nadie lo veía · X-03 fetch→fetchPanelConfianza en api.ts la capa sancionada · X-21 named export) — BUG REAL del 0093 cazado por el ratchet: +41 guardian y +1 lint (react-refresh) que NINGÚN run contó porque #110 murió en VI y #111 en guardian con lint skipped · ESLint: el router excluido de react-refresh (42 falsos-positivos de infraestructura) → 1584→1542, el ratchet BAJA · VI ALL CLEAR (check 3 phantom tokens: --color-text-primary nunca existió → --color-silver-100) · G48 MANTIENE generación · run #112 esperado) · Date: 2026-12-02
 ### Updates: G9 — §16.1/§16.3 regenerados al estado real del repo
 ###          (504b53d: manifest v3.8.0 · VI v3.3.0 · guardian v4.1.3 ·
 ###          NEW verify-build-css v1.0.0 · smoke 207 · pytest 818);
@@ -2675,5 +2675,5 @@ Frontend files                 1163          find G8 (digest G7 = 1.151 — delt
 
 ---
 
-END OF MASTER_CHECKLIST.md v9.44 · Generación G48 (sincronizada con
+END OF MASTER_CHECKLIST.md v9.45 · Generación G48 (sincronizada con
 MASTER_BASE.md v9.40 y MASTER_CHECKPOINT.md v9.40

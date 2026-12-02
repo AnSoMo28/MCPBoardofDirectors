@@ -11,6 +11,7 @@
 
 import { subtituloBadge, tituloBadge } from "../lib/panel";
 import type { PanelConfianza } from "../types";
+import "./TrustBadge.css";
 
 interface Props {
   panel: PanelConfianza;

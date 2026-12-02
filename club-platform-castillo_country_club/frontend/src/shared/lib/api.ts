@@ -156,6 +156,40 @@ const AUTH_TOKEN_EXPIRY_MARGIN_MS = 60_000;
 const AUTH_TIMEOUT_MS = 10_000;
 const HEALTH_TIMEOUT_MS = 5_000;
 
+/**
+ * Panel de confianza (ADR-0024) — direct REST call (not MCP routed).
+ * READ-ONLY bridge BFF: sirve el acta de gobierno completa. Same
+ * fail-fast contract: 10s timeout (G8-07); shape-validated (G8-08).
+ */
+export async function fetchPanelConfianza<T>(): Promise<T> {
+  let response: unknown;
+  try {
+    response = await fetch(`${API_BASE}/gobierno/confianza`, {
+      signal: AbortSignal.timeout(AUTH_TIMEOUT_MS),
+    });
+  } catch (error) {
+    if (isAbortLikeError(error)) {
+      throw new APIError("El servidor no respondió a tiempo", 408);
+    }
+    throw error;
+  }
+
+  const maybeResp = response as { ok?: boolean; status?: number };
+  if (!maybeResp.ok || typeof maybeResp.status !== "number") {
+    throw new APIError(
+      `HTTP ${String(maybeResp.status)}`,
+      typeof maybeResp.status === "number" ? maybeResp.status : 502,
+    );
+  }
+
+  const body: Record<string, unknown> | null = await parseJsonBody(response);
+  if (body === null) {
+    throw new APIError("Respuesta del panel no válida", 502);
+  }
+  return body as T;
+}
+
+
 // ═══════════════════════════════════════════════════════════
 // §3 AUTH UTILITIES
 // ═══════════════════════════════════════════════════════════

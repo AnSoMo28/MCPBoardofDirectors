@@ -136,9 +136,11 @@ const RecommendationsDashboard = lazy(() =>
 const MLDashboardPage = lazy(() => import("@/shared/components/ml/MLDashboardPage"));
 const AISystemPage = lazy(() => import("@/features/ai-system/AISystemPage"));
 // Fase 2.1 (Q-FE-01 · ADR-0024): el panel de confianza — la pantalla
-// insignia del gobierno de IA (badge con recibo + acta + skills).
-const TrustPage = lazy(() => import("@/features/trust/TrustPage"));
-
+// insignia del gobierno de IA. Named export + .then: el VI exige el
+// PermissionGate INLINE en la ruta (check 5), así que el lazy vive aquí.
+const TrustPage = lazy(() =>
+  import("@/features/trust/TrustPage").then((m) => ({ default: m.TrustPage })),
+);
 // Operations
 const OperationsDashboard = lazy(() => import("@/features/operations/OperationsDashboard"));
 

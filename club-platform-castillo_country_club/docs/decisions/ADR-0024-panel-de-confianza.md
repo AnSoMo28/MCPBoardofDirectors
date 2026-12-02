@@ -83,8 +83,12 @@ detrás — ahí está el elemento único.
   honesto por partial-success, sello del acta, hallazgos nombrados,
   tokens SIEMPRE var(--color-*), sha corto).
 - **Superficie MCP intacta 19/207/207**; ESLint de la feature 0 errores
-  (los 42 react-refresh del router son preexistentes, verificados por
-  stash); verify-build-css PASS (token-first sin fugas).
+  (el feature es lint-limpia). NOTA de corrección v9.45: aquí se afirmó
+  que «los 42 react-refresh del router son preexistentes» — eran 41
+  preexistentes + 1 introducido por ESTE ADR (el const lazy de
+  TrustPage); verificación por stash de la era 1e1c396 lo confirmó.
+  El 0095 saldó la deuda: router excluido de react-refresh
+  (infraestructura, no componentes) → eslint 1584→1542.
 - **Masters v9.43 · G48 mantiene generación** (el bump G49 llega al
   cierre de la Fase 2, como toda la era); job-name CI pytest 1599.
 - **Camino abierto**: la pantalla de pruebas (2.2) extiende este panel

@@ -72,9 +72,15 @@ export default defineConfig(
   },
 
   // react-refresh: solo tiene sentido sobre componentes de la app.
+  // El router es INFRAESTRUCTURA (export const router + N consts lazy
+  // por diseño): cada lazy genera un only-export-components que no es
+  // deuda real — 42 falsos-positivos congelados en el ratchet desde
+  // la era G14. Se excluye el archivo (no el scope): la regla sigue
+  // viva para todo componente.
   {
     ...reactRefresh.configs.vite,
     files: [SRC],
+    ignores: ["src/app/router.tsx"],
   },
 
   {

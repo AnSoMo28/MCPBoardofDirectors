@@ -16,8 +16,9 @@ import { TrustBadge } from "./components/TrustBadge";
 import { VerificacionTercero } from "./components/VerificacionTercero";
 import { usePanelConfianza } from "./hooks/usePanelConfianza";
 import { Button } from "@/shared/components/ui/Button";
+import "./TrustPage.css";
 
-export default function TrustPage() {
+export function TrustPage() {
   const { data, error, cargando, recargar } = usePanelConfianza();
 
   return (

@@ -12,6 +12,7 @@
 
 import { ETIQUETA_ESTADO, TOKEN_ESTADO, shaCorto } from "../lib/panel";
 import type { GuardianConfianza } from "../types";
+import "./ActaGuardianes.css";
 
 interface Props {
   guardianes: GuardianConfianza[];

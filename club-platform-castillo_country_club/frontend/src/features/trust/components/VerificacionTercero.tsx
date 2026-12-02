@@ -10,6 +10,7 @@
 // ═══════════════════════════════════════════════════════════════
 
 import type { VerificacionTercero as Verificacion } from "../types";
+import "./VerificacionTercero.css";
 
 interface Props {
   verificacion: Verificacion;

@@ -10,6 +10,7 @@
 
 import { shaCorto } from "../lib/panel";
 import type { SkillsConfianza } from "../types";
+import "./SkillsAtestadas.css";
 
 interface Props {
   skills: SkillsConfianza;
