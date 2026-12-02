@@ -10,6 +10,8 @@
 // es estado informativo, no spinner (BD-5).
 // ═══════════════════════════════════════════════════════════════
 
+import { Link } from "react-router";
+
 import { ActaGuardianes } from "./components/ActaGuardianes";
 import { SkillsAtestadas } from "./components/SkillsAtestadas";
 import { TrustBadge } from "./components/TrustBadge";
@@ -58,6 +60,12 @@ export function TrustPage() {
           <ActaGuardianes guardianes={data.guardianes} />
           <SkillsAtestadas skills={data.skills} />
           <VerificacionTercero verificacion={data.verificacion} />
+          <p className="trust-page__hacia-pruebas">
+            <Link to="/admin/pruebas">
+              Ver las pruebas de la IA — la familia de veredictos con recibo
+              por número →
+            </Link>
+          </p>
         </div>
       )}
     </main>

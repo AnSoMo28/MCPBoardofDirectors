@@ -141,6 +141,14 @@ const AISystemPage = lazy(() => import("@/features/ai-system/AISystemPage"));
 const TrustPage = lazy(() =>
   import("@/features/trust/TrustPage").then((m) => ({ default: m.TrustPage })),
 );
+// Fase 2.2 (Q-FE-02 · ADR-0025): la pantalla de PRUEBAS — la familia
+// de veredictos con recibo por número. Mismo patrón: named export +
+// PermissionGate INLINE en la ruta (check 5 del VI).
+const PruebasPage = lazy(() =>
+  import("@/features/trust/pruebas/PruebasPage").then((m) => ({
+    default: m.PruebasPage,
+  })),
+);
 // Operations
 const OperationsDashboard = lazy(() => import("@/features/operations/OperationsDashboard"));
 
@@ -215,6 +223,18 @@ export const router = createBrowserRouter([
           <ErrorBoundary level="route">
             <PermissionGate roles={["ADMIN", "JUNTA"]}>
               <TrustPage />
+            </PermissionGate>
+          </ErrorBoundary>
+        ),
+      },
+      {
+        // Fase 2.2 (Q-FE-02): la pantalla de PRUEBAS — ADMIN/JUNTA (la
+        // familia de veredictos: cada ASR y cada piso con su recibo).
+        path: "admin/pruebas",
+        element: (
+          <ErrorBoundary level="route">
+            <PermissionGate roles={["ADMIN", "JUNTA"]}>
+              <PruebasPage />
             </PermissionGate>
           </ErrorBoundary>
         ),

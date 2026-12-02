@@ -1,7 +1,7 @@
 # MASTER_CHECKPOINT.md — Project State & Execution Plan
 ## Castillo Country Club · Intelligence Platform 2027
 ### Level 6+ Agency · Apple/Xiaomi Production Grade
-### Version: 9.45 · Generación G48 (RUN #111 ABSORBIDO — la deuda del panel saldada: el feature trust/ queda 100% guardian-clean (0 de sus 41 errores: X-13 colores→tokens SIN fallback literal · C-01/C-06 CSS co-localizado POR COMPONENTE con sus imports — TrustPage.css jamás llegó al bundle: el panel llevaba 2 runs SIN estilos y nadie lo veía · X-03 fetch→fetchPanelConfianza en api.ts la capa sancionada · X-21 named export) — BUG REAL del 0093 cazado por el ratchet: +41 guardian y +1 lint (react-refresh) que NINGÚN run contó porque #110 murió en VI y #111 en guardian con lint skipped · ESLint: el router excluido de react-refresh (42 falsos-positivos de infraestructura) → 1584→1542, el ratchet BAJA · VI ALL CLEAR (check 3 phantom tokens: --color-text-primary nunca existió → --color-silver-100) · G48 MANTIENE generación · run #112 esperado) · Date: 2026-12-02
+### Version: 9.46 · Generación G48 (FASE 2.2 · Q-FE-02 — LA PANTALLA DE PRUEBAS: la familia de veredictos con RECIBO POR NÚMERO · endpoint /gobierno/pruebas RE-CORRE las 3 campañas deterministas (banco 6.1 · orquestado 6.2 con factura · evals 6.3 con pisos 85/70/70) y las sella a un ledger de request con epoch_size=3 — los TRES veredictos CIERRAN la época juntos: cada ASR y cada piso viaja con su recibo de inclusión Merkle + evento JSON, y el tercero verifica OFFLINE con verificar_recibo.py (inclusión E integridad, rc 0 probado en sandbox) · feature trust/pruebas/ con 6 pares TSX+CSS NATIVOS co-localizados (la lección del 0093 aplicada de nacimiento: 0 guardian, 0 lint) · ReciboMerkle expandible (details/summary a11y nativo) · TablaAsr por vector OWASP (F19: ASR por vector, nunca la media) · factura de tokens sellada · link cruzado panel→pruebas · pytest 1599→1610 (11 contrato) · vitest 478→490 (12 lógica pura) · guardian 15146 EXACTO · lint 1542 EXACTO · superficie 19/207/207 INTACTA · run #113 esperado) · Date: 2026-12-02
 ### Updates: G9 — absorción serie B1-B6 (504b53d · 207 tools · 818
 ###          tests), P0 utilities + gate verify-build-css v1.0.0,
 ###          manifest v3.8.0 (0004), §3.7 NUEVO, §14/§15 re-escritos;
@@ -282,6 +282,25 @@
 
 
 
+
+## CHANGELOG Fase 2.2 (v9.45 → v9.46)
+Q-FE-02 · LA PANTALLA DE PRUEBAS (ADR-0025): la familia de
+veredictos con recibo por número — la tercera pregunta del auditor
+(¿qué resistió?) tiene pantalla. (1) ENDPOINT /gobierno/pruebas
+READ-ONLY (bridge BFF): re-corre las 3 campañas deterministas y
+las sella a un ledger de request con epoch_size=3 — los TRES
+veredictos CIERRAN la época juntos y cada uno viaja con su recibo
+de inclusión Merkle + evento JSON (una sola fuente: los detalles
+del EVENTO sellado). (2) FEATURE trust/pruebas/ 6 pares TSX+CSS
+co-localizados DE NACIMIENTO: PruebasBadge · TarjetaVeredicto
+(ATACADO/MEDIDO · factura · pisos 85/70/70 F46) · TablaAsr por
+vector (F19) · ReciboMerkle expandible · VerificacionTercero.
+(3) CABLEADO: ruta admin/pruebas ADMIN/JUNTA · fetchPruebas en
+api.ts · link cruzado panel→pruebas. (4) MEDIDO: pytest
+1599→1610 · vitest 478→490 · guardian 15146 EXACTO · lint 1542
+EXACTO · VI ALL CLEAR · verify-build-css PASS · superficie
+19/207/207 INTACTA · MC 13/13 v9.46 · job-name pytest 1610 ·
+floor vitest 490 · runs #113 esperado.
 
 ## CHANGELOG G46 (v9.39 → v9.40)
 OLA 6 COMPLETA (charter §5.5 guía G45, era
@@ -4672,6 +4691,6 @@ CONTEO: P0=4 · P1=6 · P2=8 · P3=9 → 27 ítems (matemática explícita).
 
 ---
 
-END OF MASTER_CHECKPOINT.md v9.45 · Generación G48 (sincronizada con
+END OF MASTER_CHECKPOINT.md v9.46 · Generación G48 (sincronizada con
 MASTER_BASE.md v9.40 y MASTER_CHECKLIST.md v9.40
 

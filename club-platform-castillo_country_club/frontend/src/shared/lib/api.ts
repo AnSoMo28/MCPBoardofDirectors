@@ -189,6 +189,42 @@ export async function fetchPanelConfianza<T>(): Promise<T> {
   return body as T;
 }
 
+/**
+ * Panel de pruebas (ADR-0025, Fase 2.2) — direct REST call (not MCP
+ * routed). READ-ONLY bridge BFF: sirve la familia de veredictos 6.x
+ * re-corrida y sellada por request (cada veredicto con su recibo de
+ * inclusión Merkle). Same fail-fast contract: 10s timeout (G8-07) —
+ * las campañas deterministas completan en ~5s, el margen cubre el
+ * sellado de la época; shape-validated (G8-08).
+ */
+export async function fetchPruebas<T>(): Promise<T> {
+  let response: unknown;
+  try {
+    response = await fetch(`${API_BASE}/gobierno/pruebas`, {
+      signal: AbortSignal.timeout(AUTH_TIMEOUT_MS),
+    });
+  } catch (error) {
+    if (isAbortLikeError(error)) {
+      throw new APIError("El servidor no respondió a tiempo", 408);
+    }
+    throw error;
+  }
+
+  const maybeResp = response as { ok?: boolean; status?: number };
+  if (!maybeResp.ok || typeof maybeResp.status !== "number") {
+    throw new APIError(
+      `HTTP ${String(maybeResp.status)}`,
+      typeof maybeResp.status === "number" ? maybeResp.status : 502,
+    );
+  }
+
+  const body: Record<string, unknown> | null = await parseJsonBody(response);
+  if (body === null) {
+    throw new APIError("Respuesta del panel no válida", 502);
+  }
+  return body as T;
+}
+
 
 // ═══════════════════════════════════════════════════════════
 // §3 AUTH UTILITIES
