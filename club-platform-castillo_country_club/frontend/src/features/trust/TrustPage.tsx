@@ -15,6 +15,7 @@ import { SkillsAtestadas } from "./components/SkillsAtestadas";
 import { TrustBadge } from "./components/TrustBadge";
 import { VerificacionTercero } from "./components/VerificacionTercero";
 import { usePanelConfianza } from "./hooks/usePanelConfianza";
+import { Button } from "@/shared/components/ui/Button";
 
 export default function TrustPage() {
   const { data, error, cargando, recargar } = usePanelConfianza();
@@ -39,9 +40,14 @@ export default function TrustPage() {
       {error && (
         <div className="trust-page__estado trust-page__estado--error" role="alert">
           <p>{error}</p>
-          <button type="button" onClick={recargar} className="trust-page__reintentar">
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={recargar}
+            className="trust-page__reintentar"
+          >
             Reintentar
-          </button>
+          </Button>
         </div>
       )}
 

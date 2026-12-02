@@ -1,7 +1,7 @@
 # MASTER_CHECKLIST.md — Validation Gates & Standards
 ## Castillo Country Club · Intelligence Platform 2027
 ### Level 6+ Agency · Apple/Xiaomi Production Grade
-### Version: 9.43 · Generación G48 (FASE 2 ARRANCADA — Q-FE-01 CERRADO: el panel de confianza, la PRIMERA PANTALLA INSIGNIA — el gobierno de IA con cara visible · endpoint /api/gobierno/confianza READ-ONLY que sirve el ACTA completa (6 guardianes con sha del canon vivo + skills atestadas + comandos de verificación del tercero) — UNA SOLA FUENTE: medir_arranque, el frontend no puede desincronizarse del acta · feature trust/ (TrustBadge con afirmación honesta por partial-success + checklist dinámica + skills + audit trail) · patrones BD-5 aplicados (Dynamic Checklist · Audit Trail · trust calibration · partial success) · ruta admin/confianza ADMIN/JUNTA · ADR-0024 · run #110 esperado) · Date: 2026-12-01
+### Version: 9.44 · Generación G48 (RUN #110 ABSORBIDO — el fix quirúrgico del primer rojo de la Fase 2: el botón Reintentar del panel de confianza pasa de <button> crudo a la PRIMITIVA Button (variant ghost · size sm — el precedente de AISystemPage.tsx:377) — el check 4 del VI v3.3.0 (raw-buttons fuera de la capa de primitivas) vuelve a 0 violaciones como en TODA la era B5-B6 · CSS token-first preservado (touch target 44px AAA · borde rose del estado de error sobre el lunar sweep) · cero cambios de comportamiento: mismo onClick, mismo rol alert del contenedor · G48 MANTIENE generación · run #111 esperado) · Date: 2026-12-02
 ### Updates: G9 — §16.1/§16.3 regenerados al estado real del repo
 ###          (504b53d: manifest v3.8.0 · VI v3.3.0 · guardian v4.1.3 ·
 ###          NEW verify-build-css v1.0.0 · smoke 207 · pytest 818);
@@ -2675,5 +2675,5 @@ Frontend files                 1163          find G8 (digest G7 = 1.151 — delt
 
 ---
 
-END OF MASTER_CHECKLIST.md v9.43 · Generación G48 (sincronizada con
+END OF MASTER_CHECKLIST.md v9.44 · Generación G48 (sincronizada con
 MASTER_BASE.md v9.40 y MASTER_CHECKPOINT.md v9.40
