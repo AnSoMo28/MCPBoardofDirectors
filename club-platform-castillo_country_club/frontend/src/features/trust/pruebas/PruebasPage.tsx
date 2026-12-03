@@ -65,6 +65,11 @@ export function PruebasPage() {
             <TarjetaVeredicto key={v.accion} veredicto={v} />
           ))}
           <VerificacionTerceroPruebas verificacion={data.verificacion} />
+          <p className="pruebas-page__hacia-costos">
+            <Link to="/admin/costos">
+              Ver los costos de la IA — MG-04 en vivo con four-eyes
+            </Link>
+          </p>
           <p className="pruebas-page__sello">
             Corrida del {fechaLegible(data.ts)} · contrato v
             {data.pruebas_version}

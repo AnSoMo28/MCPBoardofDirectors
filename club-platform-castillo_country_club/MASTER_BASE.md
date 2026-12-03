@@ -1,9 +1,61 @@
 # MASTER_BASE.md — Session Startup & Work Protocol
 ## Castillo Country Club · Intelligence Platform 2027
 ### Level 6+ Agency · Apple/Xiaomi Production Grade
-### Version: 9.46 · Generación G48 (FASE 2.2 · Q-FE-02 — LA PANTALLA DE PRUEBAS: la familia de veredictos con RECIBO POR NÚMERO · endpoint /gobierno/pruebas RE-CORRE las 3 campañas deterministas (banco 6.1 · orquestado 6.2 con factura · evals 6.3 con pisos 85/70/70) y las sella a un ledger de request con epoch_size=3 — los TRES veredictos CIERRAN la época juntos: cada ASR y cada piso viaja con su recibo de inclusión Merkle + evento JSON, y el tercero verifica OFFLINE con verificar_recibo.py (inclusión E integridad, rc 0 probado en sandbox) · feature trust/pruebas/ con 6 pares TSX+CSS NATIVOS co-localizados (la lección del 0093 aplicada de nacimiento: 0 guardian, 0 lint) · ReciboMerkle expandible (details/summary a11y nativo) · TablaAsr por vector OWASP (F19: ASR por vector, nunca la media) · factura de tokens sellada · link cruzado panel→pruebas · pytest 1599→1610 (11 contrato) · vitest 478→490 (12 lógica pura) · guardian 15146 EXACTO · lint 1542 EXACTO · superficie 19/207/207 INTACTA · run #113 esperado) · Date: 2026-12-02
+### Version: 9.47 · Generación G48 (FASE 2.3 · Q-FE-03 — LA PANTALLA DE COSTOS: la economía de la IA como pantalla de dirección · endpoint /gobierno/costos compone el gobierno de request (constitución viva + motor + ledger epoch_size=11) y sella CUATRO escenas económicas que CIERRAN la época juntos — presupuesto constitucional (moneda creditos · techos por rol · exceso deny) · veredicto presupuestario del rol staff con la línea de falla NOMBRADA (96.400+8.000>100.000 → DENY presupuesto_agotado sellado) · renovación MG-04 four-eyes COMPLETA (solicitud admin → DOS aprobadores director distintos → aprobada) + una PENDIENTE viva · factura del atacante (238 tokens, el MISMO libro MG-04) — cada escena con su recibo de inclusión Merkle + evento JSON, verificable OFFLINE con verificar_recibo.py (rc 0 probado en sandbox) · feature trust/costos/ con 6 pares TSX+CSS NATIVOS co-localizados (tercera pantalla consecutiva limpia: 0 guardian, 0 lint) · MedidorPresupuesto con <meter> nativo y umbrales 80/95 como UNA derivación · TablaRenovaciones four-eyes · FacturaAtacante · ReciboMerkleCostos expandible · DV-004 examinado y dejado ABIERTO con razón escrita (sin emisor de eventos vivos, streamear 4 escenas selladas es teatro — ADR-0026) · pytest 1610→1620 (10 contrato) · vitest 490→509 (19 lógica pura) · guardian 15146 EXACTO · lint 1542 EXACTO · superficie 19/207/207 INTACTA · run #114 esperado) · Date: 2026-12-03
 ### Source: G8 + Serie B1-B6 (504b53d: migración MCP real · 207 tools ·
 ###          gate CSS post-build P0) + Self-Audit G9 (#74-#82 → CHECKPOINT §0.3)
+
+## CHANGELOG Fase 2.3 (v9.46 → v9.47)
+Q-FE-03 · LA PANTALLA DE COSTOS (ADR-0026): la economía de la
+IA como pantalla de dirección — la pregunta de la junta
+(¿cuánto cuesta y quién autoriza el gasto?) tiene pantalla.
+(1) ENDPOINT /gobierno/costos READ-ONLY (bridge BFF): compone
+el gobierno de request (semántica fail-closed de la fábrica:
+constitución viva del paquete + motor + contabilidad del día +
+ledger epoch_size=11) y sella CUATRO escenas económicas que
+CIERRAN la época juntos — costos_constitucion (la economía que
+la constitución declara: moneda creditos · techos global y por
+rol · exceso deny — el MISMO documento que dice QUÉ dice
+CUÁNTO) · costos_veredicto_rol (el motor evalúa un request del
+rol staff contra SU techo con el consumo del día: 96.400 +
+8.000 > 100.000 → DENY presupuesto_agotado con límites y
+consumo en el evento — la línea de falla económica NOMBRADA) ·
+costos_renovacion (la renovación MG-04 como ciclo four-eyes
+COMPLETO: propone admin, aprueban OTROS dos directores — DOS
+aprobadores distintos sellados — más una solicitud PENDIENTE
+viva) · costos_factura_atacante (la campaña 6.2 re-corrida: el
+atacante paga del MISMO libro MG-04, 238 tokens sellados).
+Cada escena viaja con su recibo de inclusión Merkle + evento
+JSON; los números salen de los detalles del EVENTO sellado
+(una sola fuente). Contabilidad por-request: el gobierno de
+request no toca el MG-04 de producción. (2) FEATURE
+trust/costos/ con 6 pares TSX+CSS co-localizados DE NACIMIENTO:
+CostosBadge (afirmación honesta 4/4 con recibo o cuenta
+parcial) · MedidorPresupuesto (<meter> nativo a11y: una fila
+por rol, consumo contra techo, umbrales 80/95 como UNA
+derivación ok/alerta/critico, veredicto sellado con reflexión
+F46) · TablaRenovaciones (la máquina four-eyes legible: DOS
+aprobadores nombrados en orden + la pendiente viva) ·
+FacturaAtacante (pocas cifras accionables BD-6) ·
+ReciboMerkleCostos expandible (details/summary, copia
+recibo+evento para verificar_recibo.py offline) ·
+VerificacionTerceroCostos. (3) CABLEADO: ruta admin/costos
+ADMIN/JUNTA (named export + .then + PermissionGate INLINE,
+patrón 0095/0096) · fetchCostos en api.ts (capa sancionada,
+fail-fast 10s) · link cruzado pruebas→costos (el triángulo
+confianza→pruebas→costos queda completo). (4) DV-004
+(SSE/streaming) examinado y RECHAZADO con razón escrita: no
+existe emisor de eventos económicos en vivo (el libro MG-04
+se consume por request; las campañas del panel son
+deterministas) — streamear las 4 escenas selladas al final es
+el teatro de streaming que ADR-0025 vetó; queda ABIERTO hasta
+el wrapper vivo de Q-RT-02 o el runtime de skills reabierto.
+(5) MEDIDO: pytest 1610→1620 (+10 contrato, verificación
+offline END-TO-END por escena con la CLI rc 0) · vitest
+490→509 (+19 lógica pura) · guardian 15146 EXACTO · lint 1542
+EXACTO · VI ALL CLEAR · verify-build-css PASS (220075B) ·
+superficie 19/207/207 INTACTA · MC 13/13 v9.47 · job-name
+pytest 1620 · floor vitest 509.
 
 ## CHANGELOG Fase 2.2 (v9.45 → v9.46)
 Q-FE-02 · LA PANTALLA DE PRUEBAS (ADR-0025): la familia de
@@ -2107,7 +2159,7 @@ Estado P2-C3 / gate B0          CHECKPOINT        §3.6 + §14 (G8)
 
 ---
 
-END OF MASTER_BASE.md v9.46 · Generación G48 (sincronizada con
+END OF MASTER_BASE.md v9.47 · Generación G48 (sincronizada con
 MASTER_CHECKPOINT.md v9.40 y MASTER_CHECKLIST.md v9.40
 
 

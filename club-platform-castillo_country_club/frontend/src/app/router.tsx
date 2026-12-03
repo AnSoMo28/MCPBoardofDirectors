@@ -149,6 +149,14 @@ const PruebasPage = lazy(() =>
     default: m.PruebasPage,
   })),
 );
+// Fase 2.3 (Q-FE-03 · ADR-0026): la pantalla de COSTOS — la economía
+// de la IA como pantalla de dirección (MG-04 en vivo con four-eyes).
+// Mismo patrón: named export + PermissionGate INLINE (check 5 del VI).
+const CostosPage = lazy(() =>
+  import("@/features/trust/costos/CostosPage").then((m) => ({
+    default: m.CostosPage,
+  })),
+);
 // Operations
 const OperationsDashboard = lazy(() => import("@/features/operations/OperationsDashboard"));
 
@@ -235,6 +243,18 @@ export const router = createBrowserRouter([
           <ErrorBoundary level="route">
             <PermissionGate roles={["ADMIN", "JUNTA"]}>
               <PruebasPage />
+            </PermissionGate>
+          </ErrorBoundary>
+        ),
+      },
+      {
+        // Fase 2.3 (Q-FE-03): la pantalla de COSTOS — ADMIN/JUNTA (la
+        // economía de la IA: MG-04 en vivo con four-eyes de renovaciones).
+        path: "admin/costos",
+        element: (
+          <ErrorBoundary level="route">
+            <PermissionGate roles={["ADMIN", "JUNTA"]}>
+              <CostosPage />
             </PermissionGate>
           </ErrorBoundary>
         ),

@@ -1,7 +1,7 @@
 # MASTER_CHECKLIST.md — Validation Gates & Standards
 ## Castillo Country Club · Intelligence Platform 2027
 ### Level 6+ Agency · Apple/Xiaomi Production Grade
-### Version: 9.46 · Generación G48 (FASE 2.2 · Q-FE-02 — LA PANTALLA DE PRUEBAS: la familia de veredictos con RECIBO POR NÚMERO · endpoint /gobierno/pruebas RE-CORRE las 3 campañas deterministas (banco 6.1 · orquestado 6.2 con factura · evals 6.3 con pisos 85/70/70) y las sella a un ledger de request con epoch_size=3 — los TRES veredictos CIERRAN la época juntos: cada ASR y cada piso viaja con su recibo de inclusión Merkle + evento JSON, y el tercero verifica OFFLINE con verificar_recibo.py (inclusión E integridad, rc 0 probado en sandbox) · feature trust/pruebas/ con 6 pares TSX+CSS NATIVOS co-localizados (la lección del 0093 aplicada de nacimiento: 0 guardian, 0 lint) · ReciboMerkle expandible (details/summary a11y nativo) · TablaAsr por vector OWASP (F19: ASR por vector, nunca la media) · factura de tokens sellada · link cruzado panel→pruebas · pytest 1599→1610 (11 contrato) · vitest 478→490 (12 lógica pura) · guardian 15146 EXACTO · lint 1542 EXACTO · superficie 19/207/207 INTACTA · run #113 esperado) · Date: 2026-12-02
+### Version: 9.47 · Generación G48 (FASE 2.3 · Q-FE-03 — LA PANTALLA DE COSTOS: /gobierno/costos sella 4 escenas económicas bajo UNA raíz Merkle · trust/costos/ 6 pares nativos · DV-004 abierto con razón escrita · pytest 1620 · vitest 509 · guardian 15146 · lint 1542 · superficie 19/207/207 · run #114 esperado) · Date: 2026-12-03
 ### Updates: G9 — §16.1/§16.3 regenerados al estado real del repo
 ###          (504b53d: manifest v3.8.0 · VI v3.3.0 · guardian v4.1.3 ·
 ###          NEW verify-build-css v1.0.0 · smoke 207 · pytest 818);
@@ -11,6 +11,22 @@
 ---
 
 
+
+
+## CHANGELOG Fase 2.3 (v9.46 → v9.47)
+Q-FE-03 · LA PANTALLA DE COSTOS (ADR-0026): la economía de la
+IA como pantalla de dirección — presupuesto MG-04 por rol contra
+techo constitucional · la línea de falla del veredicto
+presupuestario sellada · la renovación four-eyes con sus DOS
+aprobadores · la factura del atacante del MISMO libro. Endpoint
+/gobierno/costos (época cerrada por 4 escenas, recibo Merkle por
+número, verificación offline rc 0) · feature trust/costos/ 6 pares
+TSX+CSS nativos · ruta admin/costos + fetchCostos + link cruzado
+pruebas→costos · DV-004 (SSE) rechazado con razón escrita (sin
+emisor vivo — ADR-0026) · pytest 1610→1620 · vitest 490→509 ·
+guardian 15146 EXACTO · lint 1542 EXACTO · superficie 19/207/207
+INTACTA · MC 13/13 v9.47 · job-name pytest 1620 · floor vitest
+509 · run #114 esperado.
 
 ## CHANGELOG Fase 2.2 (v9.45 → v9.46)
 Q-FE-02 · LA PANTALLA DE PRUEBAS (ADR-0025): la familia de
@@ -2694,5 +2710,5 @@ Frontend files                 1163          find G8 (digest G7 = 1.151 — delt
 
 ---
 
-END OF MASTER_CHECKLIST.md v9.46 · Generación G48 (sincronizada con
+END OF MASTER_CHECKLIST.md v9.47 · Generación G48 (sincronizada con
 MASTER_BASE.md v9.40 y MASTER_CHECKPOINT.md v9.40

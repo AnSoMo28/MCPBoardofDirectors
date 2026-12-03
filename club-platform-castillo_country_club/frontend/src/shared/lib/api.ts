@@ -225,6 +225,43 @@ export async function fetchPruebas<T>(): Promise<T> {
   return body as T;
 }
 
+/**
+ * Panel de costos (ADR-0026, Fase 2.3) — direct REST call (not MCP
+ * routed). READ-ONLY bridge BFF: sirve la economía sellada por
+ * request (presupuesto constitucional · veredicto presupuestario ·
+ * renovación four-eyes · factura del atacante, cada escena con su
+ * recibo de inclusión Merkle). Same fail-fast contract: 10s timeout
+ * (G8-07) — el gobierno de request completa en ~2s; shape-validated
+ * (G8-08).
+ */
+export async function fetchCostos<T>(): Promise<T> {
+  let response: unknown;
+  try {
+    response = await fetch(`${API_BASE}/gobierno/costos`, {
+      signal: AbortSignal.timeout(AUTH_TIMEOUT_MS),
+    });
+  } catch (error) {
+    if (isAbortLikeError(error)) {
+      throw new APIError("El servidor no respondió a tiempo", 408);
+    }
+    throw error;
+  }
+
+  const maybeResp = response as { ok?: boolean; status?: number };
+  if (!maybeResp.ok || typeof maybeResp.status !== "number") {
+    throw new APIError(
+      `HTTP ${String(maybeResp.status)}`,
+      typeof maybeResp.status === "number" ? maybeResp.status : 502,
+    );
+  }
+
+  const body: Record<string, unknown> | null = await parseJsonBody(response);
+  if (body === null) {
+    throw new APIError("Respuesta del panel no válida", 502);
+  }
+  return body as T;
+}
+
 
 // ═══════════════════════════════════════════════════════════
 // §3 AUTH UTILITIES

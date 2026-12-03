@@ -1,7 +1,7 @@
 # MASTER_CHECKPOINT.md — Project State & Execution Plan
 ## Castillo Country Club · Intelligence Platform 2027
 ### Level 6+ Agency · Apple/Xiaomi Production Grade
-### Version: 9.46 · Generación G48 (FASE 2.2 · Q-FE-02 — LA PANTALLA DE PRUEBAS: la familia de veredictos con RECIBO POR NÚMERO · endpoint /gobierno/pruebas RE-CORRE las 3 campañas deterministas (banco 6.1 · orquestado 6.2 con factura · evals 6.3 con pisos 85/70/70) y las sella a un ledger de request con epoch_size=3 — los TRES veredictos CIERRAN la época juntos: cada ASR y cada piso viaja con su recibo de inclusión Merkle + evento JSON, y el tercero verifica OFFLINE con verificar_recibo.py (inclusión E integridad, rc 0 probado en sandbox) · feature trust/pruebas/ con 6 pares TSX+CSS NATIVOS co-localizados (la lección del 0093 aplicada de nacimiento: 0 guardian, 0 lint) · ReciboMerkle expandible (details/summary a11y nativo) · TablaAsr por vector OWASP (F19: ASR por vector, nunca la media) · factura de tokens sellada · link cruzado panel→pruebas · pytest 1599→1610 (11 contrato) · vitest 478→490 (12 lógica pura) · guardian 15146 EXACTO · lint 1542 EXACTO · superficie 19/207/207 INTACTA · run #113 esperado) · Date: 2026-12-02
+### Version: 9.47 · Generación G48 (FASE 2.3 · Q-FE-03 — LA PANTALLA DE COSTOS (ADR-0026): la economía de la IA como pantalla de dirección · /gobierno/costos sella 4 escenas económicas bajo UNA raíz Merkle (constitución · veredicto presupuestario · renovación four-eyes · factura del atacante) · trust/costos/ 6 pares TSX+CSS nativos · DV-004 abierto con razón escrita (sin emisor vivo, stream = teatro) · pytest 1610→1620 · vitest 490→509 · guardian 15146 · lint 1542 · superficie 19/207/207 · run #114 esperado) · Date: 2026-12-03
 ### Updates: G9 — absorción serie B1-B6 (504b53d · 207 tools · 818
 ###          tests), P0 utilities + gate verify-build-css v1.0.0,
 ###          manifest v3.8.0 (0004), §3.7 NUEVO, §14/§15 re-escritos;
@@ -282,6 +282,35 @@
 
 
 
+
+
+### Fase 2.3 · Q-FE-03 — LA PANTALLA DE COSTOS (ADR-0026) · v9.47
+
+- feat(Fase2.3): Q-FE-03 — la pantalla de COSTOS, la economía de la
+  IA como pantalla de dirección (parche 0097 · run #114 esperado).
+- ENDPOINT /gobierno/costos READ-ONLY (bridge BFF, superficie
+  19/207/207 INTACTA): compone el gobierno de request y sella
+  CUATRO escenas económicas que cierran la época juntos
+  (epoch_size=11): constitución (moneda creditos · techos por rol
+  · exceso deny) · veredicto presupuestario staff (DENY
+  presupuesto_agotado: 96.400+8.000>100.000, línea de falla
+  NOMBRADA) · renovación four-eyes COMPLETA (dos directores
+  distintos) + PENDIENTE viva · factura del atacante (238 tokens,
+  MISMO libro MG-04). Cada escena con recibo Merkle + evento JSON,
+  verificación offline rc 0 probada.
+- FEATURE trust/costos/ 6 pares TSX+CSS co-localizados de
+  nacimiento: CostosBadge · MedidorPresupuesto (<meter> nativo,
+  umbrales 80/95 UNA derivación) · TablaRenovaciones ·
+  FacturaAtacante · ReciboMerkleCostos · VerificacionTerceroCostos.
+- CABLEADO: admin/costos ADMIN/JUNTA (gate INLINE) · fetchCostos
+  api.ts · link cruzado pruebas→costos — triángulo de Fase 2
+  completo (confianza → pruebas → costos).
+- DV-004 (SSE) examinado y dejado ABIERTO con razón escrita: sin
+  emisor de eventos vivos no hay stream honesto (ADR-0026
+  «Alternativas rechazadas») — llega con el wrapper vivo Q-RT-02.
+- MEDIDO: pytest 1610→1620 (+10) · vitest 490→509 (+19) · guardian
+  15146 EXACTO · lint 1542 EXACTO · VI ALL CLEAR · css PASS · MC
+  13/13 v9.47 · job-name pytest 1620 · floor vitest 509.
 
 ## CHANGELOG Fase 2.2 (v9.45 → v9.46)
 Q-FE-02 · LA PANTALLA DE PRUEBAS (ADR-0025): la familia de
@@ -4691,6 +4720,6 @@ CONTEO: P0=4 · P1=6 · P2=8 · P3=9 → 27 ítems (matemática explícita).
 
 ---
 
-END OF MASTER_CHECKPOINT.md v9.46 · Generación G48 (sincronizada con
+END OF MASTER_CHECKPOINT.md v9.47 · Generación G48 (sincronizada con
 MASTER_BASE.md v9.40 y MASTER_CHECKLIST.md v9.40
 

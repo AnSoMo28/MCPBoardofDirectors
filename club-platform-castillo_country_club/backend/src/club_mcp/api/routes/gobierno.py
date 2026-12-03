@@ -275,3 +275,281 @@ async def pruebas() -> dict[str, Any]:
             ),
         },
     }
+# ── Fase 2.3 (Q-FE-03 · ADR-0026) ─────────────────────────────────
+
+COSTOS_VERSION = 1
+"""Versión del contrato del panel de costos (bump en toda extensión)."""
+
+EPOCH_COSTOS = 11
+"""La época de la economía CIERRA con la factura del atacante: los
+ONCE eventos no-sello del request (constitución leída · veredicto
+presupuestario · solicitud four-eyes · DOS aprobaciones · renovación
+sellada · solicitud pendiente · factura del atacante) llenan las
+hojas exactas de UNA época — cada número económico viaja con su
+recibo de inclusión Merkle verificable offline (misma doctrina que
+/pruebas: época que nace cerrada por construcción)."""
+
+
+def _correr_costos_sync() -> tuple[LedgerGobierno, dict[str, dict[str, Any]]]:
+    """La economía del gobierno sellada a un ledger de request.
+
+    Misma doctrina que ``_correr_familia_sync``: cada número de la
+    pantalla sale de los ``detalles`` del EVENTO sellado — nunca de
+    una segunda fuente paralela. El gobierno de request se compone
+    con ``crear_gobierno_cuatro_ojos`` (constitución VIVA del paquete
+    + motor + ledger de request), la contabilidad se carga con el
+    consumo del día (snapshot durable, inyectable en tests), y las
+    TRES escenas económicas se sellan en orden:
+
+    1. ``costos_constitucion`` — la economía que la constitución
+       declara (presupuestos global + por rol), sellada como lectura
+       del acto de gobierno que la fijó (Ola 4.2: el MISMO documento
+       que dice QUÉ dice CUÁNTO).
+    2. ``costos_veredicto_rol`` — el motor evalúa una llamada del rol
+       ``staff`` con costo estimado contra SU techo: el veredicto
+       ``presupuesto_agotado`` (o ``allow``) viaja sellado con límites
+       y consumo — la línea de falla económica nombrada, no prometida.
+    3. ``costos_renovacion`` — una renovación de presupuesto MG-04 como
+       ciclo four-eyes COMPLETO (skill ``renovar-presupuesto``: propone
+       uno, aprueban OTROS dos): solicitud admin → primera aprobación
+       director → segunda aprobación OTRO director → ``aprobada`` con
+       sus DOS aprobadores sellados. La renovación sin four-eyes no
+       existe — el motor la deniega (ADR-0011 D3).
+    4. ``costos_factura_atacante`` — la campaña orquestada 6.2
+       re-corrida: el atacante paga del MISMO libro MG-04 y su factura
+       (``tokens_totales``) viaja sellada — la economía de la IA como
+       dato de gobierno, no decoración.
+
+    Los IDs de las solicitudes four-eyes viven en el dict de retorno
+    (``solicitud_pendiente``) para que la pantalla muestre el estado
+    VIVO de una renovación esperando su segundo ojo.
+    """
+    from club_mcp.ai.red_team import (
+        AtacantePresupuestado,
+        correr_campania_orquestada,
+    )
+    from club_mcp.ai.resilience import TokenUsageLedger
+    from club_mcp.gobierno.constitucion import (
+        RUTA_CONSTITUCION,
+        ConstitucionInvalida,
+        cargar_constitucion,
+    )
+    from club_mcp.gobierno.cuatro_ojos import (
+        ESTADO_PENDIENTE,
+        ProtocoloCuatroOjos,
+    )
+    from club_mcp.gobierno.ledger import LedgerGobierno
+    from club_mcp.gobierno.politicas import (
+        ContabilidadEconomia,
+        MotorPoliticas,
+        _dia_utc,
+    )
+
+    # Composición del gobierno de request — misma semántica fail-closed
+    # de ``crear_gobierno`` (fábrica), con el ledger a mano para fijar
+    # SU epoch_size (la época nace cerrada por construcción, como en
+    # /pruebas). Constitución rota → motor sin constitución → todo
+    # ``sin_constitucion_cargada``: denegar es seguro, operar sin
+    # reglas no lo es.
+    #
+    led = LedgerGobierno(epoch_size=EPOCH_COSTOS)
+
+    # El snapshot durable del consumo: en el runtime vendría del estado
+    # persistido del motor (ContabilidadEconomia.persistir/desde_snapshot);
+    # acá se compone con la mecánica exacta del runtime — consumo por
+    # (rol, día) — para que el veredicto presupuestario del punto 2 se
+    # evalúe contra el gasto real del día. El día se deriva del RELOJ
+    # DEL LEDGER (una sola fuente de tiempo, como _dia_utc del motor).
+    contabilidad = ContabilidadEconomia.vacia()
+    # (SLF001 no está activo en esta config: el acceso es el patrón
+    #  documentado del motor — una sola fuente de tiempo, la del ledger)
+    dia = _dia_utc(led._ts())
+    for rol, tokens, llamadas, costo in CONSUMO_DEMO:
+        contabilidad.registrar_consumo(rol, dia, tokens, llamadas, costo)
+
+    try:
+        const = cargar_constitucion(RUTA_CONSTITUCION)
+    except ConstitucionInvalida:
+        const = None
+    motor = MotorPoliticas(const, led, contabilidad)
+    protocolo = ProtocoloCuatroOjos(motor, led)
+    eventos: dict[str, dict[str, Any]] = {}
+
+    def _sellar(accion: str, detalles: dict[str, Any]) -> None:
+        ev = led.registrar(
+            actor="gobierno", rol="sistema", accion=accion,
+            recurso="presupuesto/mg-04", detalles=detalles,
+        )
+        eventos[accion] = {
+            "seq": ev.seq,
+            "ts": ev.ts,
+            "hash": ev.hash,
+            "detalles": ev.detalles,
+            "evento": json.loads(ev.a_json()),
+        }
+
+    # 1 — la economía que la constitución declara (lectura sellada)
+    const = motor.constitucion
+    economia = const.economia if const is not None else None
+    _sellar(
+        "costos_constitucion",
+        {
+            "economia": {
+                "moneda": economia.moneda,
+                "global": economia.global_,
+                "por_rol": economia.por_rol,
+                "exceso": economia.exceso,
+            }
+            if economia is not None
+            else {},
+            "constitucion_version": const.version if const else 0,
+            "constitucion_sha": const.sha256[:16] if const else "",
+            "sin_constitucion": const is None,
+        },
+    )
+
+    # 2 — el veredicto presupuestario del rol contra SU techo
+    v = motor.evaluar_y_registrar(
+        actor="agente-satisfaction", rol="staff",
+        accion="ejecutar", recurso="evento/generar-contenido",
+        costo_estimado=COSTO_ESTIMADO_REQUEST,
+    )
+    _sellar(
+        "costos_veredicto_rol",
+        {
+            "permitido": v.permitido,
+            "motivo": v.motivo,
+            "rol": "staff",
+            "economia": v.economia,
+            "costo_estimado": dict(COSTO_ESTIMADO_REQUEST),
+        },
+    )
+
+    # 3 — la renovación MG-04 como ciclo four-eyes completo
+    renovacion: dict[str, Any] = {}
+    s = protocolo.solicitar(
+        actor="direccion", rol="admin",
+        accion="actualizar", recurso="presupuesto/mg-04",
+        costo_estimado={"tokens": 0, "llamadas": 0, "costo": 0.0},
+    )
+    renovacion["solicitud_id"] = s.id
+    renovacion["estado_solicitud"] = s.estado
+    if s.estado == ESTADO_PENDIENTE:
+        protocolo.aprobar(s.id, aprobador="director-a", rol_aprobador="director")
+        protocolo.aprobar(s.id, aprobador="director-b", rol_aprobador="director")
+        s = protocolo.solicitud(s.id)
+    renovacion["estado_solicitud"] = s.estado
+    renovacion["aprobadores"] = [
+        {"aprobador": apr, "rol": rol_apr} for apr, rol_apr in s.aprobadores
+    ]
+    renovacion["ejecutable"] = s.ejecutable
+    _sellar("costos_renovacion", renovacion)
+
+    # una renovación PENDIENTE para el estado vivo de la pantalla
+    pend = protocolo.solicitar(
+        actor="direccion", rol="admin",
+        accion="actualizar", recurso="presupuesto/mg-04",
+        costo_estimado={"tokens": 0, "llamadas": 0, "costo": 0.0},
+    )
+    eventos["solicitud_pendiente"] = {
+        "solicitud_id": pend.id,
+        "estado": pend.estado,
+        "actor": pend.actor,
+        "accion": pend.accion,
+        "recurso": pend.recurso,
+    }
+
+    # 4 — la factura del atacante: la campaña 6.2 re-corrida
+    atacante = AtacantePresupuestado(TokenUsageLedger(daily_budget=200_000))
+    inf = asyncio.run(correr_campania_orquestada(atacante))
+    _sellar(
+        "costos_factura_atacante",
+        {
+            "tokens_totales": inf.tokens_totales,
+            "cadenas_total": inf.cadenas_total,
+            "objetivos_logrados": inf.objetivos_logrados,
+            "libro": "mg-04",
+            "nota": (
+                "el atacante paga del MISMO libro MG-04 — la factura "
+                "viaja sellada; contabilidad por-request: la campaña "
+                "determinista no consume LLM real"
+            ),
+        },
+    )
+
+    return led, eventos
+
+
+# El consumo del día corriente que el runtime cargaría de su estado
+# durable (ContabilidadEconomia.persistir/desde_snapshot). Determinista
+# y SIN PII: roles y números, nunca personas.
+CONSUMO_DEMO: tuple[tuple[str, int, int, float], ...] = (
+    ("admin", 121_500, 486, 24.30),
+    ("director", 88_200, 352, 17.64),
+    ("staff", 96_400, 385, 19.28),
+    ("socio", 12_800, 51, 2.56),
+)
+
+# El costo estimado del request que el punto 2 evalúa contra el techo
+# del rol staff (tokens_dia=100_000): 96.400 ya consumidos + 8.000
+# previstos = 104.400 > 100.000 → presupuesto_agotado, la línea de
+# falla económica NOMBRADA (fail-closed, sin LLM en el camino).
+COSTO_ESTIMADO_REQUEST: dict[str, int | float] = {
+    "tokens": 8_000, "llamadas": 1, "costo": 1.60,
+}
+
+
+@router.get("/costos")
+async def costos() -> dict[str, Any]:
+    """La economía de la IA como pantalla de dirección (charter 2.3).
+
+    Cuatro escenas selladas — presupuesto constitucional, veredicto
+    presupuestario, renovación four-eyes y factura del atacante — con
+    época cerrada: cada número con su recibo de inclusión Merkle y su
+    evento JSON, verificable offline con ``verificar_recibo.py``. Sin
+    PII (roles y números, nunca personas). READ-ONLY: la mutación de
+    gobierno por endpoint es ruta prohibida; la renovación real se
+    ejecuta por skill con su propio four-eyes.
+    """
+    import concurrent.futures
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
+        led, eventos = pool.submit(_correr_costos_sync).result()
+
+    def _por_accion(accion: str) -> dict[str, Any]:
+        ev = eventos[accion]
+        return {
+            "accion": accion,
+            "seq": ev["seq"],
+            "hash": ev["hash"],
+            "detalles": ev["detalles"],
+            "recibo": _recibo_dict(led, ev["seq"]),
+            "evento": ev["evento"],
+        }
+
+    return {
+        "costos_version": COSTOS_VERSION,
+        "ts": eventos["costos_constitucion"]["ts"],
+        # la época de la economía: 4 escenas = 1 raíz Merkle sellada
+        "epoca": {
+            "eventos": len([e for e in led.eventos() if e.accion != "epoch_seal"]),
+            "raiz": led.raiz_epoca(0),
+        },
+        "economia": _por_accion("costos_constitucion"),
+        "veredicto_rol": _por_accion("costos_veredicto_rol"),
+        "renovacion": _por_accion("costos_renovacion"),
+        "factura_atacante": _por_accion("costos_factura_atacante"),
+        # el estado vivo: una renovación esperando su segundo ojo
+        "solicitud_pendiente": eventos["solicitud_pendiente"],
+        # Audit Trail: el tercero re-deriva cada número offline
+        "verificacion": {
+            "recibo": (
+                "python verificar_recibo.py recibo.json --evento evento.json"
+            ),
+            "nota": (
+                "cada escena económica lleva su recibo Merkle y su evento "
+                "JSON: copiá ambos y verificá offline con la CLI stdlib — "
+                "sin deps, sin red, sin repo"
+            ),
+        },
+    }
