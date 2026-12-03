@@ -141,8 +141,10 @@ async def call_agent_tool(
             detail=f"Error ejecutando '{spec.name}': {exc}",
         )
 
-    # B3 adapters: canonical response → legacy callsite shape.
-    result = resolved.adapt_result(result)
+    # B3 adapters: canonical response → legacy callsite shape. Fase 2.4:
+    # the POST-map params ride along (adapters that echo legacy
+    # context into the response shape can read it; others ignore it).
+    result = resolved.adapt_result(result, params)
 
     if isinstance(result, dict):
         result.setdefault("_approval_level", spec.approval)

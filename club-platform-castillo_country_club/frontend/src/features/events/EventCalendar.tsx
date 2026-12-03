@@ -78,6 +78,8 @@ import {
 } from "react";
 import { useNavigate } from "react-router";
 
+import { etiquetaEdad } from "./lib/staleness";
+
 // Shared — UI
 import { Button } from "@/shared/components/ui/Button";
 import { EmptyState } from "@/shared/components/ui/EmptyState";
@@ -133,8 +135,8 @@ const BREADCRUMBS = [{ label: "Eventos" }] as const;
 
 /* Antigüedad de datos — política de staleness local ─────────── */
 
-/** Umbral a partir del cual los datos se consideran desactualizados. */
-const STALE_THRESHOLD_MS = 5 * 60 * 1000;
+/* (Fase 2.4: el umbral STALE_THRESHOLD_MS vive en lib/staleness.ts
+   — una sola fuente para el dominio; el hook y el badge la consumen.) */
 
 /** Reevaluación de antigüedad (1 interval de 60 s — barato). */
 const FRESHNESS_TICK_MS = 60 * 1000;
@@ -191,33 +193,40 @@ const adaptReactions = (
 /**
  * useStaleness — mide la antigüedad del último fetch exitoso (F-04).
  *
- * Contexto: useEventCalendar aún no expone `dataUpdatedAt`
- * (TanStack Query v5). Hasta entonces, este hook sella el instante
- * en que los datos pasan a estar listos y reevalúa cada
- * FRESHNESS_TICK_MS. Devuelve `ageLabel: null` mientras los datos
- * son frescos (o no hay datos) y una etiqueta humanizada
- * ("hace 12 min") al superarse STALE_THRESHOLD_MS.
+ * Fase 2.4 (Q-FE-04 · ADR-0027): la deuda A-05 SE CIERRA. El hook
+ * consume ahora la MONEDA REAL de los datos — ``dataUpdatedAt`` de
+ * TanStack Query (expuesto por useEventCalendar) — en vez de sellar
+ * su propio instante: staleness mide "hace cuánto verificamos" con
+ * el reloj del propio query. El sello local queda como FALLBACK
+ * para dominios que aún no exponen dataUpdatedAt (migración gradual
+ * a shared/hooks según el TODO original, un dominio a la vez).
  *
- * `markFresh()` se invoca tras un refresh explícito: un refetch que
- * devuelve datos idénticos (structural sharing preserva la identidad)
- * igualmente actualiza la moneda de los datos — staleness mide "hace
- * cuánto verificamos", no "hace cuánto cambió".
- *
- * TODO: al exponerse dataUpdatedAt, migrar este hook a
- * shared/hooks y reutilizarlo en todos los dominios.
+ * Devuelve `ageLabel: null` mientras los datos son frescos (o no
+ * hay datos) y una etiqueta humanizada ("hace 12 min") al
+ * superarse el umbral de lib/staleness. `markFresh()` se invoca tras un
+ * refresh explícito: un refetch que devuelve datos idénticos
+ * (structural sharing preserva la identidad) igualmente actualiza
+ * la moneda de los datos.
  */
 function useStaleness(
   isSuccess: boolean,
   dataSource: unknown,
+  dataUpdatedAt?: number,
 ): { ageLabel: string | null; markFresh: () => void } {
   const lastSuccessRef = useRef<number | null>(null);
   const [, tick] = useState(0);
 
-  // Sella el timestamp en cada transición a éxito y cada vez que la
-  // identidad de los datos cambia (refetch de fondo incluido).
+  // La fuente de moneda: dataUpdatedAt del query cuando existe; el
+  // sello local (transición a éxito / cambio de identidad) como
+  // fallback. El query actualiza dataUpdatedAt en CADA fetch exitoso
+  // — incluidos los de fondo con datos idénticos.
   useEffect(() => {
-    if (isSuccess) lastSuccessRef.current = Date.now();
-  }, [isSuccess, dataSource]);
+    if (!isSuccess) return;
+    lastSuccessRef.current =
+      typeof dataUpdatedAt === "number" && dataUpdatedAt > 0
+        ? dataUpdatedAt
+        : Date.now();
+  }, [isSuccess, dataSource, dataUpdatedAt]);
 
   // Ticker: reevalúa la antigüedad aunque no haya renders.
   useEffect(() => {
@@ -238,14 +247,7 @@ function useStaleness(
   if (last === null) return { ageLabel: null, markFresh };
 
   const ageMs = Date.now() - last;
-  if (ageMs < STALE_THRESHOLD_MS) return { ageLabel: null, markFresh };
-
-  const minutes = Math.floor(ageMs / 60_000);
-  const label =
-    minutes < 60
-      ? `hace ${minutes} min`
-      : `hace ${Math.floor(minutes / 60)} h`;
-  return { ageLabel: label, markFresh };
+  return { ageLabel: etiquetaEdad(ageMs), markFresh };
 }
 
 // ═══════════════════════════════════════════════════════════
@@ -282,6 +284,7 @@ export function EventCalendar() {
     isError,
     error,
     refetch,
+    dataUpdatedAt, // Fase 2.4: la moneda real (deuda A-04 cerrada)
     // Navigation
     handlePrevMonth,
     handleNextMonth,
@@ -319,15 +322,39 @@ export function EventCalendar() {
     return Math.max(HEALTH_MIN, 100 - highCount * HEALTH_PENALTY_PER_HIGH);
   }, [advisorInsights]);
 
+  /* ── §3.3 Antigüedad real (F-04) ── */
+
+  const isDataReady = !isLoading && !isError && calendarData.length > 0;
+  const { ageLabel: staleness, markFresh } = useStaleness(
+    isDataReady,
+    calendarData,
+    dataUpdatedAt, // Fase 2.4: el reloj del query, no un sello local
+  );
+
+  /** Refresh desde el banner: marca la moneda una vez resuelto. */
+  const handleStaleRefresh = useCallback(async () => {
+    try {
+      await refetch();
+    } finally {
+      markFresh();
+    }
+  }, [refetch, markFresh]);
+
   /**
    * Frescura de datos para el badge de recencia.
-   * TODO: reemplazar el label estático "En vivo" por la antigüedad
-   * real cuando useEventCalendar exponga dataUpdatedAt.
+   * Fase 2.4 (Q-FE-04): el TODO SE CIERRA — la antigüedad REAL de
+   * dataUpdatedAt (vía useStaleness) reemplaza el label estático
+   * "En vivo": fresco en verde, "hace N min" en dorado cuando la
+   * moneda supera el umbral (staleness mide hace cuánto VERIFICAMOS,
+   * no hace cuánto cambió).
    */
   const freshness = useMemo(() => {
     if (isLoading || isError) return null;
+    if (staleness) {
+      return { label: staleness, color: "var(--color-gold-400)" };
+    }
     return { label: "En vivo", color: "var(--color-emerald-400)" };
-  }, [isLoading, isError]);
+  }, [isLoading, isError, staleness]);
 
   /* ── §3.2 Referencias estables para hijos memoizados (F-05) ── */
   /* Los spreads existen porque los props de los hijos esperan
@@ -352,23 +379,6 @@ export function EventCalendar() {
       allEvents.filter((e) => e.date_start.split("T")[0] === quickAddDate),
     [allEvents, quickAddDate],
   );
-
-  /* ── §3.3 Antigüedad real (F-04) ── */
-
-  const isDataReady = !isLoading && !isError && calendarData.length > 0;
-  const { ageLabel: staleness, markFresh } = useStaleness(
-    isDataReady,
-    calendarData,
-  );
-
-  /** Refresh desde el banner: marca la moneda una vez resuelto. */
-  const handleStaleRefresh = useCallback(async () => {
-    try {
-      await refetch();
-    } finally {
-      markFresh();
-    }
-  }, [refetch, markFresh]);
 
   /* ── §3.4 Transiciones no urgentes — React 19 (F-12) ── */
   /* El cambio de vista re-renderiza la grilla completa; marcarlo

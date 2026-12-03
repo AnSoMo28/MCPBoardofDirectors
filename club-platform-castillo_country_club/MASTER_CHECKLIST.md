@@ -1,7 +1,7 @@
 # MASTER_CHECKLIST.md — Validation Gates & Standards
 ## Castillo Country Club · Intelligence Platform 2027
 ### Level 6+ Agency · Apple/Xiaomi Production Grade
-### Version: 9.47 · Generación G48 (FASE 2.3 · Q-FE-03 — LA PANTALLA DE COSTOS: /gobierno/costos sella 4 escenas económicas bajo UNA raíz Merkle · trust/costos/ 6 pares nativos · DV-004 abierto con razón escrita · pytest 1620 · vitest 509 · guardian 15146 · lint 1542 · superficie 19/207/207 · run #114 esperado) · Date: 2026-12-03
+### Version: 9.48 · Generación G48 (FASE 2.4 · Q-FE-04 — B2-full con HITL sellado: la decisión humana con recibo Merkle sobre arranque atestado · adapters B2 (fusión callable + reshape honesto) · EventCalendar vivo (dataUpdatedAt) · pytest 1631 · vitest 518 · guardian 15146 · lint 1542 · superficie 19/207/207 · run #115 esperado) · Date: 2026-12-03
 ### Updates: G9 — §16.1/§16.3 regenerados al estado real del repo
 ###          (504b53d: manifest v3.8.0 · VI v3.3.0 · guardian v4.1.3 ·
 ###          NEW verify-build-css v1.0.0 · smoke 207 · pytest 818);
@@ -12,6 +12,21 @@
 
 
 
+
+
+## CHANGELOG Fase 2.4 (v9.47 → v9.48)
+Q-FE-04 · B2-FULL CON HITL SELLADO (ADR-0027): las 15 llamadas
+cross-agent completas · la decisión humana sellada al libro de
+gobierno con el acta del arranque CITADA (6 guardianes re-medidos
+en el instante de decidir) · recibo Merkle autónomo por decisión,
+verificable offline rc 0 · fail-open honesto del sello / fail-closed
+del motor · adapters B2 con fusión callable (narrative) y deltas
+aritméticos (scenario) — superficie 19/207/207 INTACTA ·
+EventCalendar vivo: dataUpdatedAt + useStaleness con la moneda real
++ badge de edad real (lib/staleness.ts pura) · pytest 1620→1631 ·
+vitest 509→518 · guardian 15146 EXACTO · lint 1542 EXACTO · MC
+13/13 v9.48 · job-name pytest 1631 · floor vitest 518 · run #115
+esperado.
 
 ## CHANGELOG Fase 2.3 (v9.46 → v9.47)
 Q-FE-03 · LA PANTALLA DE COSTOS (ADR-0026): la economía de la
@@ -2710,5 +2725,5 @@ Frontend files                 1163          find G8 (digest G7 = 1.151 — delt
 
 ---
 
-END OF MASTER_CHECKLIST.md v9.47 · Generación G48 (sincronizada con
+END OF MASTER_CHECKLIST.md v9.48 · Generación G48 (sincronizada con
 MASTER_BASE.md v9.40 y MASTER_CHECKPOINT.md v9.40

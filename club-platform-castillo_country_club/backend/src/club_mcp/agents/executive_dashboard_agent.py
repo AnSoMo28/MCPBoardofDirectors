@@ -1272,6 +1272,21 @@ class ExecutiveDashboardAgent(BaseAgent):
                 "message": str(exc),
             }
 
+        # Fase 2.4 (Q-FE-04 · ADR-0027): la aprobación se SELLA al
+        # libro de gobierno con el acta del arranque citada — la
+        # decisión humana como recibo sobre un t=0 atestado. El
+        # motor ya resolvió (arriba): el sello es fail-open honesto,
+        # jamás revierte ni bloquea la decisión del director.
+        from club_mcp.hitl.sello import sellar_decision_hitl
+
+        sello = sellar_decision_hitl(
+            decision="aprobada",
+            request_id=str(approved.request_id),
+            agent=approved.agent,
+            tool=approved.tool,
+            actor=approved_by,
+        )
+
         return {
             "status": "success",
             "message": (
@@ -1290,6 +1305,11 @@ class ExecutiveDashboardAgent(BaseAgent):
                 ),
                 "resolution_note": approved.resolution_note,
             },
+            # el sello de gobierno de la decisión (None = no pudo
+            # sellarse: la decisión YA es vigente, el libro quedó sin
+            # su recibo — se declara, no se esconde)
+            "sello_estado": "sellada" if sello else "error",
+            "sello": sello,
         }
 
     # ═══════════════════════════════════════════════════
@@ -1345,6 +1365,19 @@ class ExecutiveDashboardAgent(BaseAgent):
                 "message": str(exc),
             }
 
+        # Fase 2.4 (Q-FE-04 · ADR-0027): el rechazo TAMBIÉN se sella
+        # — un no del director es una decisión de gobierno igual que
+        # un sí (la auditoría completa lo exige).
+        from club_mcp.hitl.sello import sellar_decision_hitl
+
+        sello = sellar_decision_hitl(
+            decision="rechazada",
+            request_id=str(rejected.request_id),
+            agent=rejected.agent,
+            tool=rejected.tool,
+            actor=rejected_by,
+        )
+
         return {
             "status": "success",
             "message": (
@@ -1363,4 +1396,8 @@ class ExecutiveDashboardAgent(BaseAgent):
                 ),
                 "resolution_note": rejected.resolution_note,
             },
+            # el sello de gobierno del rechazo (misma doctrina que la
+            # aprobación: fail-open honesto, se declara si falla)
+            "sello_estado": "sellada" if sello else "error",
+            "sello": sello,
         }

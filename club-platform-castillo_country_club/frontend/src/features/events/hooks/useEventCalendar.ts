@@ -661,6 +661,12 @@ export function useEventCalendar(
     isError: calendarQuery.isError,
     error: calendarQuery.error ?? null,
     refetch: calendarQuery.refetch,
+    // Fase 2.4 (Q-FE-04 · ADR-0027): la moneda REAL de los datos —
+    // el timestamp del último fetch exitoso de TanStack Query. La
+    // deuda A-05 se cierra: staleness mide "hace cuánto verificamos"
+    // con el reloj del propio query, no con un sello local que puede
+    // discrepar (structural sharing preserva identidad, no moneda).
+    dataUpdatedAt: calendarQuery.dataUpdatedAt,
     // Navigation
     handlePrevMonth,
     handleNextMonth,

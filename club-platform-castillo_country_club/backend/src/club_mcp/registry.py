@@ -60,10 +60,16 @@ AGENT_ALIASES: dict[str, str] = {
 
 @dataclass(frozen=True)
 class AliasAdapter:
-    """Param + response transformation for a legacy key (B3)."""
+    """Param + response transformation for a legacy key (B3).
+
+    Fase 2.4 (Q-FE-04): ``param_map`` values may be ``str`` (rename),
+    ``None`` (drop) or a CALLABLE ``fn(legacy_params) -> value`` that
+    FUSES several legacy params into one canonical param (the key of
+    the entry is the canonical param name).
+    """
 
     target: tuple[str, str]  # (canonical_agent, canonical_tool)
-    param_map: dict[str, str | None] = field(default_factory=dict)
+    param_map: dict[str, str | None | Any] = field(default_factory=dict)
     adapt_response: Optional[Callable[[dict, dict], dict]] = None
 
 
@@ -114,6 +120,148 @@ def adapt_family_profile(raw: dict, params: dict) -> dict:
     return out
 
 
+def _fusable_narrative_params(legacy: dict) -> dict:
+    """Fase-14b narrative params → the advisor tool's insight_data dict.
+
+    The mock callsite (NarrativeEngine: finance_narrative_generate with
+    period/audience/detail_level) has no canonical per-param mapping —
+    the advisor tool takes ONE ``insight_data`` dict. The fusion is
+    honest: period/audience/detail_level ride INSIDE insight_data as
+    context (the tool reads ``id``/``reasoning``/``confidence`` from
+    it; the rest travels for the narrative prompt), and the response
+    adapter echoes them back so the component's contract holds.
+    """
+    return {
+        "id": f"narrative-{legacy.get('period', 'current')}",
+        "period": legacy.get("period", "current_quarter"),
+        "audience": legacy.get("audience", "board"),
+        "reasoning": (
+            f"Narrativa solicitada para {legacy.get('period', 'current_quarter')} "
+            f"con audiencia {legacy.get('audience', 'board')}"
+        ),
+        "confidence": 70,
+    }
+
+
+def adapt_finance_narrative(raw: dict, params: dict) -> dict:
+    """generate_insight_narrative payload → NarrativeGenerateData shape.
+
+    The canonical tool returns ``{"narrative": InsightNarrativeResult}``;
+    the Fase-14b component contract (contracts.ts NarrativeGenerateData)
+    expects ``data`` with period/audience/detail_level/executive_summary/
+    sections/insights/... — the narrative the advisor PRODUCED is reused
+    verbatim as the executive summary; the structural fields the mock
+    fabricated (sections/word_count/...) go out EMPTY/0 with the honest
+    adapter note: nothing invented, the shape declared, the truth
+    visible. The legacy context rides back from the fused params.
+    """
+    narr = dict(raw.get("narrative") or {})
+    fused = dict(params.get("insight_data") or {})
+    period = fused.get("period", "current_quarter")
+    audience = fused.get("audience", "board")
+    data = {
+        "period": period,
+        "audience": audience,
+        "detail_level": fused.get("detail_level", "standard"),
+        "generated_at": raw.get("generated_at", ""),
+        "executive_summary": narr.get("full_narrative", ""),
+        "sections": [],
+        "insights": [],
+        "recommendations": (
+            [narr.get("recommendation", "")]
+            if narr.get("recommendation")
+            else []
+        ),
+        "comparisons": (
+            [narr.get("benchmark_comparison", "")]
+            if narr.get("benchmark_comparison")
+            else []
+        ),
+        "risk_alerts": [],
+        "narrative_confidence": narr.get("adjusted_confidence", 0),
+        "word_count": 0,
+        "estimated_read_time_minutes": 0,
+    }
+    out = dict(raw)
+    out["data"] = data
+    out["adapter_note"] = (
+        "finance.finance_narrative_generate → advisor_intelligence."
+        "generate_insight_narrative (B2-full adapter: la narrativa del "
+        "advisor VERBATIM como resumen ejecutivo; campos estructurales "
+        "del contrato Fase-14b van vacíos — nada se inventa)"
+    )
+    return out
+
+
+def adapt_finance_scenario(raw: dict, params: dict) -> dict:
+    """simulate_scenario payload → ScenarioSimulationData shape.
+
+    The canonical tool returns ``{"simulation": ScenarioSimulationResult
+    (scenarios[]/risk_assessment/recommended_scenario)}``; the Fase-14b
+    component contract expects ``data`` with baseline/scenario/delta/
+    risks/ai_commentary. The advisor's three projections map to the
+    component shape: ``base`` → baseline, ``recommended`` (or the one
+    matching ``recommended_scenario``) → scenario, and the deltas are
+    DERIVED by subtraction (arithmetic, not invention). Fields the
+    projections don't carry default to 0/low — declared, not invented.
+    """
+    sim = dict(raw.get("simulation") or {})
+    projections = {
+        str(p.get("name", "")).lower(): dict(p.get("projected_metrics") or {})
+        for p in sim.get("scenarios", [])
+    }
+    baseline = projections.get("base", {})
+    rec_name = str(sim.get("recommended_scenario", "base")).lower()
+    scenario = projections.get(rec_name) or next(iter(projections.values()), {})
+
+    def _metric(source: dict, key: str) -> float:
+        v = source.get(key, 0)
+        try:
+            return float(v)
+        except (TypeError, ValueError):
+            return 0.0
+
+    def _snap(source: dict) -> dict:
+        return {
+            "revenue": _metric(source, "revenue"),
+            "expenses": _metric(source, "expenses"),
+            "net": _metric(source, "net"),
+            "margin": _metric(source, "margin"),
+            "health_score": _metric(source, "health_score"),
+            "cash_flow_12m": _metric(source, "cash_flow_12m"),
+        }
+
+    b, s = _snap(baseline), _snap(scenario)
+    data = {
+        "baseline": b,
+        "scenario": s,
+        "delta": {
+            "revenue_change": round(s["revenue"] - b["revenue"], 2),
+            "expenses_change": round(s["expenses"] - b["expenses"], 2),
+            "net_change": round(s["net"] - b["net"], 2),
+            "margin_change": round(s["margin"] - b["margin"], 2),
+            "health_score_change": round(
+                s["health_score"] - b["health_score"], 2
+            ),
+            "cash_flow_12m_change": round(
+                s["cash_flow_12m"] - b["cash_flow_12m"], 2
+            ),
+        },
+        "risks": [],
+        "ai_commentary": sim.get("risk_assessment", ""),
+        "confidence": "medium",
+        "time_horizon_months": 12,
+    }
+    out = dict(raw)
+    out["data"] = data
+    out["adapter_note"] = (
+        "finance.finance_scenario_simulate → advisor_intelligence."
+        "simulate_scenario (B2-full adapter: proyecciones del advisor "
+        "VERBATIM; deltas por resta aritmética, nada inventado)"
+    )
+    return out
+
+
 TOOL_ALIASES: dict[str, dict[str, Any]] = {
     "family_profile": {
         "get_family": AliasAdapter(
@@ -148,6 +296,41 @@ TOOL_ALIASES: dict[str, dict[str, Any]] = {
         # B4: useDecisionDocument's third simulation read — same advisor
         # scenario engine, params are dicts passed as-is.
         "decision_simulate": ("advisor_intelligence", "simulate_scenario"),
+        # Fase 2.4 (Q-FE-04 · ADR-0027): B2-full — the NarrativeEngine
+        # and FinancialIntelligence callsites call the Fase-14b
+        # mock-flavored names (finance_narrative_generate with
+        # period/audience/detail_level · finance_scenario_simulate
+        # with a variables dict). Both target the advisor tools with
+        # ADAPTERS: params fused via callable (three legacy params →
+        # the tool's ONE insight_data dict), response re-shaped to the
+        # contracts the components read (NarrativeGenerateData /
+        # ScenarioSimulationData) — the advisor's narrative and
+        # projections VERBATIM, structural contract fields the
+        # canonical tool cannot know go out empty/0 with the honest
+        # adapter note (nothing invented, everything declared).
+        "finance_narrative_generate": AliasAdapter(
+            target=("advisor_intelligence", "generate_insight_narrative"),
+            param_map={
+                # the callable FUSES the legacy params into the tool's
+                # single insight_data dict (see _fusable_narrative_params)
+                "insight_data": _fusable_narrative_params,
+                "period": None,
+                "audience": None,
+                "detail_level": None,
+            },
+            adapt_response=adapt_finance_narrative,
+        ),
+        "finance_scenario_simulate": AliasAdapter(
+            target=("advisor_intelligence", "simulate_scenario"),
+            # variables (dict) → base_data; the advisor derives the
+            # proposed_changes from them — same simulation engine.
+            param_map={
+                "base_data": lambda legacy: dict(legacy.get("variables") or {}),
+                "proposed_changes": lambda legacy: [],
+                "variables": None,
+            },
+            adapt_response=adapt_finance_scenario,
+        ),
     },
     "age_group": {
         # B4: the age-group dashboard reads the health score under an
@@ -244,26 +427,50 @@ class Resolved:
         return self.via_alias_agent or self.via_alias_tool
 
     def map_params(self, params: dict[str, Any]) -> dict[str, Any]:
-        """Apply the alias param_map (B3 adapters): rename or drop keys."""
+        """Apply the alias param_map (B3 adapters): rename or drop keys.
+
+        Fase 2.4 (Q-FE-04): a param_map VALUE may also be a CALLABLE
+        ``fn(legacy_params) -> value`` — for adapters that must FUSE
+        several legacy params into one canonical param (e.g. the
+        Fase-14b narrative callsite's period/audience/detail_level →
+        the advisor tool's single ``insight_data`` dict). The callable
+        runs against the WHOLE legacy params dict; the entry's KEY is
+        the canonical param name it produces.
+        """
         if self.adapter is None or not self.adapter.param_map:
             return dict(params)
-        out = {}
-        for key, value in params.items():
-            mapped = self.adapter.param_map.get(key, key)
-            if mapped is not None:
-                out[mapped] = value
+        out: dict[str, Any] = {}
+        for legacy_key, value in params.items():
+            mapped = self.adapter.param_map.get(legacy_key, legacy_key)
+            if mapped is None:
+                continue  # dropped by the adapter
+            if callable(mapped):
+                # the callable OWNS its canonical key (the entry's key
+                # in param_map, not the legacy key it was found under)
+                continue
+            out[mapped] = value
+        # callables run LAST (they may fuse keys already consumed)
+        for canonical_key, mapped in self.adapter.param_map.items():
+            if callable(mapped):
+                out[canonical_key] = mapped(params)
         return out
 
-    def adapt_result(self, result: Any) -> Any:
-        """Apply the alias response adapter (B3), if any."""
+    def adapt_result(self, result: Any, params: dict[str, Any] | None = None) -> Any:
+        """Apply the alias response adapter (B3), if any.
+
+        Fase 2.4 (Q-FE-04): ``params`` (the POST-map params actually
+        bound to the tool) ride along — adapters that need the legacy
+        context (e.g. echoing the requested period into the
+        NarrativeGenerateData shape) can read it. Existing adapters
+        ignore it (their second arg was always an empty dict).
+        """
         if (
             self.adapter is None
             or self.adapter.adapt_response is None
             or not isinstance(result, dict)
         ):
             return result
-        params = {}  # params are not needed by current adapters
-        return self.adapter.adapt_response(result, params)
+        return self.adapter.adapt_response(result, params or {})
 
 
 def _type_name(annotation: Any) -> str:

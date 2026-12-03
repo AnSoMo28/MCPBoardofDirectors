@@ -1,7 +1,7 @@
 # MASTER_CHECKPOINT.md — Project State & Execution Plan
 ## Castillo Country Club · Intelligence Platform 2027
 ### Level 6+ Agency · Apple/Xiaomi Production Grade
-### Version: 9.47 · Generación G48 (FASE 2.3 · Q-FE-03 — LA PANTALLA DE COSTOS (ADR-0026): la economía de la IA como pantalla de dirección · /gobierno/costos sella 4 escenas económicas bajo UNA raíz Merkle (constitución · veredicto presupuestario · renovación four-eyes · factura del atacante) · trust/costos/ 6 pares TSX+CSS nativos · DV-004 abierto con razón escrita (sin emisor vivo, stream = teatro) · pytest 1610→1620 · vitest 490→509 · guardian 15146 · lint 1542 · superficie 19/207/207 · run #114 esperado) · Date: 2026-12-03
+### Version: 9.48 · Generación G48 (FASE 2.4 · Q-FE-04 — B2-FULL CON HITL SELLADO: las 15 llamadas cross-agent completas y la decisión humana como recibo sobre un arranque atestado · el sello (hitl/sello.py): approve_request/reject_request re-miden los 6 guardianes CONTRA EL ÁRBOL VIVO en el instante de decidir y sellan hitl_aprobacion/hitl_rechazo al libro de gobierno con época CERRADA por decisión (cierre deliberado: el recibo Merkle queda autónomo, verificable offline con verificar_recibo.py — rc 0 probado, inclusión E integridad) · fail-open HONESTO del sello / fail-closed del motor: la decisión YA vigente jamás se revierte; sin PII (el note/reason del director viaja al motor, no al libro) · adapters B2: finance_narrative_generate → advisor generate_insight_narrative (fusión callable period/audience/detail_level → insight_data · reshape honesto a NarrativeGenerateData: narrativa VERBATIM, campos estructurales vacíos/0 con nota — nada inventado) · finance_scenario_simulate → simulate_scenario (variables → base_data · deltas por RESTA aritmética) — superficie MCP INTACTA 19/207/207 (adapters sobre tools declaradas, cero nuevas) · EventCalendar VIVO (deuda A-04/A-05 cerrada): useEventCalendar expone dataUpdatedAt (la moneda REAL de TanStack), useStaleness la consume con fallback, el badge muestra la edad real (En vivo verde · hace N min dorado), la etiqueta pura en lib/staleness.ts · pytest 1620→1631 (11 contrato) · vitest 509→518 (9 lógica pura) · guardian 15146 EXACTO · lint 1542 EXACTO · run #115 esperado) · Date: 2026-12-03
 ### Updates: G9 — absorción serie B1-B6 (504b53d · 207 tools · 818
 ###          tests), P0 utilities + gate verify-build-css v1.0.0,
 ###          manifest v3.8.0 (0004), §3.7 NUEVO, §14/§15 re-escritos;
@@ -283,6 +283,23 @@
 
 
 
+
+
+### Fase 2.4 · Q-FE-04 — B2-FULL CON HITL SELLADO (ADR-0027) · v9.48
+
+- feat(Fase2.4): Q-FE-04 — B2-full, las 15 llamadas cross-agent
+  con HITL sellado al gobierno (parche 0098 · run #115 esperado).
+- EL SELLO: approve/reject re-miden los 6 guardianes contra el
+  árbol vivo y sellan la decisión con época cerrada por decisión —
+  recibo Merkle autónomo, verificable offline rc 0. Fail-open
+  honesto del sello, fail-closed del motor. Sin PII.
+- ADAPTERS B2: fusión callable en param_map (narrative) ·
+  variables→base_data (scenario) · reshape honesto (VERBATIM +
+  vacíos declarados) — superficie 19/207/207 INTACTA.
+- EVENTCALENDAR VIVO: dataUpdatedAt expuesto · useStaleness con
+  la moneda real · badge de edad real · lib/staleness.ts pura.
+- MEDIDO: pytest 1620→1631 · vitest 509→518 · guardian 15146 ·
+  lint 1542 · MC 13/13 v9.48 · job-name 1631 · floor 518.
 
 ### Fase 2.3 · Q-FE-03 — LA PANTALLA DE COSTOS (ADR-0026) · v9.47
 
@@ -4720,6 +4737,6 @@ CONTEO: P0=4 · P1=6 · P2=8 · P3=9 → 27 ítems (matemática explícita).
 
 ---
 
-END OF MASTER_CHECKPOINT.md v9.47 · Generación G48 (sincronizada con
+END OF MASTER_CHECKPOINT.md v9.48 · Generación G48 (sincronizada con
 MASTER_BASE.md v9.40 y MASTER_CHECKLIST.md v9.40
 

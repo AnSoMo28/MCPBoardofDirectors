@@ -1,9 +1,47 @@
 # MASTER_BASE.md — Session Startup & Work Protocol
 ## Castillo Country Club · Intelligence Platform 2027
 ### Level 6+ Agency · Apple/Xiaomi Production Grade
-### Version: 9.47 · Generación G48 (FASE 2.3 · Q-FE-03 — LA PANTALLA DE COSTOS: la economía de la IA como pantalla de dirección · endpoint /gobierno/costos compone el gobierno de request (constitución viva + motor + ledger epoch_size=11) y sella CUATRO escenas económicas que CIERRAN la época juntos — presupuesto constitucional (moneda creditos · techos por rol · exceso deny) · veredicto presupuestario del rol staff con la línea de falla NOMBRADA (96.400+8.000>100.000 → DENY presupuesto_agotado sellado) · renovación MG-04 four-eyes COMPLETA (solicitud admin → DOS aprobadores director distintos → aprobada) + una PENDIENTE viva · factura del atacante (238 tokens, el MISMO libro MG-04) — cada escena con su recibo de inclusión Merkle + evento JSON, verificable OFFLINE con verificar_recibo.py (rc 0 probado en sandbox) · feature trust/costos/ con 6 pares TSX+CSS NATIVOS co-localizados (tercera pantalla consecutiva limpia: 0 guardian, 0 lint) · MedidorPresupuesto con <meter> nativo y umbrales 80/95 como UNA derivación · TablaRenovaciones four-eyes · FacturaAtacante · ReciboMerkleCostos expandible · DV-004 examinado y dejado ABIERTO con razón escrita (sin emisor de eventos vivos, streamear 4 escenas selladas es teatro — ADR-0026) · pytest 1610→1620 (10 contrato) · vitest 490→509 (19 lógica pura) · guardian 15146 EXACTO · lint 1542 EXACTO · superficie 19/207/207 INTACTA · run #114 esperado) · Date: 2026-12-03
+### Version: 9.48 · Generación G48 (FASE 2.4 · Q-FE-04 — B2-FULL CON HITL SELLADO: las 15 llamadas cross-agent completas y la decisión humana como recibo sobre un arranque atestado · el sello (hitl/sello.py): approve_request/reject_request re-miden los 6 guardianes CONTRA EL ÁRBOL VIVO en el instante de decidir y sellan hitl_aprobacion/hitl_rechazo al libro de gobierno con época CERRADA por decisión (cierre deliberado: el recibo Merkle queda autónomo, verificable offline con verificar_recibo.py — rc 0 probado, inclusión E integridad) · fail-open HONESTO del sello / fail-closed del motor: la decisión YA vigente jamás se revierte; sin PII (el note/reason del director viaja al motor, no al libro) · adapters B2: finance_narrative_generate → advisor generate_insight_narrative (fusión callable period/audience/detail_level → insight_data · reshape honesto a NarrativeGenerateData: narrativa VERBATIM, campos estructurales vacíos/0 con nota — nada inventado) · finance_scenario_simulate → simulate_scenario (variables → base_data · deltas por RESTA aritmética) — superficie MCP INTACTA 19/207/207 (adapters sobre tools declaradas, cero nuevas) · EventCalendar VIVO (deuda A-04/A-05 cerrada): useEventCalendar expone dataUpdatedAt (la moneda REAL de TanStack), useStaleness la consume con fallback, el badge muestra la edad real (En vivo verde · hace N min dorado), la etiqueta pura en lib/staleness.ts · pytest 1620→1631 (11 contrato) · vitest 509→518 (9 lógica pura) · guardian 15146 EXACTO · lint 1542 EXACTO · run #115 esperado) · Date: 2026-12-03
 ### Source: G8 + Serie B1-B6 (504b53d: migración MCP real · 207 tools ·
 ###          gate CSS post-build P0) + Self-Audit G9 (#74-#82 → CHECKPOINT §0.3)
+
+## CHANGELOG Fase 2.4 (v9.47 → v9.48)
+Q-FE-04 · B2-FULL CON HITL SELLADO (ADR-0027): la aprobación
+humana como evento del MISMO libro que atestigua qué estaba
+corriendo cuando se aprobó — el elemento único del charter.
+(1) EL SELLO (hitl/sello.py): approve_request y reject_request
+del executive_dashboard re-miden los 6 guardianes contra el
+árbol VIVO (mismo canon que el bootstrap sella en t=0) y sellan
+la decisión al ledger de gobierno de request con época CERRADA
+por decisión (evento + cierre deliberado → recibo Merkle
+autónomo, verificable offline con verificar_recibo.py, rc 0).
+Fail-open honesto del sello / fail-closed del motor: si el
+sello no puede escribirse, la decisión YA está vigente
+(sello_estado=error en la respuesta, jamás reversión). Sin
+PII: request_id/tool/actor declarado; el note/reason libre
+viaja al motor, no al libro. (2) ADAPTERS B2: AliasAdapter se
+extiende con callables en param_map (fusión de params legacy)
+y adapt_result pasa los params post-map;
+finance_narrative_generate → advisor generate_insight_narrative
+(period/audience/detail_level SE FUNDEN en insight_data ·
+reshape a NarrativeGenerateData con la narrativa VERBATIM y los
+campos estructurales VACÍOS/0 con nota — nada inventado);
+finance_scenario_simulate → simulate_scenario (variables →
+base_data · proyecciones VERBATIM · deltas por RESTA
+aritmética). Las 13 restantes del mapa B2 ya vivían en los
+aliases B2/B3/B4 — TODAS quedan sobre el sello. Superficie MCP
+INTACTA 19/207/207. (3) EVENTCALENDAR VIVO (deuda A-04/A-05):
+useEventCalendar expone dataUpdatedAt (la moneda REAL de
+TanStack Query); useStaleness la consume con fallback al sello
+local; la etiqueta pura vive en lib/staleness.ts (testeada) y
+el badge muestra la edad real — staleness mide «hace cuánto
+verificamos», no «hace cuánto cambió». (4) MEDIDO: pytest
+1620→1631 (+11 contrato, verificación offline del sello con la
+CLI rc 0) · vitest 509→518 (+9 lógica pura) · guardian 15146
+EXACTO · lint 1542 EXACTO · VI ALL CLEAR · verify-build-css
+PASS (220075B) · ruff 1129 ≤1282 / mypy 686 ≤733 (mis líneas
+suman 0) · MC 13/13 v9.48 · job-name pytest 1631 · floor
+vitest 518.
 
 ## CHANGELOG Fase 2.3 (v9.46 → v9.47)
 Q-FE-03 · LA PANTALLA DE COSTOS (ADR-0026): la economía de la
@@ -2159,7 +2197,7 @@ Estado P2-C3 / gate B0          CHECKPOINT        §3.6 + §14 (G8)
 
 ---
 
-END OF MASTER_BASE.md v9.47 · Generación G48 (sincronizada con
+END OF MASTER_BASE.md v9.48 · Generación G48 (sincronizada con
 MASTER_CHECKPOINT.md v9.40 y MASTER_CHECKLIST.md v9.40
 
 
