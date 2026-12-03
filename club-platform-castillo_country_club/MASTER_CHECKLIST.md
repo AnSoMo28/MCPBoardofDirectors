@@ -1,7 +1,7 @@
 # MASTER_CHECKLIST.md — Validation Gates & Standards
 ## Castillo Country Club · Intelligence Platform 2027
 ### Level 6+ Agency · Apple/Xiaomi Production Grade
-### Version: 9.48 · Generación G48 (FASE 2.4 · Q-FE-04 — B2-full con HITL sellado: la decisión humana con recibo Merkle sobre arranque atestado · adapters B2 (fusión callable + reshape honesto) · EventCalendar vivo (dataUpdatedAt) · pytest 1631 · vitest 518 · guardian 15146 · lint 1542 · superficie 19/207/207 · run #115 esperado) · Date: 2026-12-03
+### Version: 9.49 · Generación G49 (FASE 2.5 · Q-FE-05 — el guardian que lee el MISMO gobierno: 12 checks G-* (a11y BD-7 + print + gobierno-consumido con INDICE.json sha256 desde TS) · los 15 issues cazados arreglados mismo parche · actas imprimibles con recibos EXPANDIDOS · guardian 15146→15087 · vitest 535 · ADR-0028 · G49 heredada íntegra · run #116 esperado) · V2 (mismo parche, pre-push — el arnés abortó en el host Windows): sha256Texto normaliza \r\n→\n espejando read_text() del guardian Python (un checkout autocrlf=true materializa CRLF y el sha crudo no calzaba con INDICE.json — el índice-ley es LF); G-PRINT-02/03 case-insensitive (PruebasPage/CostosPage son CamelCase — el check quedaba vacuo) con detector REAL de details-abierto (summary oculto + hijos display:block + content-visibility:visible — display:revert cae al origen UA que OCULTA el details cerrado, y Chrome 131+ oculta vía ::details-content); +4 tests de regresión (vitest 535→539) · guardian v4.2.1 · Date: 2026-12-03
 ### Updates: G9 — §16.1/§16.3 regenerados al estado real del repo
 ###          (504b53d: manifest v3.8.0 · VI v3.3.0 · guardian v4.1.3 ·
 ###          NEW verify-build-css v1.0.0 · smoke 207 · pytest 818);
@@ -13,6 +13,19 @@
 
 
 
+
+
+## CHANGELOG Fase 2.5 (v9.48 → v9.49)
+Q-FE-05 · EL GUARDIAN QUE LEE EL MISMO GOBIERNO (ADR-0028 · BD-7):
+guardian 33→45 checks bajo owner guardian:gobierno (6 a11y WCAG
+2.2 AA + 3 print con details-open + 3 gobierno-consumido; G-GOV-03
+verifica INDICE.json con sha256 desde TS — el índice ES la ley) ·
+los 15 issues cazados arreglados mismo parche (3 live regions + 3
+print blocks) · allowlist X-13 #111/#222 print-safe → guardian
+15087 (re-baseline mismo-PR) · vitest 518→535 (17 tests
+detectores) · superficie 19/207/207 INTACTA · pytest 1631 · guía
+G49 heredada íntegra con la Fase 2 CERRADA (runs #112→#116) · run
+#116 esperado.
 
 ## CHANGELOG Fase 2.4 (v9.47 → v9.48)
 Q-FE-04 · B2-FULL CON HITL SELLADO (ADR-0027): las 15 llamadas
@@ -2725,5 +2738,5 @@ Frontend files                 1163          find G8 (digest G7 = 1.151 — delt
 
 ---
 
-END OF MASTER_CHECKLIST.md v9.48 · Generación G48 (sincronizada con
+END OF MASTER_CHECKLIST.md v9.49 · Generación G48 (sincronizada con
 MASTER_BASE.md v9.40 y MASTER_CHECKPOINT.md v9.40

@@ -28,7 +28,10 @@ export function ActaGuardianes({ guardianes }: Props) {
       <h3 id="acta-guardianes-titulo" className="trust-seccion__titulo">
         El acta de arranque — seis controles al boot
       </h3>
-      <ul className="trust-checklist" role="list">
+      {/* Fase 2.5 (BD-7: status roles): el acta es un live region — el
+          estado de CADA guardián se re-mide en cada arranque y el cambio
+          se anuncia una vez por acta (polite), no por fila. */}
+      <ul className="trust-checklist" role="list" aria-live="polite">
         {guardianes.map((g) => (
           <li
             key={g.guardian}

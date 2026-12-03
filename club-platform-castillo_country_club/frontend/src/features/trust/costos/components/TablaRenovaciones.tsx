@@ -41,7 +41,9 @@ export function TablaRenovaciones({ panel }: Props) {
         <div
           className={`renovaciones__tarjeta ${renovacion.ejecutable ? "renovaciones__tarjeta--aprobada" : "renovaciones__tarjeta--viva"}`}
         >
-          <p className="renovaciones__estado">
+          {/* Fase 2.5 (BD-7): el estado de la renovación cambia cuando la
+              junta aprueba — se anuncia (polite). */}
+          <p className="renovaciones__estado" role="status">
             <strong>{estado.etiqueta}</strong>
           </p>
           <p className="renovaciones__descripcion">{estado.descripcion}</p>

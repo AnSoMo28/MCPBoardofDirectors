@@ -108,6 +108,10 @@ export type OwnerSuite =
   | "guardian:css"
   | "guardian:typescript"
   | "guardian:component"
+  // Fase 2.5 (Q-FE-05 · ADR-0028): el guardian que lee el MISMO
+  // gobierno — checks que consumen los artefactos (acta, índice,
+  // constitución) y auditan a11y/print de las pantallas de gobierno.
+  | "guardian:gobierno"
   | "shared-imports"
   | "manual";
 
@@ -832,6 +836,94 @@ export const RULES: Readonly<Record<string, IntegrityRule>> = {
     severity: "warn", check: "file-header",
     category: "component", checkIds: ["C-19"], automation: "full", owner: "guardian:component",
   },
+
+  /* ═════════════ Fase 2.5 (Q-FE-05 · ADR-0028) — GOBIERNO/A11Y/PRINT ═════════════
+   *
+   * El charter §5.6 paso 2.5: «el guardian que lee el MISMO gobierno
+   * que el backend — los checks TS consumen los artefactos (acta,
+   * índice, raíz), no sus propios mocks». ÁMBITO: features/trust/
+   * EXCLUSIVO — la feature insignia nace limpia bajo estas reglas;
+   * la deuda preexistente del resto del árbol NO se mueve (ratchet
+   * 15146 inmóvil, la lección de las 4 features consecutivas suma-0).
+   *
+   * BD-7 (WCAG 2.2 AA en dashboards densos, ejecutada al inicio de
+   * la sesión de diseño): los seis G-A11Y blindan el protocolo que
+   * las pantallas de gobierno ya practican (caption+scope en tablas
+   * densas, aria-live en badges de estado, nombres accesibles) —
+   * W3C WCAG 2.2 + Understanding SC 2.4.11 citados en ADR-0028.
+   */
+  "G-A11Y-01": {
+    rule: "Dense tables in trust screens carry <caption> (BD-7: screen readers announce the table's purpose first)",
+    severity: "error", check: "trust-table-caption",
+    category: "component", checkIds: [], automation: "full", owner: "guardian:gobierno",
+    sourceRule: "Fase 2.5 ADR-0028 (BD-7: WCAG 2.2 AA dense dashboards)",
+  },
+  "G-A11Y-02": {
+    rule: "Table headers use scope=\"col\"/\"row\" in trust screens (dense tables need explicit header association)",
+    severity: "error", check: "trust-th-scope",
+    category: "component", checkIds: [], automation: "full", owner: "guardian:gobierno",
+    sourceRule: "Fase 2.5 ADR-0028 (BD-7)",
+  },
+  "G-A11Y-03": {
+    rule: "Status badges in trust screens announce changes (aria-live or role=status/alert)",
+    severity: "error", check: "trust-badge-live",
+    category: "component", checkIds: [], automation: "full", owner: "guardian:gobierno",
+    sourceRule: "Fase 2.5 ADR-0028 (BD-7: status roles)",
+  },
+  "G-A11Y-04": {
+    rule: "Decorative images in trust screens carry alt=\"\" (empty, not missing — screen readers skip them)",
+    severity: "warn", check: "trust-img-alt",
+    category: "component", checkIds: [], automation: "full", owner: "guardian:gobierno",
+    sourceRule: "Fase 2.5 ADR-0028 (BD-7)",
+  },
+  "G-A11Y-05": {
+    rule: "No duplicate aria-label within the same trust screen file (one name per widget)",
+    severity: "warn", check: "trust-aria-unique",
+    category: "component", checkIds: [], automation: "full", owner: "guardian:gobierno",
+    sourceRule: "Fase 2.5 ADR-0028 (BD-7)",
+  },
+  "G-A11Y-06": {
+    rule: "Icon-only buttons in trust screens have aria-label/aria-labelledby (SC 4.1.2 name-from-author)",
+    severity: "error", check: "trust-icon-button-name",
+    category: "component", checkIds: [], automation: "full", owner: "guardian:gobierno",
+    sourceRule: "Fase 2.5 ADR-0028 (BD-7)",
+  },
+  "G-PRINT-01": {
+    rule: "Insignia trust screens ship an @media print block (la junta imprime el acta — charter 2.5)",
+    severity: "error", check: "trust-print-block",
+    category: "css", checkIds: [], automation: "full", owner: "guardian:gobierno",
+    sourceRule: "Fase 2.5 ADR-0028 (print readiness)",
+  },
+  "G-PRINT-02": {
+    rule: "Print styles open <details> (details[open] or no-print on the toggle) — el acta se imprime EXPANDIDA",
+    severity: "error", check: "trust-print-details-open",
+    category: "css", checkIds: [], automation: "full", owner: "guardian:gobierno",
+    sourceRule: "Fase 2.5 ADR-0028",
+  },
+  "G-PRINT-03": {
+    rule: "Sticky headers in trust screens are released in @media print (SC 2.4.11: nothing may obscure content on paper)",
+    severity: "warn", check: "trust-print-sticky-release",
+    category: "css", checkIds: [], automation: "full", owner: "guardian:gobierno",
+    sourceRule: "Fase 2.5 ADR-0028 (Understanding SC 2.4.11)",
+  },
+  "G-GOV-01": {
+    rule: "Trust components import the endpoint contract from features/trust/types — jamás lo duplican inline (una sola fuente: el acta serializada)",
+    severity: "error", check: "trust-contract-single-source",
+    category: "architecture", checkIds: [], automation: "full", owner: "guardian:gobierno",
+    sourceRule: "Fase 2.5 ADR-0028 (el guardian lee el MISMO gobierno)",
+  },
+  "G-GOV-02": {
+    rule: "EstadoGuardian literals in trust screens come from types.ts — no string-literal re-declarations of guardian states",
+    severity: "error", check: "trust-estado-guardian-literal",
+    category: "architecture", checkIds: [], automation: "full", owner: "guardian:gobierno",
+    sourceRule: "Fase 2.5 ADR-0028",
+  },
+  "G-GOV-03": {
+    rule: "Every skill .md under backend/src/club_mcp/skills/ is declared in INDICE.json — the index IS the law (consumed, not re-implemented)",
+    severity: "error", check: "skills-indice-complete",
+    category: "architecture", checkIds: [], automation: "full", owner: "guardian:gobierno",
+    sourceRule: "Fase 2.5 ADR-0028 (índice-ley · Ola 6.6)",
+  },
 };
 
 /* ═══════════════════ §6  BREAKING CHANGES ═══════════════════ */
@@ -1272,7 +1364,11 @@ export const STRUCTURAL_COLOR_ALLOWLIST: ReadonlySet<string> = new Set([
   "rgba(255,255,255,0.03)", "rgba(255,255,255,0.04)", "rgba(255,255,255,0.05)",
   "rgba(255,255,255,0.06)", "rgba(255,255,255,0.07)", "rgba(255,255,255,0.08)",
   "rgba(0,0,0,0.02)", "rgba(0,0,0,0.04)", "rgba(0,0,0,0.05)", "rgba(0,0,0,0.06)", "rgba(0,0,0,0.08)",
-  "#fff", "#ffffff", "#000", "#000000", "#ccc", // print-safe (B-73)
+  // print-safe (B-73): paper typography — #111/#222 are the readable
+  // near-black text colors on white paper (Fase 2.5 ADR-0028: las actas
+  // imprimibles de las pantallas trust; already the PrintView.css house
+  // pattern since Fase 24).
+  "#fff", "#ffffff", "#000", "#000000", "#ccc", "#111", "#222",
 ]);
 
 /** Default-export allowlist [BASE §8.3 E-1] — enforced by X-21. */
@@ -1385,7 +1481,7 @@ export const ROLLOUT = {
 
 export const VERSION_SYNC = {
   manifest: "3.8.0", // G9-0004: §16 BACKEND_REGISTRY re-sincronizado (207 tools @ 504b53d) + verifyBuildCss
-  guardian: "4.1.3",   // 4.1.2 = AG-29 (X-16 α/β/γ); 4.1.3 = AG-30 (X-28 token-boundary, 109 FP eliminados)
+  guardian: "4.2.1",   // 4.2.0 = Fase 2.5 (Q-FE-05): +12 checks G-* (a11y BD-7 + print + gobierno-consumido); 4.2.1 = fix v2: sha256Texto normaliza \r\n→\n (espejo EXACTO del guardian Python — el árbol CRLF de un host Windows con autocrlf=true ya no rompe el índice-ley) + G-PRINT-02 case-insensitive con detector real de details-abierto (summary oculto + hijos display:block + content-visibility)
   validator: "4.0.0",  // FILE version (TOOL_VERSION) — its own AUDIT is still pending (M-04a G8: a factual version is not an audit claim)
   verifyIntegration: "3.3.0", // B6: VI-16 (comment masker) + VI-17 (definition sites) — check 3 phantom tokens; check 8 no-hook refs
   verifyBuildCss: "1.0.0", // B6-QA post-build bundle probe (0002→0003 P0: utilities layer 118k→207k) — wired: pnpm run verify:build-css + precommit

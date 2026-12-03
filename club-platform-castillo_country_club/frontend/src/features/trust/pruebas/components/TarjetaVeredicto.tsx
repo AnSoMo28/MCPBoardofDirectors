@@ -39,9 +39,12 @@ export function TarjetaVeredicto({ veredicto }: Props) {
       <header className="tarjeta-veredicto__cabecera">
         <span className="tarjeta-veredicto__etiqueta">{etiqueta}</span>
         <h3 className="tarjeta-veredicto__nombre">{nombre}</h3>
+        {/* Fase 2.5 (BD-7): VERDE/ROJO es EL estado del veredicto — se
+            anuncia (polite) cuando la familia se re-corre. */}
         <span
           className="tarjeta-veredicto__estado"
           title={veredicto.hash}
+          aria-live="polite"
         >
           {permitido ? "VERDE" : "ROJO"} · seq {veredicto.seq} ·{" "}
           {shaCorto(veredicto.hash)}

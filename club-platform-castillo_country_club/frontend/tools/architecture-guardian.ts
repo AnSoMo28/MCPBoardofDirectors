@@ -307,7 +307,7 @@ function assertManifestShape(mod: unknown): ManifestContract {
  * architecture.manifest (BASE §1.3 anti-duplication).
  */
 
-const TOOL_VERSION = "4.1.3";
+const TOOL_VERSION = "4.2.1";
 const CACHE_FILE = ".arch-guardian-cache.json";
 const MAX_CYCLES = 10;
 const HEADER_SCAN_LINES = 40;
@@ -1553,6 +1553,406 @@ function detectCycles(edges: ReadonlyMap<string, readonly Edge[]>): readonly Cyc
   return cycles;
 }
 
+/* ═════════════ §11b  GOBIERNO — Fase 2.5 (Q-FE-05 · ADR-0028) ═════════════
+ *
+ * El charter §5.6 paso 2.5: «el guardian que lee el MISMO gobierno
+ * que el backend — los checks TS consumen los artefactos (acta,
+ * índice, raíz), no sus propios mocks». Doce checks: seis a11y
+ * WCAG 2.2 AA sobre las pantallas de gobierno (BD-7), tres print
+ * (la junta imprime el acta) y tres gobierno-consumido (una sola
+ * fuente: el contrato del endpoint y el índice-ley de skills).
+ *
+ * ÁMBITO DELIBERADO: features/trust/ exclusivo — la feature insignia
+ * nace limpia; la deuda preexistente del resto del árbol NO se toca
+ * (ratchet 15146 inmóvil, cuarta feature consecutiva suma-0).
+ */
+
+/** Fase 2.5: ¿es un archivo de la feature trust/? (el ámbito G-*). */
+function isTrustScreen(c: CheckContext): boolean {
+  return c.relPath.startsWith("src/features/trust/");
+}
+
+export const  checkGA11Y01_TableCaption: CheckDef = {
+  key: "G-A11Y-01",
+  keys: ["G-A11Y-01"],
+  description: "Dense tables in trust screens carry <caption> (BD-7)",
+  appliesTo: (c) => c.ext === "tsx" && isTrustScreen(c),
+  run: (ctx) => {
+    const out: Violation[] = [];
+    const re = /<table\b([^>]*)>/g;
+    let m: RegExpExecArray | null;
+    while ((m = re.exec(ctx.content)) !== null) {
+      // the caption must appear before the first </table> after this tag
+      const close = ctx.content.indexOf("</table>", m.index);
+      const scope = ctx.content.slice(m.index, close === -1 ? undefined : close);
+      if (!/<caption\b/.test(scope)) {
+        out.push(mkViolation(ctx, "G-A11Y-01", ctx.lineOf(m.index),
+          "<table> in a trust screen without <caption> — dense dashboards announce their purpose first (BD-7: WCAG 2.2 AA dense tables)",
+          { suggestion: "Add <caption className=\"…__caption\"> right after <table> — see TablaAsr.tsx for the house pattern" }));
+      }
+    }
+    return out;
+  },
+};
+
+export const  checkGA11Y02_ThScope: CheckDef = {
+  key: "G-A11Y-02",
+  keys: ["G-A11Y-02"],
+  description: "Table headers use scope=col/row in trust screens",
+  appliesTo: (c) => c.ext === "tsx" && isTrustScreen(c),
+  run: (ctx) => {
+    const out: Violation[] = [];
+    const re = /<th\b([^>]*)>/g;
+    let m: RegExpExecArray | null;
+    while ((m = re.exec(ctx.content)) !== null) {
+      const attrs = m[1] ?? "";
+      if (!/\bscope=/.test(attrs)) {
+        out.push(mkViolation(ctx, "G-A11Y-02", ctx.lineOf(m.index),
+          '<th> without scope — dense tables need explicit header association (scope="col"/"row")',
+          { suggestion: 'Add scope="col" (column headers) or scope="row" (row headers, e.g. TablaAsr row labels)' }));
+      }
+    }
+    return out;
+  },
+};
+
+export const  checkGA11Y03_BadgeLive: CheckDef = {
+  key: "G-A11Y-03",
+  keys: ["G-A11Y-03"],
+  description: "Status badges in trust screens announce changes (aria-live/role)",
+  appliesTo: (c) => c.ext === "tsx" && isTrustScreen(c),
+  run: (ctx) => {
+    const out: Violation[] = [];
+    // A "badge" element with dynamic content but no live region. The badge
+    // must be the TOP-LEVEL announcer: interior spans (sello decorativo con
+    // aria-hidden, estado estático) inside a live container are already
+    // announced BY that container — flagging them is a false positive.
+    const re = /<(output|span|div|p)\b([^>]*class(?:Name)?="[^"]*(?:badge|estado)[^"]*"[^>]*)>/g;
+    let m: RegExpExecArray | null;
+    while ((m = re.exec(ctx.content)) !== null) {
+      const attrs = m[1] + (m[2] ?? "");
+      // decorative: hidden from AT entirely
+      if (/aria-hidden="true"/.test(attrs)) continue;
+      const hasLive = /aria-live/.test(attrs) || /role="(status|alert)"/.test(attrs);
+      if (hasLive) continue;
+      // Interior spans of ANY live container are announced BY that
+      // container (house patterns: __sello/__cuerpo inside <output
+      // aria-live>, __estado inside <ul aria-live>). Nesting COUNT of
+      // live openers vs closers — [\s\S]: the house style breaks
+      // attributes across lines.
+      const before = ctx.content.slice(0, m.index);
+      const liveOpen = before.match(/<(\w+)\b[\s\S]*?aria-live[\s\S]*?>/g) ?? [];
+      const openers = liveOpen.length;
+      let closers = 0;
+      for (const tag of liveOpen) {
+        const name = /^<(\w+)/.exec(tag)?.[1] ?? "";
+        closers += before.split(`</${name}>`).length - 1;
+      }
+      if (openers > closers) continue;
+      // only flag when the badge renders a dynamic expression ({…})
+      const close = ctx.content.indexOf("</" + m[1], m.index);
+      const scope = ctx.content.slice(m.index, close === -1 ? m.index + 300 : close);
+      if (/\{[^}]*\}/.test(scope)) {
+        out.push(mkViolation(ctx, "G-A11Y-03", ctx.lineOf(m.index),
+          "Status badge with dynamic content but no live region — changes must be announced (BD-7: status roles)",
+          { suggestion: 'Add aria-live="polite" (or role="status") — see TrustBadge.tsx <output> pattern' }));
+      }
+    }
+    return out;
+  },
+};
+
+export const  checkGA11Y04_ImgAlt: CheckDef = {
+  key: "G-A11Y-04",
+  keys: ["G-A11Y-04"],
+  description: "Decorative images in trust screens carry alt=\"\"",
+  appliesTo: (c) => c.ext === "tsx" && isTrustScreen(c),
+  run: (ctx) => {
+    const out: Violation[] = [];
+    const re = /<img\b([^>]*)>/g;
+    let m: RegExpExecArray | null;
+    while ((m = re.exec(ctx.content)) !== null) {
+      if (!/\balt=/.test(m[1] ?? "")) {
+        out.push(mkViolation(ctx, "G-A11Y-04", ctx.lineOf(m.index),
+          '<img> without alt — decorative images get alt="" (explicitly empty), meaningful ones get a description',
+          { severity: "warn", suggestion: 'Decorative: alt="" — screen readers skip it. Meaningful: describe what it shows.' }));
+      }
+    }
+    return out;
+  },
+};
+
+export const  checkGA11Y05_AriaUnique: CheckDef = {
+  key: "G-A11Y-05",
+  keys: ["G-A11Y-05"],
+  description: "No duplicate aria-label within the same trust screen file",
+  appliesTo: (c) => c.ext === "tsx" && isTrustScreen(c),
+  run: (ctx) => {
+    const out: Violation[] = [];
+    const seen = new Map<string, number>();
+    const re = /aria-label="([^"]+)"/g;
+    let m: RegExpExecArray | null;
+    while ((m = re.exec(ctx.content)) !== null) {
+      if (isCommentLine(ctx.lines[ctx.lineOf(m.index) - 1] ?? "")) continue;
+      const label = m[1];
+      const first = seen.get(label);
+      if (first === undefined) {
+        seen.set(label, m.index);
+      } else {
+        out.push(mkViolation(ctx, "G-A11Y-05", ctx.lineOf(m.index),
+          `Duplicate aria-label "${label}" in this screen — one accessible name per widget (first use at line ${ctx.lineOf(first)})`,
+          { severity: "warn", suggestion: "Disambiguate the label (e.g. include the row/column context)" }));
+      }
+    }
+    return out;
+  },
+};
+
+export const  checkGA11Y06_IconButtonName: CheckDef = {
+  key: "G-A11Y-06",
+  keys: ["G-A11Y-06"],
+  description: "Icon-only buttons in trust screens have aria-label (SC 4.1.2)",
+  appliesTo: (c) => c.ext === "tsx" && isTrustScreen(c),
+  run: (ctx) => {
+    const out: Violation[] = [];
+    const re = /<button\b([^>]*)>/g;
+    let m: RegExpExecArray | null;
+    while ((m = re.exec(ctx.content)) !== null) {
+      const attrs = m[1] ?? "";
+      const hasLabel = attrs.includes("aria-label") || attrs.includes("aria-labelledby") || attrs.includes("title=");
+      const rest = ctx.content.slice(m.index + m[0].length, m.index + m[0].length + 200);
+      const hasText = /^\s*[^<>{}\s]/.test(rest);
+      if (!hasLabel && !hasText) {
+        out.push(mkViolation(ctx, "G-A11Y-06", ctx.lineOf(m.index),
+          "Icon-only button without an accessible name in a trust screen",
+          { suggestion: "Add aria-label describing the action (SC 4.1.2 name-from-author)" }));
+      }
+    }
+    return out;
+  },
+};
+
+export const  checkGPRINT01_PrintBlock: CheckDef = {
+  key: "G-PRINT-01",
+  keys: ["G-PRINT-01"],
+  description: "Insignia trust screens ship an @media print block",
+  appliesTo: (c) => c.ext === "css" && isTrustScreen(c) && /Page\.css$/.test(c.relPath),
+  run: (ctx) => {
+    const css = stripCssComments(ctx.content);
+    if (!/@media\s+print/.test(css)) {
+      return [mkViolation(ctx, "G-PRINT-01", 1,
+        "Insignia trust screen without @media print — la junta imprime el acta (charter §5.6 paso 2.5)",
+        { suggestion: "See the house pattern: PrintView.css @media print block + --print-* tokens" })];
+    }
+    return [];
+  },
+};
+
+export const checkGPRINT02_DetailsOpen: CheckDef = {
+  key: "G-PRINT-02",
+  keys: ["G-PRINT-02"],
+  description: "Print styles open <details> — el acta se imprime EXPANDIDA",
+  appliesTo: (c) => c.ext === "css" && isTrustScreen(c) && /Page\.css$/i.test(c.relPath),
+  run: (ctx) => {
+    const css = stripCssComments(ctx.content);
+    const hasPrint = /@media\s+print/.test(css);
+    if (!hasPrint) return []; // G-PRINT-01 owns the missing-block case
+    // The rule ONLY applies when the screen actually renders expandable
+    // receipts: no <details> in the screen family = nothing to expand.
+    // The screen family = this Page.css's dir + its components/ subdir.
+    // (v4.2.1 fix: [a-z-]+-page never matched PruebasPage/CostosPage —
+    // CamelCase file names made the components-dir probe read the WRONG
+    // directory and the check silently passed. The dir itself is the
+    // family; no name guessing.)
+    const componentesDir = resolve(ctx.root, dirname(ctx.relPath), "components");
+    let usaDetails = false;
+    try {
+      for (const entry of readdirSync(componentesDir, { withFileTypes: true })) {
+        if (!entry.isFile() || !/\.tsx$/.test(entry.name)) continue;
+        const tsx = readFileSync(join(componentesDir, entry.name), "utf8");
+        if (/<details\b/.test(tsx)) { usaDetails = true; break; }
+      }
+    } catch {
+      return []; // unreadable components dir: not this rule's call
+    }
+    if (!usaDetails) return [];
+    // The detector matches what ACTUALLY reveals closed content on paper
+    // (v4.2.1: the old [open]-attribute regex was satisfiable by inert
+    // selectors — a details[open] rule does nothing for a CLOSED details).
+    // The working pattern (house, Fase 2.5): hide the summary AND force
+    // the children visible — `details > *:not(summary) { display: block }
+    // content-visibility: visible` (Chrome 131+ hides via
+    // ::details-content content-visibility; visible defeats it).
+    const printBlock = /@media\s+print\s*\{([\s\S]*?)\n\}/.exec(css)?.[1] ?? "";
+    const ocultaSummary = /details[^{]*>\s*(?:summary|\*:not\(summary\))[^{]*\{[^}]*display:\s*none/i.test(printBlock);
+    const fuerzaHijos = /details[^{]*>\s*\*:not\(summary\)[^{]*\{[^}]*display:\s*block/i.test(printBlock)
+      && /content-visibility:\s*visible/i.test(printBlock);
+    if (!(ocultaSummary && fuerzaHijos)) {
+      return [mkViolation(ctx, "G-PRINT-02", 1,
+        "Print block without a real details-open rule — los recibos expandibles se imprimirían CERRADOS y el acta perdería su evidencia",
+        { suggestion: "House pattern: @media print { details > summary, details > *:first-child { display: none } details > *:not(summary) { display: block; content-visibility: visible } } — see PruebasPage.css" })];
+    }
+    return [];
+  },
+};
+
+export const checkGPRINT03_StickyRelease: CheckDef = {
+  key: "G-PRINT-03",
+  keys: ["G-PRINT-03"],
+  description: "Sticky headers in trust screens are released in @media print (SC 2.4.11)",
+  appliesTo: (c) => c.ext === "css" && isTrustScreen(c),
+  run: (ctx) => {
+    const out: Violation[] = [];
+    const css = stripCssComments(ctx.content);
+    if (!/position:\s*sticky/.test(css)) return out;
+    const printBlock = /@media\s+print\s*\{([\s\S]*)\}/.exec(css);
+    if (printBlock === null) {
+      // G-PRINT-01 already flags the missing block for Page.css; here we
+      // only flag non-Page css (components) with sticky and no print relief.
+      // (v4.2.1: /i — PruebasPage/CostosPage are CamelCase.)
+      if (/Page\.css$/i.test(ctx.relPath)) return out;
+      out.push(mkViolation(ctx, "G-PRINT-03", 1,
+        "position:sticky with no @media print relief — sticky may obscure content on paper (SC 2.4.11 focus/content not obscured)",
+        { severity: "warn", suggestion: "Add a print block releasing the sticky (position: static)" }));
+      return out;
+    }
+    const printCss = printBlock[1];
+    const stickySelectors = new Set<string>();
+    const re = /([^{}]+)\{[^}]*position:\s*sticky[^}]*\}/g;
+    let m: RegExpExecArray | null;
+    while ((m = re.exec(css)) !== null) {
+      // only selectors OUTSIDE the print block (the exec above runs on the
+      // whole css; we re-check the print block separately below)
+      if (printCss.includes(m[0])) continue;
+      for (const sel of m[1].split(",")) stickySelectors.add(sel.trim());
+    }
+    if (stickySelectors.size === 0) return out;
+    // every sticky selector needs a print release (position: static/relative)
+    const released = /position:\s*(?:static|relative)/.test(printCss);
+    if (!released) {
+      out.push(mkViolation(ctx, "G-PRINT-03", 1,
+        `position:sticky (${[...stickySelectors].slice(0, 3).join(", ")}) without print release — SC 2.4.11: nothing may obscure the acta on paper`,
+        { severity: "warn", suggestion: "In @media print: set position: static for the sticky selectors" }));
+    }
+    return out;
+  },
+};
+
+export const  checkGGov01_ContractSingleSource: CheckDef = {
+  key: "G-GOV-01",
+  keys: ["G-GOV-01"],
+  description: "Trust components import the endpoint contract from types.ts — never duplicate it",
+  appliesTo: (c) => c.ext === "tsx" && isTrustScreen(c),
+  run: (ctx) => {
+    const out: Violation[] = [];
+    // an interface re-declaring the panel contract shape inline = drift risk.
+    // The single source is features/trust/types.ts (ADR-0024: this file
+    // mirrors the backend response; contract tests on both sides blind it).
+    const re = /^\s*export\s+interface\s+(PanelConfianza|GuardianConfianza|SkillsConfianza|VerificacionTercero)\b/m;
+    if (re.test(ctx.content) && !ctx.relPath.endsWith("trust/types.ts")) {
+      out.push(mkViolation(ctx, "G-GOV-01", 1,
+        "Endpoint contract re-declared outside features/trust/types.ts — the guardian reads ONE government, not per-screen copies",
+        { suggestion: "import type { … } from \"../types\" (or ../../types) — the contract lives once" }));
+    }
+    return out;
+  },
+};
+
+export const  checkGGov02_EstadoGuardianLiteral: CheckDef = {
+  key: "G-GOV-02",
+  keys: ["G-GOV-02"],
+  description: "EstadoGuardian literals come from types.ts — no re-declared state unions",
+  appliesTo: (c) => c.ext === "tsx" && isTrustScreen(c),
+  run: (ctx) => {
+    const out: Violation[] = [];
+    // a local union of the guardian states = a second source of truth
+    const re = /type\s+\w+\s*=\s*["']verde["']\s*\|\s*["']deny["']/;
+    if (re.test(ctx.content)) {
+      out.push(mkViolation(ctx, "G-GOV-02", 1,
+        'Guardian-state union re-declared locally ("verde" | "deny" | …) — EstadoGuardian already lives in trust/types.ts',
+        { suggestion: "import type { EstadoGuardian } from \"../types\"" }));
+    }
+    return out;
+  },
+};
+
+/** G-GOV-03 runs ONCE over the tree (not per-file): the skills index
+ *  IS the law (Ola 6.6) — every .md declared, no orphans, shas match.
+ *  Consumed from TS with node:crypto (createHash) — the SAME sha256
+ *  discipline the Python guardian applies, read from the SAME files. */
+
+/** sha256_texto — the Python guardian's exact semantics (skills.py):
+ *  text read as UTF-8 with universal-newline normalization, then
+ *  sha256 over the UTF-8 bytes. Exported for the regression suite
+ *  (the CRLF/LF parity test — the Windows-host lesson, H-14). */
+export function sha256Texto(texto: string): string {
+  return createHash("sha256").update(texto.replace(/\r\n/g, "\n"), "utf8").digest("hex");
+}
+
+export function runSkillsIndiceCheck(root: string): readonly Violation[] {
+  const out: Violation[] = [];
+  const skillsDir = resolve(root, "..", "backend", "src", "club_mcp", "skills");
+  const indicePath = join(skillsDir, "INDICE.json");
+  if (!existsSync(indicePath)) return out; // tree without backend: not applicable
+  type FileRef = { file: string; line: number };
+  const mk = (file: string, line: number, message: string): Violation => ({
+    rule: "G-GOV-03", severity: "error", file, line, message,
+    autoFixable: false,
+    suggestion: "Update backend/src/club_mcp/skills/INDICE.json (the index IS the law — Ola 6.6)",
+  });
+  try {
+    const indice = JSON.parse(readFileSync(indicePath, "utf8")) as {
+      skills?: Record<string, string>;
+      version?: number;
+    };
+    const declaradas = new Map(Object.entries(indice.skills ?? {}));
+    const enDisco: FileRef[] = [];
+    for (const entry of readdirSync(skillsDir, { withFileTypes: true })) {
+      if (entry.isFile() && entry.name.endsWith(".md")) {
+        enDisco.push({ file: entry.name, line: 1 });
+      }
+    }
+    // 1) orphans: .md on disk not declared
+    for (const f of enDisco) {
+      if (!declaradas.has(f.file)) {
+        out.push(mk(`backend/src/club_mcp/skills/${f.file}`, 1,
+          "Skill file not declared in INDICE.json — orphan procedural knowledge (default-DENY)"));
+      }
+    }
+    // 2) declared but missing
+    for (const [name] of declaradas) {
+      if (!enDisco.some((f) => f.file === name)) {
+        out.push(mk("backend/src/club_mcp/skills/INDICE.json", 1,
+          `Declared skill "${name}" does not exist on disk — the index lies`));
+      }
+    }
+    // 3) sha mismatch: the SAME sha256 the Python guardian computes.
+    //    Mirror discipline (H-14, learned the hard way on a Windows host):
+    //    Python's read_text() normalizes newlines on read (universal
+    //    newlines) — Node's readFileSync does NOT. A core.autocrlf=true
+    //    checkout (the Git-for-Windows default) materializes CRLF
+    //    work-tree files while INDICE.json seals LF content; hashing raw
+    //    text breaks ONLY on that host. Normalize \r\n → \n exactly like
+    //    the Python guardian and both verdicts agree on every platform.
+    for (const [name, shaDeclarado] of declaradas) {
+      const ruta = join(skillsDir, name);
+      if (!existsSync(ruta)) continue;
+      const shaReal = sha256Texto(readFileSync(ruta, "utf8"));
+      if (shaReal !== shaDeclarado) {
+        out.push(mk(`backend/src/club_mcp/skills/${name}`, 1,
+          `sha256 mismatch: index says ${shaDeclarado.slice(0, 12)}…, file hashes ${shaReal.slice(0, 12)}…`));
+      }
+    }
+  } catch {
+    // unreadable index: fail-open would hide corruption — but this runs in
+    // the guardian's tree-level pass; the Python guardian (CI backend job)
+    // remains the hard gate. Here we surface a single readable violation.
+    out.push(mk("backend/src/club_mcp/skills/INDICE.json", 1,
+      "INDICE.json unreadable/malformed — the guardian cannot verify the skills law"));
+  }
+  return out;
+}
+
 /* ═══════════════════ §12  ENGINE + SCORING (BASE §0.2) ═══════════════════ */
 
 const CHECKS: readonly CheckDef[] = [
@@ -1588,6 +1988,20 @@ const CHECKS: readonly CheckDef[] = [
   checkX26_Tailwind,
   checkX27_DataTestId,
   checkX28_BannedFonts,
+  // Fase 2.5 (Q-FE-05 · ADR-0028): el guardian que lee el MISMO
+  // gobierno — a11y (BD-7) + print + gobierno-consumido. Ámbito
+  // features/trust/ (feature nueva nace limpia; ratchet inmóvil).
+  checkGA11Y01_TableCaption,
+  checkGA11Y02_ThScope,
+  checkGA11Y03_BadgeLive,
+  checkGA11Y04_ImgAlt,
+  checkGA11Y05_AriaUnique,
+  checkGA11Y06_IconButtonName,
+  checkGPRINT01_PrintBlock,
+  checkGPRINT02_DetailsOpen,
+  checkGPRINT03_StickyRelease,
+  checkGGov01_ContractSingleSource,
+  checkGGov02_EstadoGuardianLiteral,
 ];
 
 function runChecks(ctx: CheckContext): { violations: readonly Violation[]; applicable: readonly string[] } {
@@ -2177,9 +2591,13 @@ function buildReport(
     }
   }
   const all = results.flatMap((r) => r.violations);
+  // Fase 2.5 (Q-FE-05): tree-level check — the skills index IS the law
+  // (Ola 6.6). Runs ONCE (not per-file): orphans, missing and sha
+  // mismatches, with the SAME sha256 the Python guardian computes.
+  const treeLevel = runSkillsIndiceCheck(root);
   const errors: Violation[] = [];
   const warnings: Violation[] = [];
-  for (const v of all) {
+  for (const v of [...all, ...treeLevel]) {
     const owner = ownerByRule.get(v.rule) ?? v.rule;
     const declared: Severity = manifest.RULES[owner]?.severity ?? v.severity;
     // Patch 3 (AG4-04) semantics:

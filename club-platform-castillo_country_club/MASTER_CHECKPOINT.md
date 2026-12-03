@@ -1,7 +1,7 @@
 # MASTER_CHECKPOINT.md — Project State & Execution Plan
 ## Castillo Country Club · Intelligence Platform 2027
 ### Level 6+ Agency · Apple/Xiaomi Production Grade
-### Version: 9.48 · Generación G48 (FASE 2.4 · Q-FE-04 — B2-FULL CON HITL SELLADO: las 15 llamadas cross-agent completas y la decisión humana como recibo sobre un arranque atestado · el sello (hitl/sello.py): approve_request/reject_request re-miden los 6 guardianes CONTRA EL ÁRBOL VIVO en el instante de decidir y sellan hitl_aprobacion/hitl_rechazo al libro de gobierno con época CERRADA por decisión (cierre deliberado: el recibo Merkle queda autónomo, verificable offline con verificar_recibo.py — rc 0 probado, inclusión E integridad) · fail-open HONESTO del sello / fail-closed del motor: la decisión YA vigente jamás se revierte; sin PII (el note/reason del director viaja al motor, no al libro) · adapters B2: finance_narrative_generate → advisor generate_insight_narrative (fusión callable period/audience/detail_level → insight_data · reshape honesto a NarrativeGenerateData: narrativa VERBATIM, campos estructurales vacíos/0 con nota — nada inventado) · finance_scenario_simulate → simulate_scenario (variables → base_data · deltas por RESTA aritmética) — superficie MCP INTACTA 19/207/207 (adapters sobre tools declaradas, cero nuevas) · EventCalendar VIVO (deuda A-04/A-05 cerrada): useEventCalendar expone dataUpdatedAt (la moneda REAL de TanStack), useStaleness la consume con fallback, el badge muestra la edad real (En vivo verde · hace N min dorado), la etiqueta pura en lib/staleness.ts · pytest 1620→1631 (11 contrato) · vitest 509→518 (9 lógica pura) · guardian 15146 EXACTO · lint 1542 EXACTO · run #115 esperado) · Date: 2026-12-03
+### Version: 9.49 · Generación G49 (FASE 2.5 · Q-FE-05 — EL GUARDIAN QUE LEE EL MISMO GOBIERNO: 12 checks G-* bajo owner guardian:gobierno (33→45, v4.2.0) — 6 a11y WCAG 2.2 AA sobre las pantallas de gobierno (BD-7 citada con fuentes W3C: caption+scope en tablas densas de LECTURA sin role=grid · live regions con semántica de anidamiento real · alt explícito · aria-label único · botón icono con nombre) · 3 print (el acta imprimible: @page A4 · los recibos Merkle EXPANDIDOS al imprimir — el acta no pierde su evidencia · sticky liberado, SC 2.4.11 llevado a papel) · 3 gobierno-consumido (el contrato del endpoint SOLO desde trust/types.ts · EstadoGuardian jamás re-declarado · G-GOV-03 TREE-LEVEL: INDICE.json verificado contra los .md con el MISMO sha256 que el guardian Python — un check del frontend que blinda un artefacto del GOBIERNO, cruzando la frontera) · los 15 issues cazados quedan ARREGLADOS en el mismo parche (3 live regions reales: acta como ul aria-live · estado de renovación role=status · estado de veredicto aria-live · TrustPage.css print block nuevo · Pruebas/Costos con details-open) · allowlist X-13 gana #111/#222 print-safe (B-73, el patrón PrintView desde Fase 24 — ratchet guardian BAJA 15146→15087, re-baseline mismo-PR) · suite 17 tests de los detectores con sus falsos positivos como regresión (vitest 518→535) · ADR-0028 con BD-7 · guía G49 heredada ÍNTEGRA (H-13) con la Fase 2 CERRADA · run #116 esperado) · V2 (mismo parche, pre-push — el arnés abortó en el host Windows): sha256Texto normaliza \r\n→\n espejando read_text() del guardian Python (un checkout autocrlf=true materializa CRLF y el sha crudo no calzaba con INDICE.json — el índice-ley es LF); G-PRINT-02/03 case-insensitive (PruebasPage/CostosPage son CamelCase — el check quedaba vacuo) con detector REAL de details-abierto (summary oculto + hijos display:block + content-visibility:visible — display:revert cae al origen UA que OCULTA el details cerrado, y Chrome 131+ oculta vía ::details-content); +4 tests de regresión (vitest 535→539) · guardian v4.2.1 · Date: 2026-12-03
 ### Updates: G9 — absorción serie B1-B6 (504b53d · 207 tools · 818
 ###          tests), P0 utilities + gate verify-build-css v1.0.0,
 ###          manifest v3.8.0 (0004), §3.7 NUEVO, §14/§15 re-escritos;
@@ -284,6 +284,21 @@
 
 
 
+
+
+### Fase 2.5 · Q-FE-05 — EL GUARDIAN QUE LEE EL MISMO GOBIERNO (ADR-0028) · v9.49
+
+- feat(Fase2.5): Q-FE-05 — guardian 33→45 (12 checks G-*: a11y BD-7
+  + print de actas + gobierno-consumido), a11y auditado, actas
+  imprimibles (parche 0099 · run #116 esperado).
+- EL ELEMENTO ÚNICO: G-GOV-03 tree-level — INDICE.json verificado
+  contra los .md con el MISMO sha256 que el guardian Python, desde
+  TS: un check del frontend que blinda un artefacto del gobierno.
+- Los 15 issues cazados ARREGLADOS mismo parche (3 live regions
+  reales + 3 print blocks con recibos EXPANDIDOS al imprimir).
+- Guardian 15146→15087 (allowlist #111/#222 print-safe, re-baseline
+  mismo-PR) · vitest 518→535 (17 tests detectores) · G49 heredada
+  íntegra con la Fase 2 CERRADA.
 
 ### Fase 2.4 · Q-FE-04 — B2-FULL CON HITL SELLADO (ADR-0027) · v9.48
 
@@ -4737,6 +4752,6 @@ CONTEO: P0=4 · P1=6 · P2=8 · P3=9 → 27 ítems (matemática explícita).
 
 ---
 
-END OF MASTER_CHECKPOINT.md v9.48 · Generación G48 (sincronizada con
+END OF MASTER_CHECKPOINT.md v9.49 · Generación G48 (sincronizada con
 MASTER_BASE.md v9.40 y MASTER_CHECKLIST.md v9.40
 
