@@ -31,6 +31,13 @@ REGLAS (no convenciones — las hace cumplir el tipo):
   sella en el arranque (ADR-0022); acá solo se LEE lo atestiguado.
   La mutación de gobierno por endpoint sería una ruta prohibida (el
   sombrero SEGURIDAD la veta).
+- IDENTIDAD EN EL BORDE (Ola 7.1 · Q-PV-01 · ADR-0029): los TRES
+  endpoints exigen ``Depends(require_roles("admin", "junta"))`` — el
+  patrón del corpus (``agents.py``/``auth.py``), no uno nuevo. La
+  pantalla del gobierno NO se sirve sin identidad: sin credencial
+  → 401; rol fuera de ADMIN/JUNTA → 403. El ``PermissionGate`` del
+  frontend gatea la RUTA (UX); ESTA dependencia gatea el RECURSO —
+  el borde del backend manda (OWASP API8: sin endpoint desprotegido).
 - Sin PII: el acta y las skills nacen sin PII (regla del ledger y del
   índice); este router no agrega ninguno — passthrough puro.
 - Determinismo del snapshot: la medición corre contra el árbol VIVO
@@ -70,8 +77,10 @@ import asyncio
 import json
 from typing import Any
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends
 
+from club_mcp.auth.jwt_service import TokenPayload
+from club_mcp.auth.middleware import require_roles
 from club_mcp.gobierno.arranque import ACCION_ARRANQUE, ARRANQUE_VERSION, medir_arranque
 from club_mcp.gobierno.ledger import LedgerGobierno
 from club_mcp.gobierno.puerto_evidencia import _resumen_veredicto
@@ -80,8 +89,22 @@ from club_mcp.gobierno.skills import verificar_skills
 
 router = APIRouter()
 
+# Ola 7.1 (Q-PV-01 · ADR-0029): la puerta del puente — los TRES
+# endpoints del gobierno quedan tras la MISMA dependencia. Escrito
+# UNA vez (la factory del corpus), aplicado por-endpoint: el patrón
+# que la doc de FastAPI llama «written once, thousands of endpoints».
+# La identidad del panel de confianza es parte de su evidencia: el
+# 401 del extraño es el primer check del panel.
+_gobierno = require_roles("admin", "junta")
+"""Dependencia compartida: solo ADMIN y JUNTA leen el gobierno.
 
-@router.get("/confianza")
+El rol JUNTA es el destinatario del panel (la dirección); ADMIN el
+operador. Cualquier otro rol (socio/staff) recibe 403 — deny by
+default, la ley de la casa desde 4.2, aplicada al borde del BFF.
+"""
+
+
+@router.get("/confianza", dependencies=[Depends(_gobierno)])
 async def confianza() -> dict[str, Any]:
     """El snapshot de confianza del gobierno — el feed del panel.
 
@@ -220,7 +243,7 @@ def _recibo_dict(led: LedgerGobierno, seq: int) -> dict[str, Any] | None:
     return d
 
 
-@router.get("/pruebas")
+@router.get("/pruebas", dependencies=[Depends(_gobierno)])
 async def pruebas() -> dict[str, Any]:
     """La familia de veredictos 6.x CON RECIBO — el feed de la pantalla.
 
@@ -499,7 +522,7 @@ COSTO_ESTIMADO_REQUEST: dict[str, int | float] = {
 }
 
 
-@router.get("/costos")
+@router.get("/costos", dependencies=[Depends(_gobierno)])
 async def costos() -> dict[str, Any]:
     """La economía de la IA como pantalla de dirección (charter 2.3).
 

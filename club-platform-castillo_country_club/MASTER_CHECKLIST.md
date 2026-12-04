@@ -1,7 +1,7 @@
 # MASTER_CHECKLIST.md — Validation Gates & Standards
 ## Castillo Country Club · Intelligence Platform 2027
 ### Level 6+ Agency · Apple/Xiaomi Production Grade
-### Version: 9.49 · Generación G49 (FASE 2.5 · Q-FE-05 — el guardian que lee el MISMO gobierno: 12 checks G-* (a11y BD-7 + print + gobierno-consumido con INDICE.json sha256 desde TS) · los 15 issues cazados arreglados mismo parche · actas imprimibles con recibos EXPANDIDOS · guardian 15146→15087 · vitest 535 · ADR-0028 · G49 heredada íntegra · run #116 esperado) · V2 (mismo parche, pre-push — el arnés abortó en el host Windows): sha256Texto normaliza \r\n→\n espejando read_text() del guardian Python (un checkout autocrlf=true materializa CRLF y el sha crudo no calzaba con INDICE.json — el índice-ley es LF); G-PRINT-02/03 case-insensitive (PruebasPage/CostosPage son CamelCase — el check quedaba vacuo) con detector REAL de details-abierto (summary oculto + hijos display:block + content-visibility:visible — display:revert cae al origen UA que OCULTA el details cerrado, y Chrome 131+ oculta vía ::details-content); +4 tests de regresión (vitest 535→539) · guardian v4.2.1 · Date: 2026-12-03
+### Version: 9.50 · Generación G50 (OLA 7.1 · Q-PV-01 — el panel que no se sirve sin identidad: require_roles(admin, junta) en los 3 endpoints del puente · hallazgo S58 (bridge sin auth backend) cerrado de raíz · suite deny-by-default 20 tests (401/401/403/200 × 3) · 29 GETs migrados a token firmado · api.ts fetchPanel* con getAuthHeaders + 401/403 nombrados · pytest 1631→1651 · ratchets vitest 539/guardian 15087/lint 1542 EXACTOS · ADR-0029 · G50 heredada íntegra · run #118 esperado) · Date: 2026-12-04
 ### Updates: G9 — §16.1/§16.3 regenerados al estado real del repo
 ###          (504b53d: manifest v3.8.0 · VI v3.3.0 · guardian v4.1.3 ·
 ###          NEW verify-build-css v1.0.0 · smoke 207 · pytest 818);
@@ -2738,5 +2738,5 @@ Frontend files                 1163          find G8 (digest G7 = 1.151 — delt
 
 ---
 
-END OF MASTER_CHECKLIST.md v9.49 · Generación G48 (sincronizada con
+END OF MASTER_CHECKLIST.md v9.50 · Generación G50 (sincronizada con
 MASTER_BASE.md v9.40 y MASTER_CHECKPOINT.md v9.40

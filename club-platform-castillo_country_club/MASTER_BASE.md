@@ -1,9 +1,35 @@
 # MASTER_BASE.md — Session Startup & Work Protocol
 ## Castillo Country Club · Intelligence Platform 2027
 ### Level 6+ Agency · Apple/Xiaomi Production Grade
-### Version: 9.49 · Generación G49 (FASE 2.5 · Q-FE-05 — EL GUARDIAN QUE LEE EL MISMO GOBIERNO: 12 checks G-* bajo owner guardian:gobierno (33→45, v4.2.0) — 6 a11y WCAG 2.2 AA sobre las pantallas de gobierno (BD-7 citada con fuentes W3C: caption+scope en tablas densas de LECTURA sin role=grid · live regions con semántica de anidamiento real · alt explícito · aria-label único · botón icono con nombre) · 3 print (el acta imprimible: @page A4 · los recibos Merkle EXPANDIDOS al imprimir — el acta no pierde su evidencia · sticky liberado, SC 2.4.11 llevado a papel) · 3 gobierno-consumido (el contrato del endpoint SOLO desde trust/types.ts · EstadoGuardian jamás re-declarado · G-GOV-03 TREE-LEVEL: INDICE.json verificado contra los .md con el MISMO sha256 que el guardian Python — un check del frontend que blinda un artefacto del GOBIERNO, cruzando la frontera) · los 15 issues cazados quedan ARREGLADOS en el mismo parche (3 live regions reales: acta como ul aria-live · estado de renovación role=status · estado de veredicto aria-live · TrustPage.css print block nuevo · Pruebas/Costos con details-open) · allowlist X-13 gana #111/#222 print-safe (B-73, el patrón PrintView desde Fase 24 — ratchet guardian BAJA 15146→15087, re-baseline mismo-PR) · suite 17 tests de los detectores con sus falsos positivos como regresión (vitest 518→535) · ADR-0028 con BD-7 · guía G49 heredada ÍNTEGRA (H-13) con la Fase 2 CERRADA · run #116 esperado) · V2 (mismo parche, pre-push — el arnés abortó en el host Windows): sha256Texto normaliza \r\n→\n espejando read_text() del guardian Python (un checkout autocrlf=true materializa CRLF y el sha crudo no calzaba con INDICE.json — el índice-ley es LF); G-PRINT-02/03 case-insensitive (PruebasPage/CostosPage son CamelCase — el check quedaba vacuo) con detector REAL de details-abierto (summary oculto + hijos display:block + content-visibility:visible — display:revert cae al origen UA que OCULTA el details cerrado, y Chrome 131+ oculta vía ::details-content); +4 tests de regresión (vitest 535→539) · guardian v4.2.1 · Date: 2026-12-03
+### Version: 9.50 · Generación G50 (OLA 7.1 · Q-PV-01 — PRODUCCIÓN VISIBLE, el panel que no se sirve sin identidad: los TRES endpoints del puente de gobierno (/confianza · /pruebas · /costos) quedan tras Depends(require_roles("admin", "junta")) — la factory del corpus (auth/middleware.py:47, el patrón de agents.py), escrita una vez (_gobierno), aplicada por-endpoint como manda la doc de FastAPI · EL HALLAZGO S58 CERRADO DE RAÍZ: el bridge nació sin auth en el backend (0 Depends en 0093/0096/0097 — reproducido EN VIVO contra @ 9b0f3ea: 3/3 endpoints 200 sin credencial; la única protección era el PermissionGate del frontend, que ordena la UX, no defiende el recurso — un curl se llevaba el acta, los ASR y la economía de la IA) · SUITE DENY-BY-DEFAULT (20 tests): 401 sin credencial con WWW-Authenticate · 401 token basura · 403 socio/staff · 200 admin/junta — parametrizada por endpoint, tokens FIRMADOS reales (create_token_pair) · los tests de contrato migrados (29 GETs: cada suite firma su token de admin, patrón test_agents_routes) · api.ts: los 3 fetchPanel* con getAuthHeaders() (la mecánica existente: auto-refresh + dedup) y 401/403 nombrados (401 → logout «Sesión expirada» · 403 → «El panel de gobierno es de ADMIN/JUNTA» — el patrón de backendCaller) · pytest 1631→1651 (+20, la puerta) · vitest 539 EXACTO · guardian 15087 EXACTO · lint 1542 EXACTO — cero deuda nueva en ninguna frontera · BD-8 citada (OWASP API8 + FastAPI get-current-user) · ADR-0029 · guía G50 heredada ÍNTEGRA (H-13) con la Ola 7 chartered · run #118 esperado) · Date: 2026-12-04
 ### Source: G8 + Serie B1-B6 (504b53d: migración MCP real · 207 tools ·
 ###          gate CSS post-build P0) + Self-Audit G9 (#74-#82 → CHECKPOINT §0.3)
+
+## CHANGELOG Ola 7.1 (v9.49 → v9.50)
+Q-PV-01 · EL PANEL QUE NO SE SIRVE SIN IDENTIDAD (ADR-0029, BD-8
+citada): la ruta S58 (RUTA-TRAS-G49) — la G49 §8 ordena «la junta
+USA el panel — despliegue real del BFF detrás de auth», y la
+auditoría previa halló que ese «detrás de auth» NO existía en el
+backend. (1) EL HALLAZGO: los TRES endpoints nacieron sin Depends
+(0093/0096/0097 — 29 GETs de tests con 200 sin credencial); la
+única protección era el PermissionGate del ROUTER DE REACT. El
+bridge siguió el precedente flojo (documents.py) en vez del
+correcto (agents.py). (2) EL CIERRE: Depends(require_roles("admin",
+"junta")) en los tres handlers — la factory del corpus, el patrón
+de FastAPI (written once, applied per-endpoint), sin middleware
+global (rechazado: rompería login/health públicos y el contrato de
+colección). (3) LA PUERTA BLINDADA: suite deny-by-default de 20
+tests parametrizada por endpoint — 401 sin credencial (WWW-
+Authenticate: Bearer) · 401 token basura · 403 socio/staff · 200
+admin/junta, con tokens FIRMADOS reales; los tests de contrato
+migrados firman su token de admin (patrón test_agents_routes).
+(4) EL TRANSPORTE: fetchPanel* con getAuthHeaders() (auto-refresh
++ dedup existentes) y 401/403 nombrados como lo que son (logout /
+mensaje honesto) — el patrón de backendCaller. (5) INVARIANTES:
+superficie 19/207/207 INTACTA (la dependencia es del endpoint
+bridge, no tool MCP) · pytest 1651 · vitest 539 · guardian 15087 ·
+lint 1542 — cero deuda nueva. documents.py queda registrado como
+deuda conocida (router preexistente sin auth, fuera de alcance).
 
 ## CHANGELOG Fase 2.5 (v9.48 → v9.49)
 Q-FE-05 · EL GUARDIAN QUE LEE EL MISMO GOBIERNO (ADR-0028, BD-7
@@ -2230,7 +2256,7 @@ Estado P2-C3 / gate B0          CHECKPOINT        §3.6 + §14 (G8)
 
 ---
 
-END OF MASTER_BASE.md v9.49 · Generación G48 (sincronizada con
+END OF MASTER_BASE.md v9.50 · Generación G50 (sincronizada con
 MASTER_CHECKPOINT.md v9.40 y MASTER_CHECKLIST.md v9.40
 
 

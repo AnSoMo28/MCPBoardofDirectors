@@ -40,6 +40,16 @@ def _client() -> TestClient:
     return TestClient(app)
 
 
+def _admin_headers() -> dict[str, str]:
+    """Token REAL de admin (Ola 7.1 · ADR-0029): el puente exige
+    identidad en el borde — la suite de contrato se autentica como
+    el operador del panel (patrón test_agents_routes.py)."""
+    from club_mcp.auth.jwt_service import create_token_pair
+
+    token = create_token_pair("admin_001", "admin", "Gerente").access_token
+    return {"Authorization": f"Bearer {token}"}
+
+
 ESCENAS = ("economia", "veredicto_rol", "renovacion", "factura_atacante")
 
 
@@ -48,7 +58,7 @@ class TestUnaSolaFuente:
         """Ola 4.2: el MISMO documento que dice QUÉ dice CUÁNTO —
         moneda, techos global y por rol, y exceso deny, sellados."""
         with _client() as c:
-            d = c.get("/api/gobierno/costos").json()
+            d = c.get("/api/gobierno/costos", headers=_admin_headers()).json()
         eco = d["economia"]["detalles"]["economia"]
         assert eco["moneda"] == "creditos"
         assert set(eco["por_rol"]) == {"admin", "director", "staff", "socio"}
@@ -62,7 +72,7 @@ class TestUnaSolaFuente:
         ``presupuesto_agotado`` con límites y consumo en el evento —
         la línea de falla económica NOMBRADA (fail-closed, F46)."""
         with _client() as c:
-            d = c.get("/api/gobierno/costos").json()
+            d = c.get("/api/gobierno/costos", headers=_admin_headers()).json()
         vr = d["veredicto_rol"]["detalles"]
         assert vr["permitido"] is False
         assert vr["motivo"] == "presupuesto_agotado"
@@ -77,7 +87,7 @@ class TestUnaSolaFuente:
         factura viaja sellada (``tokens_totales``) — la economía como
         dato de gobierno, no decoración."""
         with _client() as c:
-            d = c.get("/api/gobierno/costos").json()
+            d = c.get("/api/gobierno/costos", headers=_admin_headers()).json()
         fa = d["factura_atacante"]["detalles"]
         assert fa["tokens_totales"] > 0
         assert fa["cadenas_total"] == 3
@@ -90,7 +100,7 @@ class TestReciboPorNumero:
         """Una SOLA raíz Merkle para toda la economía del request —
         la época nace cerrada por construcción."""
         with _client() as c:
-            d = c.get("/api/gobierno/costos").json()
+            d = c.get("/api/gobierno/costos", headers=_admin_headers()).json()
         assert d["epoca"]["eventos"] == 11
         assert len(d["epoca"]["raiz"]) == 64
         for k in ESCENAS:
@@ -105,7 +115,7 @@ class TestReciboPorNumero:
         escena, correr la CLI standalone (stdlib pura, sin repo) y
         verificar inclusión E integridad — lo que el auditor hace."""
         with _client() as c:
-            d = c.get("/api/gobierno/costos").json()
+            d = c.get("/api/gobierno/costos", headers=_admin_headers()).json()
         with tempfile.TemporaryDirectory() as td:
             for i, k in enumerate(ESCENAS):
                 rp = Path(td) / f"r{i}.json"
@@ -129,7 +139,7 @@ class TestReciboPorNumero:
         from club_mcp.gobierno.verificar_recibo import verificar_recibo
 
         with _client() as c:
-            d = c.get("/api/gobierno/costos").json()
+            d = c.get("/api/gobierno/costos", headers=_admin_headers()).json()
         r = dict(d["economia"]["recibo"])
         r["event_hash"] = "f" * 64
         ok, _ = verificar_recibo(r)
@@ -142,7 +152,7 @@ class TestFourEyesReal:
         dos — la renovación sin four-eyes no existe. La solicitud
         pendiente viva muestra el estado que la junta ve."""
         with _client() as c:
-            d = c.get("/api/gobierno/costos").json()
+            d = c.get("/api/gobierno/costos", headers=_admin_headers()).json()
         rn = d["renovacion"]["detalles"]
         assert rn["ejecutable"] is True
         assert rn["estado_solicitud"] == "aprobada"
@@ -158,7 +168,7 @@ class TestFourEyesReal:
 
     def test_verificacion_embebida_el_comando_del_tercero(self) -> None:
         with _client() as c:
-            d = c.get("/api/gobierno/costos").json()
+            d = c.get("/api/gobierno/costos", headers=_admin_headers()).json()
         v = d["verificacion"]
         assert "verificar_recibo.py" in v["recibo"]
         assert "sin deps" in v["nota"] or "sin red" in v["nota"]
@@ -167,11 +177,11 @@ class TestFourEyesReal:
 class TestReadOnlySinPII:
     def test_el_puerto_de_costos_es_read_only(self) -> None:
         with _client() as c:
-            assert c.get("/api/gobierno/costos").status_code == 200
+            assert c.get("/api/gobierno/costos", headers=_admin_headers()).status_code == 200
             assert c.post("/api/gobierno/costos").status_code == 405
             assert c.delete("/api/gobierno/costos").status_code == 405
 
     def test_version_del_contrato_pineada(self) -> None:
         with _client() as c:
-            d = c.get("/api/gobierno/costos").json()
+            d = c.get("/api/gobierno/costos", headers=_admin_headers()).json()
         assert d["costos_version"] == 1

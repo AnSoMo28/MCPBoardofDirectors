@@ -33,6 +33,16 @@ def _client() -> TestClient:
     return TestClient(app)
 
 
+def _admin_headers() -> dict[str, str]:
+    """Token REAL de admin (Ola 7.1 · ADR-0029): el puente exige
+    identidad en el borde — la suite de contrato se autentica como
+    el operador del panel (patrón test_agents_routes.py)."""
+    from club_mcp.auth.jwt_service import create_token_pair
+
+    token = create_token_pair("admin_001", "admin", "Gerente").access_token
+    return {"Authorization": f"Bearer {token}"}
+
+
 class TestUnaSolaFuente:
     def test_el_endpoint_es_el_acta(self):
         """La respuesta del endpoint ES la medición del acta: cada
@@ -41,7 +51,7 @@ class TestUnaSolaFuente:
         y los estados son los del acta, y el endpoint no tiene fuente
         propia (una sola verdad, sin segunda fuente posible)."""
         with _client() as c:
-            r = c.get("/api/gobierno/confianza")
+            r = c.get("/api/gobierno/confianza", headers=_admin_headers())
         assert r.status_code == 200
         d = r.json()
         acta = medir_arranque()
@@ -58,13 +68,13 @@ class TestUnaSolaFuente:
 
     def test_los_guardianes_son_los_seis_en_orden(self):
         with _client() as c:
-            d = c.get("/api/gobierno/confianza").json()
+            d = c.get("/api/gobierno/confianza", headers=_admin_headers()).json()
         assert [g["guardian"] for g in d["guardianes"]] == list(ORDEN_GUARDIANES)
 
     def test_cada_guardian_lleva_su_sha_y_estado(self):
         """Dynamic Checklist: estado individual + sha del canon vivo."""
         with _client() as c:
-            d = c.get("/api/gobierno/confianza").json()
+            d = c.get("/api/gobierno/confianza", headers=_admin_headers()).json()
         por_nombre = {g["guardian"]: g for g in d["guardianes"]}
         flota = por_nombre["flota"]
         assert flota["estado"] in {"verde", "deny", "error"}
@@ -79,7 +89,7 @@ class TestSkillsAtestadas:
         from club_mcp.gobierno.skills import verificar_skills
 
         with _client() as c:
-            d = c.get("/api/gobierno/confianza").json()
+            d = c.get("/api/gobierno/confianza", headers=_admin_headers()).json()
         v = verificar_skills()
         assert d["skills"]["indice_sha256"] == v.indice_sha256
         assert d["skills"]["verificadas"] == v.skills_verificadas
@@ -91,7 +101,7 @@ class TestAuditTrail:
     def test_los_comandos_de_verificacion_viajan_con_la_respuesta(self):
         """El tercero no adivina: los comandos CLI van embebidos."""
         with _client() as c:
-            d = c.get("/api/gobierno/confianza").json()
+            d = c.get("/api/gobierno/confianza", headers=_admin_headers()).json()
         v = d["verificacion"]
         assert "verificar_bundle.py" in v["bundle"]
         assert "verificar_arranque.py" in v["arranque"]
@@ -101,7 +111,7 @@ class TestAuditTrail:
     def test_panel_version_versionado(self):
         """El contrato del panel es versionado (bump en toda extensión)."""
         with _client() as c:
-            d = c.get("/api/gobierno/confianza").json()
+            d = c.get("/api/gobierno/confianza", headers=_admin_headers()).json()
         assert d["panel_version"] == 1
 
 
@@ -109,7 +119,7 @@ class TestReadOnlySinPII:
     def test_el_endpoint_no_expone_rutas_de_mutacion(self):
         """El router de gobierno es READ-ONLY: solo /confianza existe."""
         with _client() as c:
-            assert c.get("/api/gobierno/confianza").status_code == 200
+            assert c.get("/api/gobierno/confianza", headers=_admin_headers()).status_code == 200
             # sin verbos de mutación sobre el gobierno
             assert c.post("/api/gobierno/confianza").status_code == 405
             assert c.delete("/api/gobierno/confianza").status_code == 405
@@ -118,7 +128,7 @@ class TestReadOnlySinPII:
         """El acta nace sin PII (regla del ledger); el passthrough no
         agrega: los campos del guardian son estructurales."""
         with _client() as c:
-            d = c.get("/api/gobierno/confianza").json()
+            d = c.get("/api/gobierno/confianza", headers=_admin_headers()).json()
         permitidos = {"guardian", "estado", "version", "sha", "resumen", "detalle"}
         for g in d["guardianes"]:
             assert set(g) == permitidos

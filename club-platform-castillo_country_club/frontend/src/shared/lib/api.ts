@@ -166,12 +166,24 @@ export async function fetchPanelConfianza<T>(): Promise<T> {
   try {
     response = await fetch(`${API_BASE}/gobierno/confianza`, {
       signal: AbortSignal.timeout(AUTH_TIMEOUT_MS),
+      headers: await getAuthHeaders(),
     });
   } catch (error) {
     if (isAbortLikeError(error)) {
       throw new APIError("El servidor no respondió a tiempo", 408);
     }
     throw error;
+  }
+
+  // Ola 7.1 (ADR-0029): el panel exige identidad — los 401/403 se
+  // nombran como lo que son (sesión/permisos), no como HTTP crudo.
+  const respStatus = (response as { status?: number }).status;
+  if (respStatus === 401) {
+    auth().logout();
+    throw new APIError("Sesión expirada", 401);
+  }
+  if (respStatus === 403) {
+    throw new APIError("El panel de gobierno es de ADMIN/JUNTA", 403);
   }
 
   const maybeResp = response as { ok?: boolean; status?: number };
@@ -202,12 +214,24 @@ export async function fetchPruebas<T>(): Promise<T> {
   try {
     response = await fetch(`${API_BASE}/gobierno/pruebas`, {
       signal: AbortSignal.timeout(AUTH_TIMEOUT_MS),
+      headers: await getAuthHeaders(),
     });
   } catch (error) {
     if (isAbortLikeError(error)) {
       throw new APIError("El servidor no respondió a tiempo", 408);
     }
     throw error;
+  }
+
+  // Ola 7.1 (ADR-0029): el panel exige identidad — los 401/403 se
+  // nombran como lo que son (sesión/permisos), no como HTTP crudo.
+  const respStatus = (response as { status?: number }).status;
+  if (respStatus === 401) {
+    auth().logout();
+    throw new APIError("Sesión expirada", 401);
+  }
+  if (respStatus === 403) {
+    throw new APIError("El panel de gobierno es de ADMIN/JUNTA", 403);
   }
 
   const maybeResp = response as { ok?: boolean; status?: number };
@@ -239,12 +263,24 @@ export async function fetchCostos<T>(): Promise<T> {
   try {
     response = await fetch(`${API_BASE}/gobierno/costos`, {
       signal: AbortSignal.timeout(AUTH_TIMEOUT_MS),
+      headers: await getAuthHeaders(),
     });
   } catch (error) {
     if (isAbortLikeError(error)) {
       throw new APIError("El servidor no respondió a tiempo", 408);
     }
     throw error;
+  }
+
+  // Ola 7.1 (ADR-0029): el panel exige identidad — los 401/403 se
+  // nombran como lo que son (sesión/permisos), no como HTTP crudo.
+  const respStatus = (response as { status?: number }).status;
+  if (respStatus === 401) {
+    auth().logout();
+    throw new APIError("Sesión expirada", 401);
+  }
+  if (respStatus === 403) {
+    throw new APIError("El panel de gobierno es de ADMIN/JUNTA", 403);
   }
 
   const maybeResp = response as { ok?: boolean; status?: number };

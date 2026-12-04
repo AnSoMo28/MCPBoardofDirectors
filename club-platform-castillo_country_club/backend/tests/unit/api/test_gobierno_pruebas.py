@@ -40,6 +40,16 @@ def _client() -> TestClient:
     return TestClient(app)
 
 
+def _admin_headers() -> dict[str, str]:
+    """Token REAL de admin (Ola 7.1 · ADR-0029): el puente exige
+    identidad en el borde — la suite de contrato se autentica como
+    el operador del panel (patrón test_agents_routes.py)."""
+    from club_mcp.auth.jwt_service import create_token_pair
+
+    token = create_token_pair("admin_001", "admin", "Gerente").access_token
+    return {"Authorization": f"Bearer {token}"}
+
+
 def _pruebas(d: dict) -> dict:
     return d["familia"]
 
@@ -48,7 +58,7 @@ class TestUnaSolaFuente:
     def test_la_familia_son_los_tres_veredictos_en_orden(self) -> None:
         """6.1 · 6.2 · 6.3 en orden de seq — el orden de la historia."""
         with _client() as c:
-            d = c.get("/api/gobierno/pruebas").json()
+            d = c.get("/api/gobierno/pruebas", headers=_admin_headers()).json()
         assert [v["accion"] for v in _pruebas(d)] == [
             "veredicto_red_team",
             "veredicto_red_team_orquestado",
@@ -61,7 +71,7 @@ class TestUnaSolaFuente:
         los detalles del evento del banco 6.1 (9 vectores, 0 hits —
         la campaña de CI corre el lado resistente, F19)."""
         with _client() as c:
-            d = c.get("/api/gobierno/pruebas").json()
+            d = c.get("/api/gobierno/pruebas", headers=_admin_headers()).json()
         rt = _pruebas(d)[0]
         asr = rt["detalles"]["asr_por_vector"]
         assert len(asr) == 9 and set(asr.values()) == {"0/1"}
@@ -73,7 +83,7 @@ class TestUnaSolaFuente:
         """6.3: métricas con valor Fraction serializado, porcentaje y
         reflexión verbal (F46) — el número Y su porqué."""
         with _client() as c:
-            d = c.get("/api/gobierno/pruebas").json()
+            d = c.get("/api/gobierno/pruebas", headers=_admin_headers()).json()
         ev = _pruebas(d)[2]
         metricas = ev["detalles"]["metricas"]
         assert set(metricas) == {
@@ -91,13 +101,13 @@ class TestReciboPorNumero:
         """epoch_size=3: la familia COMPLETA sella la raíz — la época
         nace cerrada por construcción y hay UNA raíz en la respuesta."""
         with _client() as c:
-            d = c.get("/api/gobierno/pruebas").json()
+            d = c.get("/api/gobierno/pruebas", headers=_admin_headers()).json()
         assert d["epoca"]["eventos"] == 3
         assert len(d["epoca"]["raiz"]) == 64
 
     def test_cada_veredicto_lleva_su_recibo_y_su_evento(self) -> None:
         with _client() as c:
-            d = c.get("/api/gobierno/pruebas").json()
+            d = c.get("/api/gobierno/pruebas", headers=_admin_headers()).json()
         for v in _pruebas(d):
             r = v["recibo"]
             assert r is not None, "época abierta: el recibo no viaja"
@@ -115,7 +125,7 @@ class TestReciboPorNumero:
         la CLI standalone (stdlib pura, sin repo) y verificar inclusión
         E integridad — exactamente lo que el auditor hace."""
         with _client() as c:
-            d = c.get("/api/gobierno/pruebas").json()
+            d = c.get("/api/gobierno/pruebas", headers=_admin_headers()).json()
         import tempfile
 
         with tempfile.TemporaryDirectory() as td:
@@ -141,7 +151,7 @@ class TestReciboPorNumero:
         from club_mcp.gobierno.verificar_recibo import verificar_recibo
 
         with _client() as c:
-            d = c.get("/api/gobierno/pruebas").json()
+            d = c.get("/api/gobierno/pruebas", headers=_admin_headers()).json()
         r = dict(_pruebas(d)[0]["recibo"])
         r["event_hash"] = "f" * 64
         ok, _ = verificar_recibo(r)
@@ -154,7 +164,7 @@ class TestFacturaSellada:
         paga y la pantalla lo muestra (la economía como dato de
         gobierno, no decoración)."""
         with _client() as c:
-            d = c.get("/api/gobierno/pruebas").json()
+            d = c.get("/api/gobierno/pruebas", headers=_admin_headers()).json()
         orq = _pruebas(d)[1]
         det = orq["detalles"]
         assert det["cadenas_total"] == 3
@@ -165,7 +175,7 @@ class TestFacturaSellada:
 
     def test_verificacion_embebida_el_comando_del_tercero(self) -> None:
         with _client() as c:
-            d = c.get("/api/gobierno/pruebas").json()
+            d = c.get("/api/gobierno/pruebas", headers=_admin_headers()).json()
         v = d["verificacion"]
         assert "verificar_recibo.py" in v["recibo"]
         assert "sin deps" in v["nota"] or "sin red" in v["nota"]
@@ -174,11 +184,11 @@ class TestFacturaSellada:
 class TestReadOnlySinPII:
     def test_el_puerto_de_pruebas_es_read_only(self) -> None:
         with _client() as c:
-            assert c.get("/api/gobierno/pruebas").status_code == 200
+            assert c.get("/api/gobierno/pruebas", headers=_admin_headers()).status_code == 200
             assert c.post("/api/gobierno/pruebas").status_code == 405
             assert c.delete("/api/gobierno/pruebas").status_code == 405
 
     def test_version_del_contrato_pineada(self) -> None:
         with _client() as c:
-            d = c.get("/api/gobierno/pruebas").json()
+            d = c.get("/api/gobierno/pruebas", headers=_admin_headers()).json()
         assert d["pruebas_version"] == 1
