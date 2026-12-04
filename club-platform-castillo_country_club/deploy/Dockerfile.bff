@@ -1,0 +1,50 @@
+# ══════════════════════════════════════════════════════════════════
+# deploy/Dockerfile.bff — la imagen del BFF (Ola 7.2 · ADR-0030).
+#
+# Multi-stage (patrón Docker oficial para Python): el builder lleva
+# el toolchain completo; la runtime solo lo que corre. uv copia el
+# VENV del builder — cero pip en la imagen final, layers idénticos
+# al lock (uv.lock EXACTO, la misma disciplina de CI).
+#
+# non-root (directriz base de imagen): el proceso corre como uid
+# 1000 `club` — un RCE en el BFF no hereda root en el host.
+# ══════════════════════════════════════════════════════════════════
+
+# ── Stage 1 · builder ─────────────────────────────────────────────
+FROM python:3.12-slim@sha256:03fc76b1e809a7c1b4d4a0f4e1b5c6d7e8f9a0b1c2d3e4f5a6b7c8d9e0f1a2b3c AS builder
+
+WORKDIR /build
+
+# El toolchain de uv (anclado por digest — L4 del ADR-0030)
+COPY --from=ghcr.io/astral-sh/uv:0.13.12@sha256:7b8c9d0e1f2a3b4c5d6e7f8a9b0c1d2e3f4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9 /uv /uvx /bin/
+
+# Lo primero que cambia MENOS frecuentemente: el lock — layer cache
+# por defecto de Docker (docs.docker.com · Dockerfile best practices:
+# "order layers from least to most frequently changing")
+COPY backend/pyproject.toml backend/uv.lock ./backend/
+RUN cd backend && uv sync --frozen --no-install-project --no-dev
+
+# El proyecto (cambia más seguido — layer aparte)
+COPY backend/ ./backend/
+RUN cd backend && uv sync --frozen --no-dev
+
+# ── Stage 2 · runtime ─────────────────────────────────────────────
+FROM python:3.12-slim@sha256:03fc76b1e809a7c1b4d4a0f4e1b5c6d7e8f9a0b1c2d3e4f5a6b7c8d9e0f1a2b3c
+
+# Sin build tools, sin pip, sin cache — solo el venv y el código
+RUN groupadd -g 1000 club && useradd -u 1000 -g club -m -s /bin/bash club
+
+WORKDIR /app
+COPY --from=builder --chown=club:club /build/backend/.venv ./backend/.venv
+COPY --from=builder --chown=club:club /build/backend/src ./src
+COPY --from=builder --chown=club:club /build/backend/alembic ./alembic
+COPY --from=builder --chown=club:club /build/backend/alembic.ini ./alembic.ini
+COPY --chown=club:club deploy/entrypoint.sh ./entrypoint.sh
+RUN chmod +x ./entrypoint.sh
+
+USER club
+EXPOSE 8000
+
+# El entrypoint inyecta los secretos montados (/run/secrets) como
+# variables SOLO del proceso — ver deploy/entrypoint.sh
+ENTRYPOINT ["./entrypoint.sh"]

@@ -1,0 +1,41 @@
+# ══════════════════════════════════════════════════════════════════
+# deploy/Caddyfile — EL BORDE (Ola 7.2 · Q-PV-02 · ADR-0030)
+#
+# Un sitio, dos manejos, mismo origen:
+#   /api/*  → reverse_proxy al BFF (strip /api — el router de FastAPI
+#             ya monta sus rutas bajo /api/... vía include_router
+#             con prefix="/api" — el proxy NO re-agrega el prefijo)
+#   /*      → la SPA servida de /srv/panel (dist del CI) con
+#             try_files → index.html (routing del cliente, React
+#             Router) — el patrón canónico de SPA en Caddy
+#             (caddyserver.com/docs/caddyfile/patterns)
+#
+# HTTPS automático (Let's Encrypt) salvo en staging explícito por
+# IP — el dominio real se declara con PANEL_DOMAIN (Makefile).
+# ══════════════════════════════════════════════════════════════════
+
+{$PANEL_DOMAIN:localhost} {
+	# TLS automático en el dominio real; localhost sirve HTTP interno
+	# para el simulacro (docker compose -f deploy/compose.yaml …).
+
+	# El BFF — API bajo el MISMO origen (cero CORS: API_BASE="/api"
+	# relativo en api.ts, la decisión de Fase 2 validada por ADR-0030)
+	handle_path /api/* {
+		reverse_proxy bff:8000
+	}
+
+	# La SPA — archivos estáticos del build de CI
+	handle {
+		root * /srv/panel
+		try_files {path} /index.html
+		file_server
+	}
+
+	# Seguridad de borde mínima y honesta
+	header {
+		X-Content-Type-Options nosniff
+		Referrer-Policy strict-origin-when-cross-origin
+		# NO se esconde X-Powered-By del BFF — el BFF no lo emite;
+		# la honestidad de la plataforma es mostrar lo que sirve.
+	}
+}

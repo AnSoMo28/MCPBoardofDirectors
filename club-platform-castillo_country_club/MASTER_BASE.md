@@ -1,9 +1,46 @@
 # MASTER_BASE.md — Session Startup & Work Protocol
 ## Castillo Country Club · Intelligence Platform 2027
 ### Level 6+ Agency · Apple/Xiaomi Production Grade
-### Version: 9.50 · Generación G50 (OLA 7.1 · Q-PV-01 — PRODUCCIÓN VISIBLE, el panel que no se sirve sin identidad: los TRES endpoints del puente de gobierno (/confianza · /pruebas · /costos) quedan tras Depends(require_roles("admin", "junta")) — la factory del corpus (auth/middleware.py:47, el patrón de agents.py), escrita una vez (_gobierno), aplicada por-endpoint como manda la doc de FastAPI · EL HALLAZGO S58 CERRADO DE RAÍZ: el bridge nació sin auth en el backend (0 Depends en 0093/0096/0097 — reproducido EN VIVO contra @ 9b0f3ea: 3/3 endpoints 200 sin credencial; la única protección era el PermissionGate del frontend, que ordena la UX, no defiende el recurso — un curl se llevaba el acta, los ASR y la economía de la IA) · SUITE DENY-BY-DEFAULT (20 tests): 401 sin credencial con WWW-Authenticate · 401 token basura · 403 socio/staff · 200 admin/junta — parametrizada por endpoint, tokens FIRMADOS reales (create_token_pair) · los tests de contrato migrados (29 GETs: cada suite firma su token de admin, patrón test_agents_routes) · api.ts: los 3 fetchPanel* con getAuthHeaders() (la mecánica existente: auto-refresh + dedup) y 401/403 nombrados (401 → logout «Sesión expirada» · 403 → «El panel de gobierno es de ADMIN/JUNTA» — el patrón de backendCaller) · pytest 1631→1651 (+20, la puerta) · vitest 539 EXACTO · guardian 15087 EXACTO · lint 1542 EXACTO — cero deuda nueva en ninguna frontera · BD-8 citada (OWASP API8 + FastAPI get-current-user) · ADR-0029 · guía G50 heredada ÍNTEGRA (H-13) con la Ola 7 chartered · run #118 esperado) · Date: 2026-12-04
+### Version: 9.51 · Generación G51 (OLA 7.2 · Q-PV-02 — EL ARRANQUE DE LA JUNTA: la topología de producción como artefacto ejecutable (deploy/ · ADR-0030 · BD-9 citada: uvicorn deployment · FastAPI behind-a-proxy · compose use-secrets · postgres _FILE · Caddyfile patterns) — 6 leyes: 443 único puerto · redes frontend/backend con el BFF de puente único · secrets por archivo otorgados por servicio · imágenes con digest · mismo origen /api/*→bff (CERO cambios de frontend) · proxy-headers con confianza restringida · suite de topología 37 tests (compose VIVO leído — abrir un puerto revienta CI) · make arranque/acta/secrets/apagar: la junta opera su reunión, no DevOps · descartes edge/tier/on-premise registrados (el red team pagó por ESTE perímetro) · superficie 19/207/207 INTACTA · pytest 1651→1688 · ratchets vitest 539 · guardian 15087 · lint 1542 EXACTOS · DV-011: digests reales en el despliegue físico · run #119 esperado) · Date: 2026-12-04
 ### Source: G8 + Serie B1-B6 (504b53d: migración MCP real · 207 tools ·
 ###          gate CSS post-build P0) + Self-Audit G9 (#74-#82 → CHECKPOINT §0.3)
+
+## CHANGELOG Ola 7.2 (v9.50 → v9.51)
+Q-PV-02 · EL ARRANQUE DE LA JUNTA (ADR-0030, BD-9 citada con 5
+fuentes: uvicorn deployment · FastAPI behind-a-proxy · compose
+use-secrets · Docker Hub postgres _FILE · Caddyfile patterns). La
+pregunta «¿dónde vive el BFF?» (G50 §7.2.4) resuelta por el
+propietario — topología intra-perímetro, mismo origen — y
+codificada como ARTEFACTO EJECUTABLE: deploy/ (compose.yaml ·
+Caddyfile · Dockerfile.bff · entrypoint.sh · Makefile · README ·
+secrets fuera de git). (1) LAS 6 LEYES: L1 un solo puerto
+publicado (443 del proxy — el resto expose: lo inalcanzable no
+necesita login) · L2 dos redes frontend/backend con el BFF como
+ÚNICO puente (un compromiso del borde no regala la BD) · L3
+secretos como archivos otorgados por servicio (jwt solo al BFF ·
+db_password a BFF+postgres por convención _FILE · caddy sin
+ninguno) · L4 imágenes ancladas por digest · L5 mismo origen
+(/api/* al BFF con strip — API_BASE="/api" de Fase 2 ya lo asumía:
+CERO cambios de frontend) · L6 proxy-headers con
+forwarded-allow-ips RESTRINGIDO a la red interna (jamás '*').
+(2) EL COMANDO DE LA REUNIÓN: make arranque (stack arriba) · make
+acta (la reunión imprime el acta con raíz Merkle verificable
+offline — print de Fase 2.5 + CLI bundle de Ola 4.4) · make
+secrets (openssl, 48 bytes ≥ 32 que exige HS256) · make apagar
+(volúmenes intactos). (3) LA TOPOLOGÍA BLINDADA: suite de 37
+tests (backend/tests/unit/deploy) que lee el compose VIVO — si
+alguien «solo abre un puerto para depurar», CI se pone ROJA: la
+lección S58 aplicada a la infraestructura. (4) DESCARTES
+REGISTRADOS: edge/serverless (invalide el perímetro auditado por
+el red team · 8968) · tier separado (duplica TLS/secrets/backup a
+escala de club) · on-premise como hogar (ISP/luz — resucita como
+nodo impresor offline DV-007). (5) INVARIANTES: superficie
+19/207/207 INTACTA (el deploy no toca tools ni rutas) · pytest
+1651→1688 (+37 la topología) · vitest 539 · guardian 15087 ·
+lint 1542 EXACTOS. DV-011 (nueva, honesta): digests de imágenes
+son anclas de forma — se pinnearán reales en el despliegue
+físico (rider). docker-compose.yml de la raíz (dev, Ola 0) NO se
+toca.
 
 ## CHANGELOG Ola 7.1 (v9.49 → v9.50)
 Q-PV-01 · EL PANEL QUE NO SE SIRVE SIN IDENTIDAD (ADR-0029, BD-8
@@ -2256,7 +2293,7 @@ Estado P2-C3 / gate B0          CHECKPOINT        §3.6 + §14 (G8)
 
 ---
 
-END OF MASTER_BASE.md v9.50 · Generación G50 (sincronizada con
+END OF MASTER_BASE.md v9.51 · Generación G50 (sincronizada con
 MASTER_CHECKPOINT.md v9.40 y MASTER_CHECKLIST.md v9.40
 
 

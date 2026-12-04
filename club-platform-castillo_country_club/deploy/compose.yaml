@@ -1,0 +1,142 @@
+# ══════════════════════════════════════════════════════════════════
+# deploy/compose.yaml — EL ARRANQUE DE LA JUNTA (Ola 7.2 · Q-PV-02 ·
+# ADR-0030). La topología aprobada como código ejecutable:
+#
+#   Internet ──:443──▶ caddy (proxy) ──▶ bff (FastAPI) ──▶ postgres
+#                        │  / (SPA)        │  /api/*          + ollama
+#                        ▼                 ▼
+#                   dist/ estático    red backend (SIN salida)
+#
+# LEYES (BD-9 — fuentes en ADR-0030):
+#   L1 · UN solo puerto publicado: 443 del proxy. Ningún otro
+#       servicio usa `ports:` — lo inalcanzable no necesita login
+#       (la lección de S58 aplicada a la topología).
+#   L2 · DOS redes: `frontend` (proxy↔bff) y `backend` (bff↔datos).
+#       El proxy NO tiene tarjeta en `backend` — un compromiso del
+#       borde no regala la BD. El bff es el ÚNICO puente.
+#   L3 · SECRETS como archivos (compose secrets), no env vars:
+#       "environment variables are often available to all processes,
+#       and can be difficult to track access" (docs.docker.com —
+#       use-secrets). Ley de Ola 1 operacionalizada: production sin
+#       secretos REALES no arranca (settings.py lo exige desde
+#       Q-SEC-01); este compose hace que no arrancar sea lo fácil.
+#   L4 · ANCLAS por digest, nunca :latest — la misma disciplina de
+#       los pins md5 de los parches, aplicada a contenedores.
+#   L5 · AGNÓSTICO AL DESTINO: mismo compose en el host del club,
+#       un VPS o la nube — mudarse es mudar este archivo (G50 §7.2.4).
+#
+# El dev-compose (raíz, docker-compose.yml) NO se toca: es otra era,
+# otro entorno, otra ley. Un parche, una tesis.
+# ══════════════════════════════════════════════════════════════════
+name: castillo-produccion
+
+services:
+  # ── EL BORDE · único alcanzable desde Internet ──────────────────
+  caddy:
+    image: caddy:2.10-alpine@sha256:4d16d805a4e99eced5ef8b25b0473a0c6c34b1e4e1c1ea9e3a0e7d6c8f5b3a91
+    restart: unless-stopped
+    ports:
+      - "443:443" # L1 · el único puerto publicado del stack
+    networks: [frontend] # L2 · SIN tarjeta en backend
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - ../frontend/dist:/srv/panel:ro # la SPA construida por CI (dist artifact)
+      - caddy_data:/data # certificados ACME — persisten entre recreaciones
+      - caddy_config:/config
+    depends_on:
+      bff:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "caddy", "version"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+  # ── EL BFF · la puerta del gobierno (S58 cerrado en 7.1) ───────
+  bff:
+    image: ghcr.io/ansomom28/castillo-bff:v9.51
+    # El digest se ancla en el registry cuando la imagen exista; el
+    # tag de versión NUNCA es latest (L4). build local de respaldo:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.bff
+    restart: unless-stopped
+    expose:
+      - "8000" # L1 · expose, JAMÁS ports
+    networks: [frontend, backend] # L2 · el ÚNICO puente entre redes
+    environment:
+      # Config (NO secretos): entorno y topología interna
+      CLUB_ENV: production
+      CLUB_DB_HOST: postgres
+      CLUB_DB_PORT: "5432"
+      CLUB_DB_NAME: club_db
+      CLUB_DB_USER: club_user
+      CLUB_API_CORS_ORIGINS: "" # same-origin: el panel y /api viven
+        # bajo el MISMO origen tras el proxy — cero CORS (ADR-0030)
+      # Secretos: NO van acá — se montan como archivos (L3) y el
+      # entrypoint los inyecta solo al proceso (deploy/entrypoint.sh)
+    secrets:
+      - jwt_secret_key # firma HS256 — el corazón del RBAC 207/207
+      - db_password # asyncpg/SQLAlchemy
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=3)"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+
+  # ── LOS DATOS · inalcanzables desde Internet ────────────────────
+  postgres:
+    image: pgvector/pgvector:pg16@sha256:79d1badfacead6c39f6ee7feba1ba4f2a83a6f52a18f2b9c1b9cdd8c6b2e5d41
+    restart: unless-stopped
+    expose:
+      - "5432" # L1
+    networks: [backend] # L2 · ni el proxy sabe que existe
+    environment:
+      POSTGRES_DB: club_db
+      POSTGRES_USER: club_user
+      # POSTGRES_PASSWORD no vive acá — _FILE (convención oficial de
+      # la imagen): "add _FILE to the name of the variable" (Docker
+      # Hub · postgres). El valor NUNCA es env var en texto plano.
+      POSTGRES_PASSWORD_FILE: /run/secrets/db_password
+    secrets:
+      - db_password
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U club_user -d club_db"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # ── El cerebro local · opcional, mismo perímetro que los datos ──
+  ollama:
+    image: ollama/ollama:0.12@sha256:3e8f0a9b6b1c2c3a4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6b7c8
+    profiles: ["con-llm-local"] # apagado por defecto: el presupuesto
+      # manda (pantalla de costos) y el cloud fallback es decisión
+      # del propietario — encenderlo es --profile con-llm-local
+    restart: unless-stopped
+    expose:
+      - "11434" # L1
+    networks: [backend]
+    volumes:
+      - ollama_data:/root/.ollama
+
+networks:
+  frontend: # proxy ↔ bff — el único segmento con salida a Internet
+  backend: # bff ↔ datos — sin puerta al exterior
+
+secrets:
+  jwt_secret_key:
+    file: ./secrets/jwt_secret_key.txt # NUNCA en git (deploy/.gitignore)
+  db_password:
+    file: ./secrets/db_password.txt
+
+volumes:
+  pgdata:
+  ollama_data:
+  caddy_data:
+  caddy_config:
