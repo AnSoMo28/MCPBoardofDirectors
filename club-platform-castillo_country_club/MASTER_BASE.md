@@ -1,9 +1,34 @@
 # MASTER_BASE.md — Session Startup & Work Protocol
 ## Castillo Country Club · Intelligence Platform 2027
 ### Level 6+ Agency · Apple/Xiaomi Production Grade
-### Version: 9.52 · Generación G52 (OLA 7.3 · RIDER DV-009+DV-010 — LOS PINS BAJO LA RAÍZ: el registry de modelos 5.2 como componente del bundle (ADR-0031) — bundle v4 (PUERTO_VERSION 4): el componente `modelos` viaja con el canon del registry (pins · stages · sobres · costes) y AMAARRA por doble hash al evento `veredicto_evals` que ahora sella registry_sha256+registry_version (la marca de la era — un veredicto 6.3 sin marca produce v3 como siempre: la historia no se invalida, se extiende) · CLI standalone del tercero completa: v1/v2/v3/v4 verificables offline (GAP v3 HALLADO Y CERRADO: un bundle v3 — el formato de la Ola 6.5 — reventaba en la máquina del auditor; check 9 arranque + check 10 modelos) · guardián modelos del acta de arranque ahora sella sha256_registry() (los actas 6.5 con sha None siguen verificando) · RIDER documents.py: require_roles(admin,junta) en upload/supported — el último router preexistente sin auth (DV-010 remanente de S58), suite deny-by-default 13 tests (401 sin credencial · 403 socio/staff · 200 admin/junta) · superficie 19/207/207 INTACTA · pytest 1688→1718 (+17 modelos · +13 documents) · ratchets vitest 539 · guardian 15087 · lint 1542 EXACTOS · DV-009 CERRADA · run #120 esperado) · Date: 2026-12-05
+### Version: 9.53 · Generación G53 (CHORE · CIERRE DE LA ERA OLA 7 EN EL REGISTRO — absorción del run #120 VERDE (0102 · 73b5641 · CI 5/5 en primera corrida · 4m 34s) tras los #118 (7.1 la puerta) y #119 (7.2 la topología): la era PRODUCCIÓN VISIBLE completa en tierra — tres entregas, tres verdes en primera corrida, pytest 1631→1718 a través de la era, superficie 19/207/207 INTACTA, ratchets EXACTOS en cada frontera (vitest 539 · guardian 15087 · lint 1542) · DV-009 CERRADA (bundle v4: el registry de pins como componente amarrado por doble hash al veredicto_evals · ADR-0031) · DV-010 CERRADA completa (bridge 0100 + documents.py 0102 — S58 de punta a punta) · gap CLI v3 (el formato actual reventaba en la máquina del auditor) hallado y cerrado en el mismo rider · la cola heredada es ENTERA del propietario (despliegue físico: máquina · secrets reales · digests DV-011 · primera make arranque · DV-007 primera reunión real · DV-008 presupuesto) · G53 heredada íntegra (H-13) con §3 al día, fila 7.2 en §4 y las tres filas S59/S60/S61 a CERRADA) · Date: 2026-12-05
 ### Source: G8 + Serie B1-B6 (504b53d: migración MCP real · 207 tools ·
 ###          gate CSS post-build P0) + Self-Audit G9 (#74-#82 → CHECKPOINT §0.3)
+
+## CHANGELOG chore G53 (v9.52 → v9.53) — CIERRE DE LA ERA OLA 7
+El protocolo de siempre (G43/G45-masters): el run verde se absorbe
+al registro EN la generación que lo verifica. El run #120 (0102 ·
+73b5641) cerró verde en primera corrida — 4m 34s · CI 5/5 — y con él
+la era PRODUCCIÓN VISIBLE queda COMPLETA en tierra: 7.1 (run #118 —
+el panel que no se sirve sin identidad: S58 cerrado de raíz, la
+puerta deny-by-default del BFF) · 7.2 (run #119 — el arranque de la
+junta: la topología de producción como artefacto ejecutable, 6 leyes
+blindadas por 37 tests vivos, make arranque/acta) · 7.3 (run #120 —
+el rider que cierra el registro: bundle v4 con el registry de pins
+como componente amarrado por doble hash al veredicto_evals · CLI del
+tercero completa v1-v4 con el gap v3 hallado y cerrado en el mismo
+parche · documents.py tras identidad). Tres entregas, tres verdes en
+primera corrida: pytest 1631→1718 a través de la era · superficie
+19/207/207 INTACTA · ratchets EXACTOS en cada frontera · DV-009 y
+DV-010 CERRADAS · cero deuda nueva. La cola heredada es ENTERA del
+propietario: el despliegue físico (elegir máquina · secrets reales ·
+digests DV-011 · primera `make arranque` en producción), DV-007
+(cuando la primera reunión real imprima su acta) y DV-008 (cuando el
+presupuesto se decida con la pantalla de costos delante). Este chore
+no toca código: G53 heredada íntegra (H-13) con el registro al día —
+§3 al corte @ 73b5641 · fila 7.2 en §4 · S59/S60/S61 a CERRADA ·
+§7.2.4 marcada como decisión tomada y codificada. La plataforma
+queda lista para la próxima era cuando el propietario la abra.
 
 ## CHANGELOG Ola 7.3 (v9.51 → v9.52)
 RIDER DV-009+DV-010 · LOS PINS BAJO LA RAÍZ (ADR-0031). La condición
@@ -2327,7 +2352,7 @@ Estado P2-C3 / gate B0          CHECKPOINT        §3.6 + §14 (G8)
 
 ---
 
-END OF MASTER_BASE.md v9.52 · Generación G52 (sincronizada con
+END OF MASTER_BASE.md v9.53 · Generación G53 (sincronizada con
 MASTER_CHECKPOINT.md v9.40 y MASTER_CHECKLIST.md v9.40
 
 

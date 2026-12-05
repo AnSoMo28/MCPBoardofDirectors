@@ -1,7 +1,7 @@
 # MASTER_CHECKLIST.md — Validation Gates & Standards
 ## Castillo Country Club · Intelligence Platform 2027
 ### Level 6+ Agency · Apple/Xiaomi Production Grade
-### Version: 9.52 · Generación G52 (OLA 7.3 · RIDER DV-009+DV-010 — LOS PINS BAJO LA RAÍZ: el registry de modelos 5.2 como componente del bundle (ADR-0031) — bundle v4 (PUERTO_VERSION 4): el componente `modelos` viaja con el canon del registry (pins · stages · sobres · costes) y AMAARRA por doble hash al evento `veredicto_evals` que ahora sella registry_sha256+registry_version (la marca de la era — un veredicto 6.3 sin marca produce v3 como siempre: la historia no se invalida, se extiende) · CLI standalone del tercero completa: v1/v2/v3/v4 verificables offline (GAP v3 HALLADO Y CERRADO: un bundle v3 — el formato de la Ola 6.5 — reventaba en la máquina del auditor; check 9 arranque + check 10 modelos) · guardián modelos del acta de arranque ahora sella sha256_registry() (los actas 6.5 con sha None siguen verificando) · RIDER documents.py: require_roles(admin,junta) en upload/supported — el último router preexistente sin auth (DV-010 remanente de S58), suite deny-by-default 13 tests (401 sin credencial · 403 socio/staff · 200 admin/junta) · superficie 19/207/207 INTACTA · pytest 1688→1718 (+17 modelos · +13 documents) · ratchets vitest 539 · guardian 15087 · lint 1542 EXACTOS · DV-009 CERRADA · run #120 esperado) · Date: 2026-12-05
+### Version: 9.53 · Generación G53 (CHORE · CIERRE DE LA ERA OLA 7 EN EL REGISTRO — absorción del run #120 VERDE (0102 · 73b5641 · CI 5/5 en primera corrida · 4m 34s) tras los #118 (7.1 la puerta) y #119 (7.2 la topología): la era PRODUCCIÓN VISIBLE completa en tierra — tres entregas, tres verdes en primera corrida, pytest 1631→1718 a través de la era, superficie 19/207/207 INTACTA, ratchets EXACTOS en cada frontera (vitest 539 · guardian 15087 · lint 1542) · DV-009 CERRADA (bundle v4: el registry de pins como componente amarrado por doble hash al veredicto_evals · ADR-0031) · DV-010 CERRADA completa (bridge 0100 + documents.py 0102 — S58 de punta a punta) · gap CLI v3 (el formato actual reventaba en la máquina del auditor) hallado y cerrado en el mismo rider · la cola heredada es ENTERA del propietario (despliegue físico: máquina · secrets reales · digests DV-011 · primera make arranque · DV-007 primera reunión real · DV-008 presupuesto) · G53 heredada íntegra (H-13) con §3 al día, fila 7.2 en §4 y las tres filas S59/S60/S61 a CERRADA) · Date: 2026-12-05
 ### Updates: G9 — §16.1/§16.3 regenerados al estado real del repo
 ###          (504b53d: manifest v3.8.0 · VI v3.3.0 · guardian v4.1.3 ·
 ###          NEW verify-build-css v1.0.0 · smoke 207 · pytest 818);
@@ -2738,5 +2738,5 @@ Frontend files                 1163          find G8 (digest G7 = 1.151 — delt
 
 ---
 
-END OF MASTER_CHECKLIST.md v9.52 · Generación G52 (sincronizada con
+END OF MASTER_CHECKLIST.md v9.53 · Generación G53 (sincronizada con
 MASTER_BASE.md v9.40 y MASTER_CHECKPOINT.md v9.40
