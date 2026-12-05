@@ -1,9 +1,38 @@
 # MASTER_BASE.md — Session Startup & Work Protocol
 ## Castillo Country Club · Intelligence Platform 2027
 ### Level 6+ Agency · Apple/Xiaomi Production Grade
-### Version: 9.53 · Generación G53 (CHORE · CIERRE DE LA ERA OLA 7 EN EL REGISTRO — absorción del run #120 VERDE (0102 · 73b5641 · CI 5/5 en primera corrida · 4m 34s) tras los #118 (7.1 la puerta) y #119 (7.2 la topología): la era PRODUCCIÓN VISIBLE completa en tierra — tres entregas, tres verdes en primera corrida, pytest 1631→1718 a través de la era, superficie 19/207/207 INTACTA, ratchets EXACTOS en cada frontera (vitest 539 · guardian 15087 · lint 1542) · DV-009 CERRADA (bundle v4: el registry de pins como componente amarrado por doble hash al veredicto_evals · ADR-0031) · DV-010 CERRADA completa (bridge 0100 + documents.py 0102 — S58 de punta a punta) · gap CLI v3 (el formato actual reventaba en la máquina del auditor) hallado y cerrado en el mismo rider · la cola heredada es ENTERA del propietario (despliegue físico: máquina · secrets reales · digests DV-011 · primera make arranque · DV-007 primera reunión real · DV-008 presupuesto) · G53 heredada íntegra (H-13) con §3 al día, fila 7.2 en §4 y las tres filas S59/S60/S61 a CERRADA) · Date: 2026-12-05
+### Version: 9.54 · Generación G54 (CHORE · ABSORCIÓN RUN #121 + ERRATA §4 + COLA AUDITADA CONTRA EL ÁRBOL — el chore G53 (0103 · 297eb30 · CI 5/5 · 3m 52s · primera corrida) queda absorbido: la suite 1718 re-validada sin cambios de código, MC 13/13 v9.53, la era Ola 7 contabilizada (7.1 #118 · 7.2 #119 · 7.3 #120 · absorción #121 — cuatro verdes en primera corrida) · ERRATA corregida en la guía: la fila 7.1 de §4 había quedado sin celda de vanguardia y la 7.2 arrastraba la de 7.1 como celda extra (defecto de inserción G53 que MC no caza porque audita masters — tabla §4 ahora 19 filas × 5 celdas exactas) · COLA AUDITADA CONTRA EL ÁRBOL @ 297eb30 y registrada en §8: 4ª ventana H-4 (master @ 9b0f3ea, la Ola 7 completa aún no está en master — FF puro verificado, contabilidad de era) · imagen castillo-bff por construir (el compose referencia ghcr.io/ansomom28/castillo-bff:v9.51 pero el CI termina en upload dist artifact — prerrequisito del primer make arranque) · DV-011 según letra ADR-0030 (digests de ejemplo, se pinnearán en el primer despliegue real) · DV-007 verificada en su estado declarado (panel entrega comandos offline por diseño)) · Date: 2026-12-05
 ### Source: G8 + Serie B1-B6 (504b53d: migración MCP real · 207 tools ·
 ###          gate CSS post-build P0) + Self-Audit G9 (#74-#82 → CHECKPOINT §0.3)
+
+## CHANGELOG chore G54 (v9.53 → v9.54) — RUN #121 ABSORBIDO + LA COLA AUDITADA
+El protocolo de siempre: el run verde se absorbe EN la generación
+que lo verifica. El run #121 (chore G53 · 297eb30) cerró verde en
+primera corrida — 3m 52s · CI 5/5 · pytest 1718 re-validado sin
+cambios de código — y con él la era Ola 7 queda COMPLETA Y
+CONTABILIZADA: 7.1 (run #118 · la puerta deny-by-default del BFF) ·
+7.2 (run #119 · la topología como artefacto ejecutable) · 7.3 (run
+#120 · el bundle v4 con su cadena de suministro de inteligencia) ·
+absorción (run #121). Cuatro verdes en primera corrida.
+
+Esta generación añade lo que la revisión completa de la guía pidió:
+(1) ERRATA §4 corregida — la fila 7.1 había quedado sin su celda de
+vanguardia y la 7.2 arrastraba la de 7.1 como celda extra, defecto
+de inserción de la G53 que MC no caza porque audita masters, no la
+guía; la tabla queda 19 filas × 5 celdas exactas (H-10 aplicado a
+la propia guía). (2) LA COLA AUDITADA CONTRA EL ÁRBOL REAL, con
+dueño y orden: la CUARTA VENTANA H-4 (master @ 9b0f3ea — la Ola 7
+completa, 4 commits, aún no está en master; FF puro verificado sin
+conflictos; contabilidad de era ejecutable cuando el propietario
+decida) · LA IMAGEN DEL BFF (hallazgo de esta auditoría: el compose
+referencia ghcr.io/ansomom28/castillo-bff:v9.51 pero NADIE la
+construye — el CI sube frontend-dist como artifact, no como imagen;
+prerrequisito material del primer make arranque) · EL DESPLIEGUE
+FÍSICO (máquina · make secrets · DOMAIN real · primera make
+arranque, cerrando DV-011 con digests reales según la letra de
+ADR-0030) · DV-007 (gatillo: primera reunión real) · DV-008
+(gatillo: presupuesto) · DV-003/DV-004 (permanecen por decisión).
+Chore SIN código: G54 heredada íntegra (H-13) con el estado al día.
 
 ## CHANGELOG chore G53 (v9.52 → v9.53) — CIERRE DE LA ERA OLA 7
 El protocolo de siempre (G43/G45-masters): el run verde se absorbe
@@ -2352,7 +2381,7 @@ Estado P2-C3 / gate B0          CHECKPOINT        §3.6 + §14 (G8)
 
 ---
 
-END OF MASTER_BASE.md v9.53 · Generación G53 (sincronizada con
+END OF MASTER_BASE.md v9.54 · Generación G54 (sincronizada con
 MASTER_CHECKPOINT.md v9.40 y MASTER_CHECKLIST.md v9.40
 
 

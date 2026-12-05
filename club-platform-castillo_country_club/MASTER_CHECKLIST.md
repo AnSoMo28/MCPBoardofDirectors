@@ -1,7 +1,7 @@
 # MASTER_CHECKLIST.md — Validation Gates & Standards
 ## Castillo Country Club · Intelligence Platform 2027
 ### Level 6+ Agency · Apple/Xiaomi Production Grade
-### Version: 9.53 · Generación G53 (CHORE · CIERRE DE LA ERA OLA 7 EN EL REGISTRO — absorción del run #120 VERDE (0102 · 73b5641 · CI 5/5 en primera corrida · 4m 34s) tras los #118 (7.1 la puerta) y #119 (7.2 la topología): la era PRODUCCIÓN VISIBLE completa en tierra — tres entregas, tres verdes en primera corrida, pytest 1631→1718 a través de la era, superficie 19/207/207 INTACTA, ratchets EXACTOS en cada frontera (vitest 539 · guardian 15087 · lint 1542) · DV-009 CERRADA (bundle v4: el registry de pins como componente amarrado por doble hash al veredicto_evals · ADR-0031) · DV-010 CERRADA completa (bridge 0100 + documents.py 0102 — S58 de punta a punta) · gap CLI v3 (el formato actual reventaba en la máquina del auditor) hallado y cerrado en el mismo rider · la cola heredada es ENTERA del propietario (despliegue físico: máquina · secrets reales · digests DV-011 · primera make arranque · DV-007 primera reunión real · DV-008 presupuesto) · G53 heredada íntegra (H-13) con §3 al día, fila 7.2 en §4 y las tres filas S59/S60/S61 a CERRADA) · Date: 2026-12-05
+### Version: 9.54 · Generación G54 (CHORE · ABSORCIÓN RUN #121 + ERRATA §4 + COLA AUDITADA CONTRA EL ÁRBOL — el chore G53 (0103 · 297eb30 · CI 5/5 · 3m 52s · primera corrida) queda absorbido: la suite 1718 re-validada sin cambios de código, MC 13/13 v9.53, la era Ola 7 contabilizada (7.1 #118 · 7.2 #119 · 7.3 #120 · absorción #121 — cuatro verdes en primera corrida) · ERRATA corregida en la guía: la fila 7.1 de §4 había quedado sin celda de vanguardia y la 7.2 arrastraba la de 7.1 como celda extra (defecto de inserción G53 que MC no caza porque audita masters — tabla §4 ahora 19 filas × 5 celdas exactas) · COLA AUDITADA CONTRA EL ÁRBOL @ 297eb30 y registrada en §8: 4ª ventana H-4 (master @ 9b0f3ea, la Ola 7 completa aún no está en master — FF puro verificado, contabilidad de era) · imagen castillo-bff por construir (el compose referencia ghcr.io/ansomom28/castillo-bff:v9.51 pero el CI termina en upload dist artifact — prerrequisito del primer make arranque) · DV-011 según letra ADR-0030 (digests de ejemplo, se pinnearán en el primer despliegue real) · DV-007 verificada en su estado declarado (panel entrega comandos offline por diseño)) · Date: 2026-12-05
 ### Updates: G9 — §16.1/§16.3 regenerados al estado real del repo
 ###          (504b53d: manifest v3.8.0 · VI v3.3.0 · guardian v4.1.3 ·
 ###          NEW verify-build-css v1.0.0 · smoke 207 · pytest 818);
@@ -2738,5 +2738,5 @@ Frontend files                 1163          find G8 (digest G7 = 1.151 — delt
 
 ---
 
-END OF MASTER_CHECKLIST.md v9.53 · Generación G53 (sincronizada con
+END OF MASTER_CHECKLIST.md v9.54 · Generación G54 (sincronizada con
 MASTER_BASE.md v9.40 y MASTER_CHECKPOINT.md v9.40
