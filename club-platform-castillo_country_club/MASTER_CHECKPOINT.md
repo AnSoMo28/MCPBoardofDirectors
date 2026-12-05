@@ -1,7 +1,7 @@
 # MASTER_CHECKPOINT.md — Project State & Execution Plan
 ## Castillo Country Club · Intelligence Platform 2027
 ### Level 6+ Agency · Apple/Xiaomi Production Grade
-### Version: 9.51 · Generación G51 (OLA 7.2 · Q-PV-02 — EL ARRANQUE DE LA JUNTA: la topología de producción como artefacto ejecutable (deploy/ · ADR-0030 · BD-9 citada: uvicorn deployment · FastAPI behind-a-proxy · compose use-secrets · postgres _FILE · Caddyfile patterns) — 6 leyes: 443 único puerto · redes frontend/backend con el BFF de puente único · secrets por archivo otorgados por servicio · imágenes con digest · mismo origen /api/*→bff (CERO cambios de frontend) · proxy-headers con confianza restringida · suite de topología 37 tests (compose VIVO leído — abrir un puerto revienta CI) · make arranque/acta/secrets/apagar: la junta opera su reunión, no DevOps · descartes edge/tier/on-premise registrados (el red team pagó por ESTE perímetro) · superficie 19/207/207 INTACTA · pytest 1651→1688 · ratchets vitest 539 · guardian 15087 · lint 1542 EXACTOS · DV-011: digests reales en el despliegue físico · run #119 esperado) · Date: 2026-12-04
+### Version: 9.52 · Generación G52 (OLA 7.3 · RIDER DV-009+DV-010 — LOS PINS BAJO LA RAÍZ: el registry de modelos 5.2 como componente del bundle (ADR-0031) — bundle v4 (PUERTO_VERSION 4): el componente `modelos` viaja con el canon del registry (pins · stages · sobres · costes) y AMAARRA por doble hash al evento `veredicto_evals` que ahora sella registry_sha256+registry_version (la marca de la era — un veredicto 6.3 sin marca produce v3 como siempre: la historia no se invalida, se extiende) · CLI standalone del tercero completa: v1/v2/v3/v4 verificables offline (GAP v3 HALLADO Y CERRADO: un bundle v3 — el formato de la Ola 6.5 — reventaba en la máquina del auditor; check 9 arranque + check 10 modelos) · guardián modelos del acta de arranque ahora sella sha256_registry() (los actas 6.5 con sha None siguen verificando) · RIDER documents.py: require_roles(admin,junta) en upload/supported — el último router preexistente sin auth (DV-010 remanente de S58), suite deny-by-default 13 tests (401 sin credencial · 403 socio/staff · 200 admin/junta) · superficie 19/207/207 INTACTA · pytest 1688→1718 (+17 modelos · +13 documents) · ratchets vitest 539 · guardian 15087 · lint 1542 EXACTOS · DV-009 CERRADA · run #120 esperado) · Date: 2026-12-05
 ### Updates: G9 — absorción serie B1-B6 (504b53d · 207 tools · 818
 ###          tests), P0 utilities + gate verify-build-css v1.0.0,
 ###          manifest v3.8.0 (0004), §3.7 NUEVO, §14/§15 re-escritos;
@@ -4752,6 +4752,6 @@ CONTEO: P0=4 · P1=6 · P2=8 · P3=9 → 27 ítems (matemática explícita).
 
 ---
 
-END OF MASTER_CHECKPOINT.md v9.51 · Generación G50 (sincronizada con
+END OF MASTER_CHECKPOINT.md v9.52 · Generación G52 (sincronizada con
 MASTER_BASE.md v9.40 y MASTER_CHECKLIST.md v9.40
 

@@ -406,13 +406,27 @@ def registrar_veredicto_evals(
     de la genealogía: cuántos casos tienen linaje verificable contra
     el tráfico real. La factura del 6.2 se hereda: evals_version
     pina el motor, igual que RED_TEAM_VERSION pina el banco.
+
+    Desde la Ola 7.3 (ADR-0031 · DV-009) el evento también sella el
+    REGISTRY con el que midió: ``registry_sha256`` +
+    ``registry_version`` del registro de pins 5.2 vivo. La marca es
+    la frontera de la era: el puerto de evidencia la usa para emitir
+    el bundle v4 (el registry como componente amarrado a ESTE
+    evento) — un veredicto de la era 6.3 sin la marca produce v3
+    como siempre (la historia no se invalida, se extiende).
     """
+    from club_mcp.ai.model_registry import (
+        REGISTRY_VERSION,
+        sha256_registry,
+    )
 
     detalles: dict[str, Any] = {
         "permitido": informe.permitido,
         "evals_version": informe.evals_version,
         "casos_total": informe.casos_total,
         "genealogia_verificada": informe.genealogia_verificada,
+        "registry_sha256": sha256_registry(),
+        "registry_version": REGISTRY_VERSION,
         "metricas": {
             k: v.a_dict() for k, v in sorted(informe.metricas.items())
         },

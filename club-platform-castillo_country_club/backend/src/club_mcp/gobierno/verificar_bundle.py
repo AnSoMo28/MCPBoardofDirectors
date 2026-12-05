@@ -15,8 +15,9 @@ mismo (sha-256 + canon JSON determinista) y contesta con exit code 0
 
 Qué verifica (fail-closed, en orden):
   1. FORMATO — manifiesto ``gobierno-evidencia-v1`` (gobierno desnudo,
-     Ola 4.4) o ``gobierno-evidencia-v2`` (evidencia de inteligencia,
-     Ola 6.4) — la historia no se invalida, se extiende.
+     Ola 4.4) · ``v2`` (evidencia de inteligencia, Ola 6.4) · ``v3``
+     (arranque atestado, Ola 6.5) · ``v4`` (los pins bajo la raíz,
+     Ola 7.3) — la historia no se invalida, se extiende.
   2. CONJUNTO — cada componente declarado existe (ni fantasma ni faltante).
   3. HASHES — sha256(nombre + \\n + contenido) recalculado de cada
      componente calza con el manifiesto: un byte mutado = inválido.
@@ -33,16 +34,26 @@ Qué verifica (fail-closed, en orden):
      id/efecto/prioridad, economía): el documento que el bundle dice
      ser. (La validación SEMÁNTICA completa es del runtime; el tercero
      valida estructura + amarrado por hash.)
-  7. FAMILIA (v2) — el componente ``familia_veredictos`` existe, trae
+  7. FAMILIA (v2+) — el componente ``familia_veredictos`` existe, trae
      los TRES veredictos (red_team · red_team_orquestado · evals) y
      cada uno AMARRA al ledger del mismo bundle: acción + seq + hash
      del evento real. Los recibos Merkle se verifican con el folding
      RFC 6962 de ``verificar_recibo.py`` (los de época cerrada; los de
      época abierta viajan null con la NOTA de la doctrina 4.4).
-  8. INTELIGENCIA (v2) — el componente ``inteligencia`` es el registro
+  8. INTELIGENCIA (v2+) — el componente ``inteligencia`` es el registro
      estructural: flota (19 agentes · 207 tools · sha256) + RAI (7
      pilares · sha256). El tercero compara los sha contra lo que el
      árbol del club publica — acá valida estructura y presencia.
+  9. ARRANQUE (v3+) — el componente ``arranque`` amarra al evento
+     ``arranque_guardianes`` del ledger del mismo bundle (seq + sha
+     del acta) y su canon es el acta del evento: los 6 guardianes
+     medidos en t=0, re-derivados desde el evento.
+ 10. MODELOS (v4) — el componente ``modelos`` es el registry de pins
+     5.2: su ``registry_sha256`` se RE-DERIVA del canon del propio
+     componente y AMAARRA al ``registry_sha256`` que el evento
+     ``veredicto_evals`` del mismo bundle selló (la marca de la era
+     7.3): quien dice «medido» dice «medido con ESTE registro de
+     pins» — y el registro viaja en el mismo acta.
 
 Uso avanzado:
     python3 verificar_bundle.py bundle.json --raiz PUBLICADA.txt
@@ -61,10 +72,15 @@ import sys
 
 FORMATO_BUNDLE = "gobierno-evidencia-v1"
 FORMATO_BUNDLE_V2 = "gobierno-evidencia-v2"
+FORMATO_BUNDLE_V3 = "gobierno-evidencia-v3"
+FORMATO_BUNDLE_V4 = "gobierno-evidencia-v4"
 NOMBRE_LEDGER = "ledger"
 NOMBRE_CONSTITUCION = "constitucion"
 NOMBRE_FAMILIA = "familia_veredictos"
 NOMBRE_INTELIGENCIA = "inteligencia"
+NOMBRE_ARRANQUE = "arranque"
+NOMBRE_MODELOS = "modelos"
+ACCION_EVALS = "veredicto_evals"
 ACCIONES_FAMILIA = ("veredicto_red_team", "veredicto_red_team_orquestado", "veredicto_evals")
 CAMPOS_EVENTO = ("seq", "ts", "actor", "rol", "accion", "recurso", "detalles")
 GENESIS = "0" * 64
@@ -250,6 +266,87 @@ def _verificar_inteligencia(contenido: str) -> tuple[bool, str]:
     )
 
 
+def _verificar_arranque(contenido: str, eventos: list[dict]) -> tuple[bool, str]:
+    """9 · el acta de arranque (v3+) — amarrada al evento del mismo ledger.
+
+    Estructura + amarrado: el componente declara seq + acta_sha256;
+    el evento ``arranque_guardianes`` en esa posición del ledger
+    exportado debe existir, ser un arranque, y llevar el MISMO sha en
+    ``detalles.acta_sha256``. (El round-trip canónico completo —
+    re-derivar el acta del evento — vive en el módulo del runtime;
+    el tercero valida estructura + amarrado por hash, la misma línea
+    que la constitución: el documento que el bundle dice ser.)
+    """
+    try:
+        d = json.loads(contenido)
+        seq = int(d["seq"])
+        acta_sha = str(d["acta_sha256"])
+        guardianes = d["guardianes"]
+        assert isinstance(guardianes, list) and len(guardianes) == 6
+        for g in guardianes:
+            # sha None = era 6.5 (historia viva — el guardián modelos no
+            # sellaba); sha presente = era 7.3+ — ambos verifican
+            assert g["guardian"] and g["estado"]
+            if g.get("sha") is not None:
+                assert len(str(g["sha"])) >= 16
+    except (json.JSONDecodeError, KeyError, TypeError, ValueError, AssertionError) as e:
+        return False, f"acta de arranque ilegible: {e}"
+    ev = next((e for e in eventos if int(e.get("seq", -1)) == seq), None)
+    if ev is None:
+        return False, f"acta de arranque apunta a seq={seq} que NO existe en el ledger del bundle"
+    if ev.get("accion") != "arranque_guardianes":
+        return False, f"seq={seq} no es un arranque_guardianes (es {ev.get('accion')!r})"
+    if str(ev.get("detalles", {}).get("acta_sha256", "")) != acta_sha:
+        return False, f"acta de arranque no amarra: sha del evento ≠ sha del componente"
+    return True, (
+        f"arranque {'VERDE' if d.get('permitido') else 'ROJO'} "
+        f"({len(guardianes)} guardianes)"
+    )
+
+
+def _verificar_modelos(contenido: str, eventos: list[dict]) -> tuple[bool, str]:
+    """10 · el registry de pins (v4) — amarrado al veredicto_evals.
+
+    Fail-closed doble: (a) el ``registry_sha256`` del componente se
+    RE-DERIVA del canon ``{"version", "modelos"}`` del propio
+    componente (self-verifying — el sha no es una promesa); (b) ese
+    sha AMAARRA al ``registry_sha256`` que el evento
+    ``veredicto_evals`` del MISMO ledger declaró — el veredicto que
+    dice «medido» fue sellado con ESTE registry exacto.
+    """
+    try:
+        d = json.loads(contenido)
+        version = int(d["registry_version"])
+        sha_declarado = str(d["registry_sha256"])
+        modelos = d["modelos"]
+        assert isinstance(modelos, list) and modelos
+        for m in modelos:
+            assert m["pin"] and m["stage"] and int(m["presupuesto_request_tokens"]) > 0
+    except (json.JSONDecodeError, KeyError, TypeError, ValueError, AssertionError) as e:
+        return False, f"registry de modelos ilegible: {e}"
+    rederivado = _sha256(
+        _canon({"version": version, "modelos": modelos})
+    )
+    if rederivado != sha_declarado:
+        return False, (
+            f"registry de modelos mutado: sha declarado {sha_declarado[:16]}… "
+            f"≠ re-derivado {rederivado[:16]}…"
+        )
+    evaluaciones = [e for e in eventos if e.get("accion") == ACCION_EVALS]
+    if not evaluaciones:
+        return False, "bundle v4 sin evento veredicto_evals — el registry viaja amarrado al veredicto que lo cita"
+    sha_evento = str(evaluaciones[-1].get("detalles", {}).get("registry_sha256", ""))
+    if sha_evento != sha_declarado:
+        return False, (
+            f"registry no amarra al veredicto_evals: evento {sha_evento[:16] or '(ausente)'}… "
+            f"≠ componente {sha_declarado[:16]}…"
+        )
+    return True, (
+        f"modelos: {len(modelos)} pins amarrados al veredicto_evals "
+        f"({sha_declarado[:12]}…)"
+    )
+
+
 def verificar_bundle(bundle: dict[str, object]) -> tuple[bool, str]:
     """Verdad única: TODO lo declarado se recalcula desde el artefacto."""
     # 1 · formato y manifiesto
@@ -258,7 +355,7 @@ def verificar_bundle(bundle: dict[str, object]) -> tuple[bool, str]:
         assert isinstance(crudo, dict)
         man: dict[str, object] = crudo
         formato = str(man["formato"])
-        assert formato in (FORMATO_BUNDLE, FORMATO_BUNDLE_V2)
+        assert formato in (FORMATO_BUNDLE, FORMATO_BUNDLE_V2, FORMATO_BUNDLE_V3, FORMATO_BUNDLE_V4)
         comps = bundle["componentes"]
         assert isinstance(comps, list)
         pares = man["componentes"]
@@ -302,9 +399,9 @@ def verificar_bundle(bundle: dict[str, object]) -> tuple[bool, str]:
     okc, msgc = _verificar_constitucion(por_nombre[NOMBRE_CONSTITUCION])
     if not okc:
         return False, f"constitución del bundle: {msgc}"
-    # 7+8 · familia e inteligencia (solo formato v2)
+    # 7+8 · familia e inteligencia (v2+)
     familia_msg = ""
-    if formato == FORMATO_BUNDLE_V2:
+    if formato in (FORMATO_BUNDLE_V2, FORMATO_BUNDLE_V3, FORMATO_BUNDLE_V4):
         if NOMBRE_FAMILIA not in por_nombre:
             return False, "bundle v2 sin familia_veredictos — no es evidencia de inteligencia puesta a prueba"
         eventos = json.loads(por_nombre[NOMBRE_LEDGER]).get("eventos", [])
@@ -317,9 +414,31 @@ def verificar_bundle(bundle: dict[str, object]) -> tuple[bool, str]:
         if not oki:
             return False, f"inteligencia del bundle: {msgi}"
         familia_msg = f" · {msgf} · {msgi}"
+    # 9 · arranque atestado (v3+): el componente amarra al evento del
+    # mismo ledger — el acta de los 6 guardianes re-derivada
+    arranque_msg = ""
+    if formato in (FORMATO_BUNDLE_V3, FORMATO_BUNDLE_V4):
+        if NOMBRE_ARRANQUE not in por_nombre:
+            return False, "bundle v3 sin arranque — no es evidencia de arranque atestado"
+        eventos = json.loads(por_nombre[NOMBRE_LEDGER]).get("eventos", [])
+        oka, msga = _verificar_arranque(por_nombre[NOMBRE_ARRANQUE], eventos)
+        if not oka:
+            return False, f"arranque del bundle: {msga}"
+        arranque_msg = f" · {msga}"
+    # 10 · los pins bajo la raíz (v4): el registry de modelos amarrado
+    # al veredicto_evals del mismo bundle
+    modelos_msg = ""
+    if formato == FORMATO_BUNDLE_V4:
+        if NOMBRE_MODELOS not in por_nombre:
+            return False, "bundle v4 sin modelos — falta el registry de pins 5.2"
+        eventos = json.loads(por_nombre[NOMBRE_LEDGER]).get("eventos", [])
+        okm, msgm = _verificar_modelos(por_nombre[NOMBRE_MODELOS], eventos)
+        if not okm:
+            return False, f"modelos del bundle: {msgm}"
+        modelos_msg = f" · {msgm}"
     return True, (
         f"bundle {formato} ÍNTEGRO · raíz {raiz[:16]}… · "
-        f"{len(declarados)} componentes · {msg} · {msgc}{familia_msg} · snapshot {str(man.get('snapshot_ts'))!s}"
+        f"{len(declarados)} componentes · {msg} · {msgc}{familia_msg}{arranque_msg}{modelos_msg} · snapshot {str(man.get('snapshot_ts'))!s}"
     )
 
 

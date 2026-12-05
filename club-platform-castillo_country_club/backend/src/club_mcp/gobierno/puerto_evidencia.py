@@ -80,6 +80,21 @@ idéntica a la de v2: el formato lo decide lo que el ledger CONTIENE —
 sin acta de arranque, v1/v2 como siempre (la historia no se invalida,
 se extiende).
 
+V4 (Ola 7.3 · Q-DV-09 · ADR-0031 — LOS PINS BAJO LA RAÍZ, DV-009
+CERRADA): el bundle exporta el REGISTRY DE MODELOS como cuarto
+componente de la inteligencia — ``modelos`` viaja con el canon
+completo del registro de pins 5.2 (stage · agentes · sobres ·
+costes · ``sha256_registry()``) y AMARRA por dentro al veredicto de
+evals del MISMO bundle: el evento ``veredicto_evals`` que la 6.3
+selló ahora declara ``registry_sha256``/``registry_version``, y el
+componente reproduce EXACTAMENTE ese sha — quien dice «medido» dice
+«medido con ESTE registro de pins, y el registro viaja». La
+auto-detección se extiende con la misma honestidad de siempre: el
+formato lo decide lo que el ledger CONTIENE — un ``veredicto_evals``
+sin ``registry_sha256`` (ledgers de la era 6.3, historia viva)
+produce v3 como siempre; con el sha, v4. La cadena exportable queda:
+arranque → gobierno → familia (con sus pins) → raíz.
+
 La verificación (módulo y CLI standalone) re-deriva TODO: los hashes
 de los componentes nuevos, la raíz Merkle que ahora amarra también la
 familia, y la correspondencia veredicto ↔ evento del ledger DENTRO
@@ -114,12 +129,14 @@ from club_mcp.gobierno.politicas import ACCION_REGISTRO
 
 # ── Constantes versionadas ────────────────────────────────────────
 
-PUERTO_VERSION = 3
+PUERTO_VERSION = 4
 """Versión del PUERTO (bump obligatorio en toda extensión — la ley
 del corpus que solo crece). v2 (Ola 6.4): familia de veredictos con
 recibos + registro de inteligencia bajo la misma raíz. v3 (Ola 6.5):
 el acta de arranque como componente — la cadena exportable de punta a
-punta: arranque → gobierno → familia → raíz."""
+punta: arranque → gobierno → familia → raíz. v4 (Ola 7.3): el registry
+de pins 5.2 como cuarto componente de la inteligencia, amarrado al
+veredicto_evals que lo cita — DV-009 cerrada."""
 
 FORMATO_BUNDLE = "gobierno-evidencia-v1"
 """El formato de NACIMIENTO del puerto (Ola 4.4 — gobierno desnudo).
@@ -140,11 +157,20 @@ la misma raíz. Se elige SOLO cuando el ledger contiene el acta Y la
 familia completa — sin arranque, v2; sin familia, v1 (cada era suma,
 ninguna invalida)."""
 
+FORMATO_BUNDLE_V4 = "gobierno-evidencia-v4"
+"""El bundle con LOS PINS BAJO LA RAÍZ (Ola 7.3 · ADR-0031 · DV-009):
+el registry de modelos 5.2 viaja como componente ``modelos`` amarrado
+al veredicto_evals del MISMO ledger. Se elige SOLO cuando el
+veredicto_evals del ledger declara ``registry_sha256`` (la marca de
+la era 7.3) — un veredicto de la era 6.3 sin la marca produce v3
+como siempre: cada era suma, ninguna invalida."""
+
 NOMBRE_CONSTITUCION = "constitucion"
 NOMBRE_LEDGER = "ledger"
 NOMBRE_FAMILIA = "familia_veredictos"
 NOMBRE_INTELIGENCIA = "inteligencia"
 NOMBRE_ARRANQUE = "arranque"
+NOMBRE_MODELOS = "modelos"
 PREFIJO_ESPEJO = "espejo/"
 PREFIJO_INFORME = "informe/"
 
@@ -289,10 +315,16 @@ class ManifiestoEvidencia:
             d = json.loads(texto)
         except json.JSONDecodeError as e:
             raise EvidenciaError(f"manifiesto ilegible: {e}") from e
-        if d.get("formato") not in (FORMATO_BUNDLE, FORMATO_BUNDLE_V2, FORMATO_BUNDLE_V3):
+        if d.get("formato") not in (
+            FORMATO_BUNDLE,
+            FORMATO_BUNDLE_V2,
+            FORMATO_BUNDLE_V3,
+            FORMATO_BUNDLE_V4,
+        ):
             raise EvidenciaError(
                 f"formato {d.get('formato')!r} ∉ "
-                f"{{{FORMATO_BUNDLE!r}, {FORMATO_BUNDLE_V2!r}, {FORMATO_BUNDLE_V3!r}}}"
+                f"{{{FORMATO_BUNDLE!r}, {FORMATO_BUNDLE_V2!r}, "
+                f"{FORMATO_BUNDLE_V3!r}, {FORMATO_BUNDLE_V4!r}}}"
             )
         try:
             return cls(
@@ -415,11 +447,14 @@ class BundleEvidencia:
                 f"v{man.constitucion_version} sha {man.constitucion_sha[:16]}…"
             )
         # (5) v2: familia de veredictos COMPLETA y amarrada al ledger del bundle
-        if man.formato in (FORMATO_BUNDLE_V2, FORMATO_BUNDLE_V3):
+        if man.formato in (FORMATO_BUNDLE_V2, FORMATO_BUNDLE_V3, FORMATO_BUNDLE_V4):
             _verificar_familia_componente(por_nombre, ledger)
         # (6) v3: acta de arranque amarrada al ledger del bundle
-        if man.formato == FORMATO_BUNDLE_V3:
+        if man.formato in (FORMATO_BUNDLE_V3, FORMATO_BUNDLE_V4):
             _verificar_arranque_componente(por_nombre, ledger)
+        # (7) v4: registry de pins amarrado al veredicto_evals del bundle
+        if man.formato == FORMATO_BUNDLE_V4:
+            _verificar_modelos_componente(por_nombre, ledger)
         return cls(manifiesto=man, constitucion=const, componentes=tuple(por_nombre[n] for n in sorted(por_nombre)))
 
 
@@ -543,6 +578,71 @@ def _verificar_arranque_componente(
         )
 
 
+def _verificar_modelos_componente(
+    por_nombre: dict[str, ComponenteEvidencia],
+    ledger: LedgerGobierno,
+) -> None:
+    """(7) El registry de pins v4 — verificado contra el veredicto_evals.
+
+    Fail-closed total (DV-009 cerrada de raíz): el componente
+    ``modelos`` debe existir, traer el canon del registry 5.2 (pines ·
+    stages · sobres · costes), su ``registry_sha256`` debe calzar con
+    el sha RE-DERIVADO de su propio canon (el componente se verifica a
+    sí mismo, igual que el módulo ``model_registry`` haría), y ese sha
+    debe AMARRAR al evento ``veredicto_evals`` del ledger DENTRO del
+    mismo bundle — el veredicto que dice «medido» fue sellado con ESTE
+    registry exacto. Un registry que afirme pines que el veredicto no
+    citó es una historia parchada — bundle inválido.
+    """
+    comp = por_nombre.get(NOMBRE_MODELOS)
+    if comp is None:
+        raise EvidenciaError(
+            "bundle v4 sin componente modelos — no es evidencia de "
+            "inteligencia pineada (falta el registry de pins 5.2)"
+        )
+    try:
+        d = json.loads(comp.contenido)
+        version = int(d["registry_version"])
+        sha_declarado = str(d["registry_sha256"])
+        modelos = d["modelos"]
+        assert isinstance(modelos, list) and modelos
+    except (json.JSONDecodeError, KeyError, TypeError, ValueError, AssertionError) as e:
+        raise EvidenciaError(f"registry de modelos ilegible: {e}") from e
+
+    # el sha del registry se RE-DERIVA del canon del propio componente
+    # (misma función que ``model_registry.sha256_registry``: canon de
+    # {"version", "modelos"} — el componente es auto-verificable)
+    rederivado = _sha256(
+        _canon({"version": version, "modelos": modelos})
+    )
+    if rederivado != sha_declarado:
+        raise EvidenciaError(
+            f"registry de modelos mutado: sha declarado "
+            f"{sha_declarado[:16]}… ≠ re-derivado {rederivado[:16]}…"
+        )
+
+    # amarrado al veredicto_evals del MISMO bundle: el evento que
+    # midió declaró con qué registry medía
+    from club_mcp.ai.evals_engine import ACCION_VEREDICTO_EVALS
+
+    evaluaciones = [
+        ev for ev in ledger.eventos() if ev.accion == ACCION_VEREDICTO_EVALS
+    ]
+    if not evaluaciones:
+        raise EvidenciaError(
+            "bundle v4 sin evento veredicto_evals en el ledger — el "
+            "registry de pins viaja amarrado al veredicto que lo cita"
+        )
+    sha_evento = evaluaciones[-1].detalles.get("registry_sha256")
+    if sha_evento != sha_declarado:
+        raise EvidenciaError(
+            f"registry de modelos no amarra al veredicto_evals: sha del "
+            f"evento {str(sha_evento)[:16] if sha_evento else '(ausente)'}… ≠ "
+            f"componente {sha_declarado[:16]}… — el veredicto midió con "
+            "OTRO registry (o con uno de la era 6.3 sin la marca)"
+        )
+
+
 def _cargar_constitucion_componente(
     por_nombre: dict[str, ComponenteEvidencia],
 ) -> Constitucion:
@@ -653,6 +753,30 @@ def _arranque_del_ledger(
     }
 
 
+def _modelos_json(sha_evento: str, version_evento: int) -> str:
+    """El registry de pins 5.2 como componente (DV-009).
+
+    El canon es el MISMO ``registry_a_json()`` del módulo (re-parseado
+    a dict para que el sha re-derivado calce en la verificación). El
+    ``registry_sha256`` NO se promete: se toma del EVENTO
+    ``veredicto_evals`` que lo citó — el componente reproduce el sha
+    que el veredicto selló, y la verificación re-deriva el canon para
+    confirmar que el contenido calza con ese sha. Import tardío: el
+    puerto de gobierno no importa ai/ en el arranque del módulo
+    (misma ley que ``_inteligencia_json``).
+    """
+    from club_mcp.ai.model_registry import REGISTRY_VERSION, registry_a_json
+
+    d = json.loads(registry_a_json())
+    d["registry_version"] = REGISTRY_VERSION
+    d["registry_sha256"] = sha_evento
+    d["amarrado_a"] = {
+        "accion": "veredicto_evals",
+        "registry_version_del_evento": version_evento,
+    }
+    return _canon(d)
+
+
 def _inteligencia_json() -> str:
     """El registro de inteligencia del árbol — flota 5.1 + RAI 5.4.
 
@@ -743,6 +867,9 @@ class PuertoEvidencia:
         es_v2 = familia is not None
         arranque_dict = _arranque_del_ledger(self._ledger)  # None | dict verificado
         es_v3 = es_v2 and arranque_dict is not None
+        # v4 (Ola 7.3): el veredicto_evals del ledger declara el sha del
+        # registry con el que midió — esa marca es la frontera de la era
+        es_v4 = es_v3 and self._sha_registry_del_evals() is not None
 
         # estado del ledger PRE-sello — lo que el bundle captura
         ledger_json = self._ledger.a_json()
@@ -769,6 +896,11 @@ class PuertoEvidencia:
             componentes.append(
                 ComponenteEvidencia(NOMBRE_ARRANQUE, _canon(arranque_dict))
             )
+        if es_v4:
+            sha_ev, ver_ev = self._sha_registry_del_evals()  # (ya no None)
+            componentes.append(
+                ComponenteEvidencia(NOMBRE_MODELOS, _modelos_json(sha_ev, ver_ev))
+            )
 
         for e in espejos:
             try:
@@ -781,7 +913,9 @@ class PuertoEvidencia:
 
         raiz = _merkle_root_hojas([c.hash for c in componentes])
         ts = self._ts()
-        if es_v3:
+        if es_v4:
+            formato = FORMATO_BUNDLE_V4
+        elif es_v3:
             formato = FORMATO_BUNDLE_V3
         elif es_v2:
             formato = FORMATO_BUNDLE_V2
@@ -805,6 +939,9 @@ class PuertoEvidencia:
             assert arranque_dict is not None  # para mypy
             detalles_sello["arranque_seq"] = arranque_dict["seq"]
             detalles_sello["arranque_sha256"] = arranque_dict["acta_sha256"]
+        if es_v4:
+            sha_ev, _ = self._sha_registry_del_evals()  # type: ignore[unreachable]
+            detalles_sello["modelos_sha256"] = sha_ev
         self._ledger.registrar(
             actor="gobierno", rol="sistema", accion=ACCION_SNAPSHOT,
             recurso=f"bundle/{raiz[:12]}",
@@ -825,6 +962,26 @@ class PuertoEvidencia:
             constitucion=self._const,
             componentes=tuple(componentes),
         )
+
+    def _sha_registry_del_evals(self) -> tuple[str, int] | None:
+        """El (sha, version) del registry que el veredicto_evals citó.
+
+        Auto-detección honesta de la era 7.3: el evento
+        ``veredicto_evals`` de la era 6.3 NO declaraba el sha del
+        registry (los pins viajaban implícitos en el corpus golden);
+        el de la era 7.3 sí. Sin la marca → ``None`` → bundle v3 como
+        siempre (la historia no se invalida, se extiende). Se toma el
+        ÚLTIMO veredicto_evals — el estado corriente del gobierno.
+        """
+        from club_mcp.ai.evals_engine import ACCION_VEREDICTO_EVALS
+
+        for ev in reversed(self._ledger.eventos()):
+            if ev.accion == ACCION_VEREDICTO_EVALS:
+                sha = ev.detalles.get("registry_sha256")
+                if not sha:
+                    return None  # era 6.3 — sin la marca, sin v4
+                return str(sha), int(ev.detalles.get("registry_version", 1))
+        return None
 
     def _familia_del_ledger(self) -> list[VeredictoFamilia] | None:
         """Los veredictos 6.x del ledger con su recibo de época cerrada.
@@ -892,7 +1049,7 @@ def verificar_bundle(bundle_json: str) -> tuple[bool, str]:
         return False, f"bundle inválido: {e}"
     m = b.manifiesto
     familia_msg = ""
-    if m.formato in (FORMATO_BUNDLE_V2, FORMATO_BUNDLE_V3):
+    if m.formato in (FORMATO_BUNDLE_V2, FORMATO_BUNDLE_V3, FORMATO_BUNDLE_V4):
         fam = json.loads(b.componente(NOMBRE_FAMILIA).contenido)
         con_recibo = sum(1 for v in fam["veredictos"] if v["recibo"] is not None)
         familia_msg = (
@@ -900,17 +1057,24 @@ def verificar_bundle(bundle_json: str) -> tuple[bool, str]:
             f"({con_recibo} con recibo Merkle)"
         )
     arranque_msg = ""
-    if m.formato == FORMATO_BUNDLE_V3:
+    if m.formato in (FORMATO_BUNDLE_V3, FORMATO_BUNDLE_V4):
         arr = json.loads(b.componente(NOMBRE_ARRANQUE).contenido)
         arranque_msg = (
             f" · arranque {'VERDE' if arr['permitido'] else 'ROJO'} "
             f"(v{arr['arranque_version']} · {len(arr['guardianes'])} guardianes)"
         )
+    modelos_msg = ""
+    if m.formato == FORMATO_BUNDLE_V4:
+        mods = json.loads(b.componente(NOMBRE_MODELOS).contenido)
+        modelos_msg = (
+            f" · modelos {len(mods['modelos'])} pins "
+            f"({mods['registry_sha256'][:12]}… amarrado al veredicto_evals)"
+        )
     return True, (
         f"bundle {m.formato} ÍNTEGRO · raíz {m.raiz_bundle[:16]}… · "
         f"{len(m.componentes)} componentes · constitución v{m.constitucion_version} "
         f"sha {m.constitucion_sha[:16]}… · ledger {m.ledger_eventos} eventos "
-        f"· {m.ledger_epochs} épocas{familia_msg}{arranque_msg} · snapshot {m.snapshot_ts}"
+        f"· {m.ledger_epochs} épocas{familia_msg}{arranque_msg}{modelos_msg} · snapshot {m.snapshot_ts}"
     )
 
 

@@ -188,16 +188,28 @@ def _guardian_flota(agentes: list[BaseAgent] | None) -> EstadoGuardian:
 
 
 def _guardian_modelos() -> EstadoGuardian:
-    """5.2 — registry de modelos: pins gobernados (default-DENY)."""
+    """5.2 — registry de modelos: pins gobernados (default-DENY).
+
+    Desde la Ola 7.3 (ADR-0031 · DV-009) el guardián también SELLA el
+    sha del canon del registry (``sha256_registry()`` — el mismo que
+    el bundle v4 amarra al veredicto_evals): el acta de arranque
+    atestigua el registry CON su hash, como flota/constitución/skills
+    hacen con sus canones. Los actas de la era 6.5 con ``sha: None``
+    siguen verificando — la historia no se invalida, se extiende.
+    """
     try:
-        from club_mcp.ai.model_registry import verificar_registry
+        from club_mcp.ai.model_registry import (
+            REGISTRY_VERSION,
+            sha256_registry,
+            verificar_registry,
+        )
 
         fallos = verificar_registry()
         return EstadoGuardian(
             guardian="modelos",
             estado="verde" if not fallos else "deny",
-            version=None,
-            sha=None,
+            version=REGISTRY_VERSION,
+            sha=sha256_registry(),
             resumen=(
                 "registry VERDE — pins gobernados · flota LLM amarrada"
                 if not fallos else f"registry DENY — {len(fallos)} fallo(s)"

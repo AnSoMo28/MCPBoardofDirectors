@@ -4,6 +4,16 @@ Document upload and management API routes.
 Endpoints:
     POST /api/documents/upload   — Upload and index a document
     GET  /api/documents/supported — List supported file types
+
+Deny-by-default (Ola 7.3 · rider de ADR-0031): ambos endpoints
+exigen ``Depends(require_roles("admin", "junta"))`` — el patrón del
+corpus cerrado por S58/0100 (ADR-0029), aplicado al ÚLTIMO router
+preexistente que quedó sin auth (DV-010, registrado en G51 §2.2).
+La subida de documentos del club — contratos, finanzas, RRHH — es
+cosa de la DIRECCIÓN: un socio autenticado no es un aprobador de
+corpus, y un anónimo ni siquiera debe saber que el endpoint existe
+(OWASP API8: ningún endpoint desprotegido; la autorización se
+decide en el borde del backend, no en el cliente).
 """
 
 from __future__ import annotations
@@ -14,9 +24,10 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from uuid import uuid4
 
-from fastapi import APIRouter, File, Form, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from fastapi.responses import JSONResponse
 
+from club_mcp.auth.middleware import require_roles
 from club_mcp.models.document_intelligence import (
     ACCESS_HIERARCHY,
     DocumentAccessLevel,
@@ -32,8 +43,12 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-# documents.py — línea corregida:
 router = APIRouter(tags=["documents"])
+
+# La puerta del corpus: la misma dependencia del panel de gobierno
+# (S58 cerrado por el 0100) — admin opera, junta dirige, el resto
+# ni entra.
+_documents = require_roles("admin", "junta")
 
 
 # ── Limits ────────────────────────────────────────────────
@@ -92,7 +107,7 @@ def _detect_document_type(file_name: str) -> str:
 # ── Endpoints ─────────────────────────────────────────────
 
 
-@router.post("/upload")
+@router.post("/upload", dependencies=[Depends(_documents)])
 async def upload_document(
     file: UploadFile = File(..., description="Document to upload"),
     category: str = Form(
@@ -281,7 +296,7 @@ async def upload_document(
     )
 
 
-@router.get("/supported")
+@router.get("/supported", dependencies=[Depends(_documents)])
 async def get_supported_types() -> JSONResponse:
     """List supported file types and their descriptions."""
     type_info = {

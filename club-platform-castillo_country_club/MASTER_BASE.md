@@ -1,9 +1,43 @@
 # MASTER_BASE.md — Session Startup & Work Protocol
 ## Castillo Country Club · Intelligence Platform 2027
 ### Level 6+ Agency · Apple/Xiaomi Production Grade
-### Version: 9.51 · Generación G51 (OLA 7.2 · Q-PV-02 — EL ARRANQUE DE LA JUNTA: la topología de producción como artefacto ejecutable (deploy/ · ADR-0030 · BD-9 citada: uvicorn deployment · FastAPI behind-a-proxy · compose use-secrets · postgres _FILE · Caddyfile patterns) — 6 leyes: 443 único puerto · redes frontend/backend con el BFF de puente único · secrets por archivo otorgados por servicio · imágenes con digest · mismo origen /api/*→bff (CERO cambios de frontend) · proxy-headers con confianza restringida · suite de topología 37 tests (compose VIVO leído — abrir un puerto revienta CI) · make arranque/acta/secrets/apagar: la junta opera su reunión, no DevOps · descartes edge/tier/on-premise registrados (el red team pagó por ESTE perímetro) · superficie 19/207/207 INTACTA · pytest 1651→1688 · ratchets vitest 539 · guardian 15087 · lint 1542 EXACTOS · DV-011: digests reales en el despliegue físico · run #119 esperado) · Date: 2026-12-04
+### Version: 9.52 · Generación G52 (OLA 7.3 · RIDER DV-009+DV-010 — LOS PINS BAJO LA RAÍZ: el registry de modelos 5.2 como componente del bundle (ADR-0031) — bundle v4 (PUERTO_VERSION 4): el componente `modelos` viaja con el canon del registry (pins · stages · sobres · costes) y AMAARRA por doble hash al evento `veredicto_evals` que ahora sella registry_sha256+registry_version (la marca de la era — un veredicto 6.3 sin marca produce v3 como siempre: la historia no se invalida, se extiende) · CLI standalone del tercero completa: v1/v2/v3/v4 verificables offline (GAP v3 HALLADO Y CERRADO: un bundle v3 — el formato de la Ola 6.5 — reventaba en la máquina del auditor; check 9 arranque + check 10 modelos) · guardián modelos del acta de arranque ahora sella sha256_registry() (los actas 6.5 con sha None siguen verificando) · RIDER documents.py: require_roles(admin,junta) en upload/supported — el último router preexistente sin auth (DV-010 remanente de S58), suite deny-by-default 13 tests (401 sin credencial · 403 socio/staff · 200 admin/junta) · superficie 19/207/207 INTACTA · pytest 1688→1718 (+17 modelos · +13 documents) · ratchets vitest 539 · guardian 15087 · lint 1542 EXACTOS · DV-009 CERRADA · run #120 esperado) · Date: 2026-12-05
 ### Source: G8 + Serie B1-B6 (504b53d: migración MCP real · 207 tools ·
 ###          gate CSS post-build P0) + Self-Audit G9 (#74-#82 → CHECKPOINT §0.3)
+
+## CHANGELOG Ola 7.3 (v9.51 → v9.52)
+RIDER DV-009+DV-010 · LOS PINS BAJO LA RAÍZ (ADR-0031). La condición
+de la G51 §8 se cumplió — «SOLO si 7.1/7.2 cierran limpios» (runs
+#118/#119 VERDE) — y el rider ejecuta los dos cierres que quedaban
+alcanzables sin decisión del propietario. (1) DV-009 CERRADA: el
+registry de pins 5.2 deja de viajar «citado por veredicto_evals»
+(deuda ADR-0021) y pasa a ser componente `modelos` del bundle v4
+bajo la MISMA raíz Merkle — amarrado doble: el evento
+`veredicto_evals` sella registry_sha256+registry_version (la marca
+de la era 7.3) y el componente reproduce ese sha con canon
+re-derivable; mutar registry, sha o amarrado revienta la
+verificación. El guardián modelos del acta de arranque ahora sella
+sha256_registry() (como flota/constitución/skills ya hacían). (2)
+GAP REAL HALLADO Y CERRADO: la CLI standalone verificar_bundle.py
+solo aceptaba v1/v2 — un bundle v3 (el formato de la Ola 6.5, el
+actual de la plataforma) REVIENTA en la máquina del auditor. La
+CLI ahora verifica los 4 formatos offline (check 9 arranque con
+tolerancia sha None de la era 6.5 · check 10 modelos amarrado al
+veredicto), blindado por test de contrato de formatos. (3) DV-010
+REMANENTE CERRADO (rider): documents.py — el último router
+preexistente sin auth — exige require_roles(admin,junta) en
+POST /upload y GET /supported (el patrón S58/ADR-0029); la subida
+del corpus documental del club (contratos · finanzas · RRHH) es
+cosa de la dirección. (4) INVARIANTES: superficie 19/207/207
+INTACTA (los endpoints ya existían, no son tools) · pytest
+1688→1718 (+17 suite modelos: marca de era · auto-detección ·
+canon vivo · tamper ×3 · determinismo · sello · CLI ×4 · +13 suite
+documents deny-by-default GET+POST) · vitest 539 · guardian 15087
+· lint 1542 EXACTOS · MC 13/13 v9.52. La cola heredada INTACTA:
+despliegue físico (DV-011 digests) · DV-007 (primera reunión real)
+· DV-008 (presupuesto del propietario). La era Ola 7 cierra su
+registro sin deuda nueva: quien dice «medido» dice «medido con ESTE
+registro de pins — y el registro viaja en el acta».
 
 ## CHANGELOG Ola 7.2 (v9.50 → v9.51)
 Q-PV-02 · EL ARRANQUE DE LA JUNTA (ADR-0030, BD-9 citada con 5
@@ -2293,7 +2327,7 @@ Estado P2-C3 / gate B0          CHECKPOINT        §3.6 + §14 (G8)
 
 ---
 
-END OF MASTER_BASE.md v9.51 · Generación G50 (sincronizada con
+END OF MASTER_BASE.md v9.52 · Generación G52 (sincronizada con
 MASTER_CHECKPOINT.md v9.40 y MASTER_CHECKLIST.md v9.40
 
 
