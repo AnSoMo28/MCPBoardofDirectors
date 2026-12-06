@@ -227,8 +227,8 @@ export const PRIVATE_EVENT_STATUS_CONFIG: Record<
   },
   deposit_paid: {
     label: "Depósito pagado",
-    color: "var(--color-amber-400)",
-    bgColor: "color-mix(in srgb, var(--color-amber-400) 10%, transparent)",
+    color: "var(--color-gold-400)", /* G56·fix13 */
+    bgColor: "color-mix(in srgb, var(--color-gold-400) 10%, transparent)",
     step: 4,
   },
   confirmed: {
@@ -278,8 +278,8 @@ export const PRIVILEGE_CONFIG: Record<
   },
   tennis: {
     label: "Tenis",
-    color: "var(--color-amber-400)",
-    bgColor: "color-mix(in srgb, var(--color-amber-400) 10%, transparent)",
+    color: "var(--color-gold-400)", /* G56·fix13 */
+    bgColor: "color-mix(in srgb, var(--color-gold-400) 10%, transparent)",
   },
   golf: {
     label: "Golf",
@@ -324,8 +324,8 @@ export const GUEST_INSIGHT_CATEGORY_CONFIG: Record<
   },
   frequency: {
     label: "Frecuencia",
-    color: "var(--color-amber-400)",
-    bgColor: "color-mix(in srgb, var(--color-amber-400) 10%, transparent)",
+    color: "var(--color-gold-400)", /* G56·fix13 */
+    bgColor: "color-mix(in srgb, var(--color-gold-400) 10%, transparent)",
   },
   risk: {
     label: "Riesgo",
@@ -351,8 +351,8 @@ export const GUEST_INSIGHT_PRIORITY_CONFIG: Record<
   },
   medium: {
     label: "Media",
-    color: "var(--color-amber-400)",
-    bgColor: "color-mix(in srgb, var(--color-amber-400) 10%, transparent)",
+    color: "var(--color-gold-400)", /* G56·fix13 */
+    bgColor: "color-mix(in srgb, var(--color-gold-400) 10%, transparent)",
     sortOrder: 1,
   },
   low: {
@@ -401,8 +401,8 @@ export const GUEST_PIPELINE_STAGE_CONFIG: Record<
   trial_active: {
     label: "Trial activo",
     labelKey: "guest.pipeline.trial_active",
-    color: "var(--color-amber-400)",
-    bgColor: "color-mix(in srgb, var(--color-amber-400) 10%, transparent)",
+    color: "var(--color-gold-400)", /* G56·fix13 */
+    bgColor: "color-mix(in srgb, var(--color-gold-400) 10%, transparent)",
     ariaLabel: "Etapa del pipeline: período de prueba activo",
     step: 2,
   },
@@ -467,8 +467,8 @@ export const GUEST_SEGMENT_CONFIG: Record<
   active_trial: {
     label: "Trial activo",
     labelKey: "guest.segment.active_trial",
-    color: "var(--color-amber-400)",
-    bgColor: "color-mix(in srgb, var(--color-amber-400) 10%, transparent)",
+    color: "var(--color-gold-400)", /* G56·fix13 */
+    bgColor: "color-mix(in srgb, var(--color-gold-400) 10%, transparent)",
     ariaLabel: "Segmento trial activo: en período de prueba",
     icon: "flask",
   },
@@ -517,8 +517,8 @@ export const GUEST_TEMPERATURE_CONFIG: Record<
     range: [90, 100],
   },
   hot: {
-    color: "var(--color-amber-400)",
-    bgColor: "color-mix(in srgb, var(--color-amber-400) 12%, transparent)",
+    color: "var(--color-gold-400)", /* G56·fix13 */
+    bgColor: "color-mix(in srgb, var(--color-gold-400) 12%, transparent)", /* G56·fix13 */
     ariaDescription: "Temperatura alta: muy interesado",
     range: [70, 89],
   },
@@ -583,8 +583,8 @@ export const GUEST_INTEREST_DOMAIN_CONFIG: Record<
   social: {
     label: "Social",
     labelKey: "guest.interest.social",
-    color: "var(--color-amber-400)",
-    bgColor: "color-mix(in srgb, var(--color-amber-400) 10%, transparent)",
+    color: "var(--color-gold-400)", /* G56·fix13 */
+    bgColor: "color-mix(in srgb, var(--color-gold-400) 10%, transparent)",
     ariaLabel: "Dominio de interés: eventos sociales",
   },
   pool: {
@@ -627,7 +627,7 @@ export const GUEST_DASHBOARD_MODE_CONFIG: Record<
     ariaAnnouncement: "Panel de invitados: estado normal, sin alertas",
   },
   alert: {
-    accent: "var(--color-amber-400)",
+    accent: "var(--color-gold-400)", /* G56·fix13 */
     glowColor: "rgba(212, 160, 23, 0.15)",
     pulseMs: 3000,
     gap: "16px",
@@ -670,8 +670,8 @@ export const TRIAL_CHAPTER_STATUS_CONFIG: Record<
   active: {
     label: "En progreso",
     labelKey: "guest.chapter.active",
-    color: "var(--color-amber-400)",
-    bgColor: "color-mix(in srgb, var(--color-amber-400) 10%, transparent)",
+    color: "var(--color-gold-400)", /* G56·fix13 */
+    bgColor: "color-mix(in srgb, var(--color-gold-400) 10%, transparent)",
     ariaLabel: "Capítulo de trial: en progreso",
   },
   completed: {
@@ -724,7 +724,7 @@ export const GUEST_SIGNAL_DISPLAY: Record<
   },
   gst_trial_expiring: {
     label: "Trial por expirar",
-    color: "var(--color-amber-400)",
+    color: "var(--color-gold-400)", /* G56·fix13 */
     icon: "clock",
   },
   gst_dormant_detected: {
@@ -759,7 +759,7 @@ export const GUEST_SIGNAL_DISPLAY: Record<
   },
   rec_pending_actions: {
     label: "Acciones recomendadas",
-    color: "var(--color-amber-400)",
+    color: "var(--color-gold-400)", /* G56·fix13 */
     icon: "list",
   },
   evt_low_engagement: {

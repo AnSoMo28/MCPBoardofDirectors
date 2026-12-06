@@ -48,6 +48,7 @@ import {
 import {
   unwrapEnvelope,
   unwrapObject,
+  unwrapPydantic,
   type CulturalWire,
 } from './adaptCulturalWire';
 
@@ -280,8 +281,8 @@ export function useCulturalData(memberId?: string): CulturalDataReturn {
        proposals          → sobre {status, proposals: [...]}
      Los tools member_* NO existen en el backend — el query da 404 y
      React Query lo deja en error; el hook ya devuelve undefined. */
-  const summary = summaryQuery.data as CulturalSummary | undefined;
-  const analytics = analyticsQuery.data as CulturalAnalytics | undefined;
+  const summary = unwrapPydantic<CulturalSummary>(summaryQuery.data);
+  const analytics = unwrapPydantic<CulturalAnalytics>(analyticsQuery.data);
   const calendar = useMemo(
     () => unwrapEnvelope<CalendarItem>(calendarQuery.data, 'calendar'),
     [calendarQuery.data],

@@ -515,7 +515,7 @@ export default function FinanceOverview() {
       displayValue: formatCurrency(data.total_revenue ?? 0),
       trend: data.revenue_change_pct,
       icon: <DollarSign className="w-5 h-5" />,
-      color: CHART_PALETTE.gold,
+      color: (data.revenue_change_pct ?? 0) >= 0 ? "var(--color-emerald-400)" : "var(--color-amber-400)", /* G56·fix15 semáforo */
       invertTrend: false,
       spark: revSpark,
     },
@@ -525,7 +525,7 @@ export default function FinanceOverview() {
       displayValue: formatCurrency(data.total_expenses ?? 0),
       trend: data.expense_change_pct,
       icon: <TrendingDown className="w-5 h-5" />,
-      color: CHART_PALETTE.terracotta,
+      color: (data.expense_change_pct ?? 0) > 10 ? "var(--color-rose-400)" : (data.expense_change_pct ?? 0) > 0 ? "var(--color-amber-400)" : "var(--color-emerald-400)", /* G56·fix15 semáforo */
       invertTrend: true,
       spark: expSpark,
     },
@@ -535,7 +535,7 @@ export default function FinanceOverview() {
       displayValue: formatCurrency(data.net_income ?? 0),
       trend: netTrend,
       icon: <TrendingUp className="w-5 h-5" />,
-      color: CHART_PALETTE.teal,
+      color: (data.net_income ?? 0) > 0 ? "var(--color-emerald-400)" : "var(--color-rose-400)", /* G56·fix15 semáforo */
       invertTrend: false,
       spark: netSpark,
     },
@@ -545,7 +545,7 @@ export default function FinanceOverview() {
       displayValue: formatPercent(data.profit_margin ?? 0),
       trend: marginTrend,
       icon: <Percent className="w-5 h-5" />,
-      color: CHART_PALETTE.sage,
+      color: (data.profit_margin ?? 0) >= 15 ? "var(--color-emerald-400)" : (data.profit_margin ?? 0) >= 10 ? "var(--color-amber-400)" : "var(--color-rose-400)", /* G56·fix15 semáforo */
       invertTrend: false,
       spark: null,
     },

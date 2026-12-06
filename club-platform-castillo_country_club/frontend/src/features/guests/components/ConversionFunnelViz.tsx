@@ -24,7 +24,7 @@ import type {
 const STAGE_COLORS = [
   "var(--color-teal-400)",
   "var(--color-teal-300)",
-  "var(--color-amber-400)",
+  "var(--color-gold-400)", /* G56·fix13 */
   "var(--color-gold-400)",
   "var(--color-emerald-400)",
 ];
@@ -33,7 +33,7 @@ const STAGE_COLORS = [
 
 function getVsBenchmarkColor(vs: number): string {
   if (vs >= 0) return "var(--color-emerald-400)";
-  if (vs >= -2) return "var(--color-amber-400)";
+  if (vs >= -2) return "var(--color-gold-400)"; /* G56·fix13 */
   return "var(--color-rose-400)";
 }
 

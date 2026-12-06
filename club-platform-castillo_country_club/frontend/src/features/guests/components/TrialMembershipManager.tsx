@@ -322,7 +322,7 @@ export default function TrialMembershipManager() {
       {/* ── Stats Row ── */}
       <div className="trial-mgr__stats">
         <StatCard label="Activos" value={String(stats.active)} colorVar="var(--trial-mgr-emerald)" icon={Sparkles} />
-        <StatCard label="Por expirar" value={String(stats.expiringSoon)} colorVar="var(--trial-mgr-amber)" icon={AlertTriangle} />
+        <StatCard label="Por expirar" value={String(stats.expiringSoon)} colorVar="var(--trial-mgr-attention)" /* G56·fix13 */ icon={AlertTriangle} />
         <StatCard label="Convertidos" value={String(stats.converted)} colorVar="var(--trial-mgr-gold)" icon={UserCheck} />
         <StatCard label="Conversión" value={`${stats.conversionRate.toFixed(0)}%`} colorVar="var(--trial-mgr-teal)" icon={ChevronRight} />
       </div>

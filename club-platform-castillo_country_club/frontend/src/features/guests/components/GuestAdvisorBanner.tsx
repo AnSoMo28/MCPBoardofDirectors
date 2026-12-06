@@ -54,7 +54,7 @@ interface GuestAdvisorBannerProps {
 const LAYER_CONFIG = {
   macro:        { label: "Funnel",       color: "var(--gst-adv-terracotta)" },
   lifecycle:    { label: "Pipeline",     color: "var(--gst-adv-teal)" },
-  utilization:  { label: "Optimización", color: "var(--gst-adv-amber)" },
+  utilization:  { label: "Optimización", color: "var(--gst-adv-attention)" }, /* G56·fix13 */
   cross_domain: { label: "Cross-domain", color: "var(--gst-adv-gold)" },
 } as const;
 

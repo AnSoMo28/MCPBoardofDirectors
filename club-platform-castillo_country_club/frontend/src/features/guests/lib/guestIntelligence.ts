@@ -94,7 +94,7 @@ const TEMPERATURE_THRESHOLDS: ReadonlyArray<{
   readonly color: string;
 }> = [
   { min: 90, label: "blazing", color: "var(--color-rose-400)" },
-  { min: 70, label: "hot", color: "var(--color-amber-400)" },
+  { min: 70, label: "hot", color: "var(--color-gold-400)" },
   { min: 50, label: "warm", color: "var(--color-gold-400)" },
   { min: 30, label: "cool", color: "var(--color-teal-400)" },
   { min: 10, label: "cold", color: "var(--color-silver-400)" },

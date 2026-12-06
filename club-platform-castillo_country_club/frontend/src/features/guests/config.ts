@@ -189,7 +189,7 @@ export const GUEST_PIPELINE_STAGE_DEFS: readonly PipelineStageDef[] = [
     label: "Trial activo",
     labelKey: "guest.pipeline.trial_active",
     step: 2,
-    color: "var(--color-amber-400)",
+    color: "var(--color-gold-400)", /* G56·fix13 */
     description: "En período de prueba activo",
     ariaLabel: "Etapa: período de prueba activo",
   },

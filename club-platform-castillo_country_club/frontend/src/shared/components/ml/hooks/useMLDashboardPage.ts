@@ -25,8 +25,8 @@ export function useMLDashboardPage() {
   const churnQuery = useMCPQuery<{ report: ChurnMLReport }>(
     "ml_intelligence", "get_churn_ml_scores", {}, { staleTime: 120_000 },
   );
-  const segmentQuery = useMCPQuery<{ segmentation: MemberSegmentation }>(
-    "ml_intelligence", "get_member_segments", {}, { staleTime: 120_000 },
+  const segmentQuery = useMCPQuery<{ report: MemberSegmentation; segmentation?: MemberSegmentation }>(
+    "ml_intelligence", "get_member_segments", {}, { staleTime: 120_000 }, // G56·fix14 — el backend manda `report`; `segmentation` es la clave de los mocks dev
   );
   const modelHealthQuery = useMCPQuery<{ report: ModelHealthReport }>(
     "ml_intelligence", "get_model_health", {}, { staleTime: 120_000 },
@@ -40,7 +40,7 @@ export function useMLDashboardPage() {
   const anomalyData = anomalyQuery.data?.report ?? null;
   const revenueData = revenueQuery.data?.forecast ?? null;
   const churnData = churnQuery.data?.report ?? null;
-  const segmentData = segmentQuery.data?.segmentation ?? null;
+  const segmentData = segmentQuery.data?.report ?? segmentQuery.data?.segmentation ?? null;
   const modelHealthData = modelHealthQuery.data?.report ?? null;
   const demandData = demandQuery.data?.forecast ?? null;
 

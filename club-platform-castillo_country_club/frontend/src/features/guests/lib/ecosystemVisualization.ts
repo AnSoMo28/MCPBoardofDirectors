@@ -156,17 +156,17 @@ const CLUSTER_POSITIONS: Record<GuestPipelineStage, { readonly nx: number; reado
 const STAGE_HEX_COLORS: Record<GuestPipelineStage, string> = {
   registered:   "#7a7570",
   first_visit:  "#4ecdc4",
-  trial_active: "#f5a623",
+  trial_active: "#C9A96E",  // G56·fix13 — antes #f5a623 (amarillo vivo)
   ready:        "#2ecc71",
-  converted:    "#d4a853",
+  converted:    "#C9A96E",  // G56·fix13 — antes #d4a853
   dormant:      "#e74c3c",
 } as const;
 
 const NODE_TYPE_COLORS: Record<EcosystemNodeType, string> = {
   stage_anchor:    "#ffffff",
-  guest_quickwin:  "#d4a853",
+  guest_quickwin:  "#C9A96E",  // G56·fix13 — antes #d4a853
   guest_referrer:  "#4ecdc4",
-  guest_proposal:  "#ffa726",
+  guest_proposal:  "#C9A96E",  // G56·fix13 — antes #ffa726 (amarillo vivo)
 } as const;
 
 /** Max individual guest nodes per category. */

@@ -46,21 +46,57 @@ interface HourRange {
   end: number;
 }
 
+/**
+ * Parse a single peak-hours token into an HourRange (G56 · fix 12).
+ *
+ * The backend (facility_management_repo) sends standalone hours
+ * ("08:00") — NOT ranges. The original parser assumed
+ * "HH:MM-HH:MM" and did `range.split("-")[1].split(":")` →
+ * endStr undefined → TypeError: Cannot read properties of
+ * undefined (reading 'split'). Dev-mode mocks send "06:00 – 09:00"
+ * (en-dash with spaces) and even "09:00 – 12:00, 15:00 – 18:00"
+ * inside a single token. All shapes must degrade, never crash:
+ *   - "08:00"          → { 8, 9 }   (single hour → +1h window)
+ *   - "06:00-09:00"    → { 6, 9 }   (classic range)
+ *   - "06:00 – 09:00"  → { 6, 9 }   (en-dash with spaces)
+ *   - "Sin patrón..."  → { 0, 0 }   (unparseable → empty window)
+ */
+function parsePeakHourToken(token: string): HourRange {
+  // Normalize separators: en-dash/em-dash and stray spaces → "-"
+  const normalized = token.replace(/[–—]/g, "-").replace(/\s+/g, "");
+  const parts = normalized.split("-").filter((p) => p.length > 0);
+
+  const parseHour = (raw: string | undefined): number => {
+    if (raw === undefined) return -1;
+    const h = parseInt(raw.split(":")[0] ?? "", 10);
+    return Number.isFinite(h) ? h : -1;
+  };
+
+  if (parts.length === 0) return { start: 0, end: 0 };
+  if (parts.length === 1) {
+    // Standalone hour "08:00" → one-hour window
+    const start = parseHour(parts[0]);
+    if (start < 0) return { start: 0, end: 0 };
+    return { start, end: Math.min(start + 1, 24) };
+  }
+  // Range "HH:MM-HH:MM" (possibly multi-range — take the first)
+  const start = parseHour(parts[0]);
+  const end = parseHour(parts[1]);
+  if (start < 0 || end < 0) return { start: 0, end: 0 };
+  if (end <= start) return { start, end: start + 1 };
+  return { start, end };
+}
+
 function parsePeakHours(peakHours: string[]): HourRange[] {
-  return peakHours.map((range) => {
-    const [startStr, endStr] = range.split("-");
-    return {
-      start: parseInt(startStr.split(":")[0], 10),
-      end: parseInt(endStr.split(":")[0], 10),
-    };
-  });
+  return peakHours.map((range) => parsePeakHourToken(range));
 }
 
 function determinePeakTime(peakHours: string[]): string {
   if (peakHours.length === 0) return "—";
   const ranges = parsePeakHours(peakHours);
-  // Return midpoint of the first peak range
-  const first = ranges[0];
+  // Return midpoint of the first peak range (skip unparseable tokens)
+  const first = ranges.find((r) => r.end > r.start);
+  if (!first) return "—";
   const midHour = Math.round((first.start + first.end) / 2);
   return `${midHour.toString().padStart(2, "0")}:00`;
 }
@@ -81,6 +117,8 @@ function computeTimeOfDayFactor(
   let factor = 0;
 
   for (const range of ranges) {
+    // Unparseable token ("Sin patrón claro") → empty window → skip
+    if (range.end <= range.start) continue;
     if (currentHour >= range.start && currentHour < range.end) {
       // Currently in peak → strong positive (max +15)
       const progress = (currentHour - range.start) / Math.max(range.end - range.start, 1);

@@ -9,7 +9,7 @@
 //
 // The canvas communicates urgency pre-verbally:
 //   calm: gentle drift, warm gold
-//   alert: faster movement, amber pulse
+//   alert: faster movement, teal pulse (G56·fix13 — sin amarillo)
 //   critical: red vibration, urgency
 //   celebration: rising golden particles
 //
@@ -56,20 +56,17 @@ interface Particle {
 // §2 — CONSTANTS
 // ═══════════════════════════════════════════════════════════
 
-// G55 · fix 10 — paleta re-tokenizada al design system (Silver
-// Tide, globals.css). Antes: hex crudos fuera de paleta (#d4a853,
-// #ffa726, #ff6b6b…) — los orbes flotaban como bolas AMARILLAS
-// saturadas, incongruentes con el resto de las pestañas (gold
-// apagado #C9A96E como acento). Mapeo temperatura→token:
-//   blazing → rose-500 · hot → amber-400 (=gold-500 #D4A840)
+// G56 · fix 13 — el amarillo ELIMINADO de los orbes. La G55
+// re-tokenizó pero dejó hot → amber-400 (#D4A840), que ES el
+// amarillo saturado — los orbes seguían flotando como burbujas
+// amarillas. El propietario lo pidió explícito: fuera. Mapeo
+// nuevo (sin amarillo en toda la rampa):
+//   blazing → rose-500 · hot → gold-400 (acento de la casa)
 //   warm → gold-400 · cool → teal-400
 //   cold/frozen → silver-500/silver-600
-// Valores = los MISMOS hex que declaran los tokens (canvas no
-// resuelve var(--…) al pintar por frame; leer el computed style
-// por partícula costaría más que el efecto).
 const MODE_ACCENT_COLORS: Record<GuestDashboardMode, string> = {
   calm: "rgba(201, 169, 110, 0.3)", // --color-gold-400 #C9A96E
-  alert: "rgba(212, 168, 64, 0.3)", // --color-amber-400 #D4A840
+  alert: "rgba(42, 154, 181, 0.3)", // --color-teal-400 #2A9AB5 (ya no amber)
   critical: "rgba(196, 100, 112, 0.3)", // --color-rose-400 #C46470
   celebration: "rgba(201, 169, 110, 0.4)", // --color-gold-400
 };
@@ -77,7 +74,7 @@ const MODE_ACCENT_COLORS: Record<GuestDashboardMode, string> = {
 
 const TEMPERATURE_COLORS: Record<GuestTemperatureLabel, string> = {
   blazing: "#D64457", // --color-rose-500
-  hot: "#D4A840",     // --color-amber-400
+  hot: "#C9A96E",     // --color-gold-400 (G56·fix13: el tono amarillo previo fue eliminado)
   warm: "#C9A96E",    // --color-gold-400
   cool: "#2A9AB5",    // --color-teal-400
   cold: "#6B7585",    // --color-silver-500

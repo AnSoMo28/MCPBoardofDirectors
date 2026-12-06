@@ -1,9 +1,98 @@
 # MASTER_BASE.md — Session Startup & Work Protocol
 ## Castillo Country Club · Intelligence Platform 2027
 ### Level 6+ Agency · Apple/Xiaomi Production Grade
-### Version: 9.55 · Generación G55 (FIX · ESTABILIZACIÓN DEL FRONTEND REAL — los 5 hallazgos del propietario cerrados con causa raíz unificada: EL SEAM MCP SIN TEST DE CONTRATO. (6) Documents: DocumentCard crasheaba en config.color — el backend envía document_type (model Document) y el frontend leía type; adapter en el hook (adaptDocument.ts) + fallback defensivo en la card + 9 tests de contrato que congelan el wire. (7) Cultural: data.proposals.map reventaba — el hook tipaba los sobres {status,<clave>:[...]} como arrays planos Y llamaba a 6 tools que NO EXISTEN en el backend; ahora llama a los manage_*(action:list) reales, desenvuelve cada sobre (adaptCulturalWire.ts) y el dashboard guarda con Array.isArray + 11 tests. (8) Facilities: TDZ FAC_OCCUPANCY_CRITICAL — ciclo config↔reglas; señales movidas al módulo hoja facilitiesSignals.ts (re-export compat) + 5 tests de regresión que importan por AMBAS entradas del grafo. (9) Wellness: charAt sobre undefined — el tipo decía FamilyBrief pero el dev-mock servía familyName camelCase; contrato congelado + guard (name ?? "?") + 6 tests (deuda C3h cerrada para wellness). (10) Guests: orbes flotantes amarillos fuera de paleta — GuestAmbientCanvas re-tokenizado a Silver Tide (gold-400 #C9A96E, rose-500, teal-400, silver), 4 hex crudos del dashboard y 8 fallbacks de GuestList.css alineados a globals.css, reduced-motion intacto. Guardianes re-baselineados mismo-PR (regla de la casa): vitest 539→570 (+31 tests de contrato, floor sube) · guardian 15087→15077 (−10) · eslint 1583→1536 (−6) · pytest 1718 INTACTO (cero backend tocado) · superficie 19/207/207 INTACTA (archivos nuevos solo en frontend, sin tocar src/club_mcp) · tsc 0 errores) · Date: 2026-12-06 · Generación G54 (CHORE · ABSORCIÓN RUN #121 + ERRATA §4 + COLA AUDITADA CONTRA EL ÁRBOL — el chore G53 (0103 · 297eb30 · CI 5/5 · 3m 52s · primera corrida) queda absorbido: la suite 1718 re-validada sin cambios de código, MC 13/13 v9.53, la era Ola 7 contabilizada (7.1 #118 · 7.2 #119 · 7.3 #120 · absorción #121 — cuatro verdes en primera corrida) · ERRATA corregida en la guía: la fila 7.1 de §4 había quedado sin celda de vanguardia y la 7.2 arrastraba la de 7.1 como celda extra (defecto de inserción G53 que MC no caza porque audita masters — tabla §4 ahora 19 filas × 5 celdas exactas) · COLA AUDITADA CONTRA EL ÁRBOL @ 297eb30 y registrada en §8: 4ª ventana H-4 (master @ 9b0f3ea, la Ola 7 completa aún no está en master — FF puro verificado, contabilidad de era) · imagen castillo-bff por construir (el compose referencia ghcr.io/ansomom28/castillo-bff:v9.51 pero el CI termina en upload dist artifact — prerrequisito del primer make arranque) · DV-011 según letra ADR-0030 (digests de ejemplo, se pinnearán en el primer despliegue real) · DV-007 verificada en su estado declarado (panel entrega comandos offline por diseño)) · Date: 2026-12-05
+### Version: 9.56 · Generación G56 (FIX · LA SEGUNDA RONDA DE ESTABILIZACIÓN — los 5 hallazgos del SEGUNDO recorrido del propietario cerrados, misma familia que la G55: EL SEAM DE OBJETOS SIN TEST DE CONTRATO. (11) Cultural: rule1_diversity reventaba en cats.length — el except del agente responde {status:'error'} SIN los arrays y el cast ciego as CulturalAnalytics lo dejaba pasar; unwrapPydantic en adaptCulturalWire.ts devuelve undefined ante el sobre de error + 9 tests de contrato con ambos wires serializados. (12) Facilities: parsePeakHours asumía rangos HH:MM-HH:MM pero el repo manda horas SUELTAS ['08:00'] — split('-')[1] undefined → TypeError reading 'split'; parser tolerante a hora suelta/en-dash de los mocks/multi-rango/'Sin patrón claro' + 8 tests. (13) Guests: las burbujas amarillas PERSISTÍAN — la G55 mapeó hot → amber-400 #D4A840 que ES el amarillo saturado; el amarillo queda ELIMINADO de toda la feature (canvas TEMPERATURE_COLORS/MODE_ACCENT, 15 archivos CSS/TS, ecosystemVisualization) + freezer test que recorre el árbol de guests y falla si el token amber o sus hex vuelven a aparecer (5 tests). (14) ML: drift_reports is not iterable — get_model_health manda el reporte bajo la clave 'report' y useModelHealthPanel leía query.data plano; el ExecutiveDashboard leía 4 claves FANTASMA (revenue_forecast/churn_report/anomaly_report/quality_report — el backend manda forecast/report) — por eso la inteligencia proactiva solo aparecía en algunas pestañas; get_member_segments manda 'report' y el hook leía 'segmentation' (pestaña Miembros vacía) + 6 tests que congelan las claves reales. (15) Finanzas: la página no hablaba el semáforo — el vignette ambiental tenía el dorado hardcodeado en globals.css (solo animaba opacidad, ignorando el --ambient-primary que useAmbientState sincroniza según el health score) y los KPI acentuaban terracotta/sage decorativos fijos; ahora VERDE=todo bien · ÁMBAR=transición · ROJO=malo: vignette leyendo --ambient-primary (color-mix), KPIs coloreados por el dato (margen ≥15 verde / 10-15 ámbar / <10 rojo · gastos >10% rojo · neto negativo rojo), LivingPulseBar ya hablaba el semáforo (intacta). Guardianes medidos mismo-PR: vitest 570→598 (+28 tests de contrato, floor sube) · eslint 1536 EXACTO (archivos nuevos a cero — regla de la casa; 2 aserciones innecesarias del test cultural limpiadas en el acto) · guardian 15077 EXACTO · pytest 1718 INTACTO (cero backend tocado) · superficie 19/207/207 INTACTA (archivos nuevos solo en frontend) · tsc 0 · build ✓ · verify:build-css ✓) · Date: 2026-12-06 · Generación G55 (FIX · FIX · ESTABILIZACIÓN DEL FRONTEND REAL — los 5 hallazgos del propietario cerrados con causa raíz unificada: EL SEAM MCP SIN TEST DE CONTRATO. (6) Documents: DocumentCard crasheaba en config.color — el backend envía document_type (model Document) y el frontend leía type; adapter en el hook (adaptDocument.ts) + fallback defensivo en la card + 9 tests de contrato que congelan el wire. (7) Cultural: data.proposals.map reventaba — el hook tipaba los sobres {status,<clave>:[...]} como arrays planos Y llamaba a 6 tools que NO EXISTEN en el backend; ahora llama a los manage_*(action:list) reales, desenvuelve cada sobre (adaptCulturalWire.ts) y el dashboard guarda con Array.isArray + 11 tests. (8) Facilities: TDZ FAC_OCCUPANCY_CRITICAL — ciclo config↔reglas; señales movidas al módulo hoja facilitiesSignals.ts (re-export compat) + 5 tests de regresión que importan por AMBAS entradas del grafo. (9) Wellness: charAt sobre undefined — el tipo decía FamilyBrief pero el dev-mock servía familyName camelCase; contrato congelado + guard (name ?? "?") + 6 tests (deuda C3h cerrada para wellness). (10) Guests: orbes flotantes amarillos fuera de paleta — GuestAmbientCanvas re-tokenizado a Silver Tide (gold-400 #C9A96E, rose-500, teal-400, silver), 4 hex crudos del dashboard y 8 fallbacks de GuestList.css alineados a globals.css, reduced-motion intacto. Guardianes re-baselineados mismo-PR (regla de la casa): vitest 539→570 (+31 tests de contrato, floor sube) · guardian 15087→15077 (−10) · eslint 1583→1536 (−6) · pytest 1718 INTACTO (cero backend tocado) · superficie 19/207/207 INTACTA (archivos nuevos solo en frontend, sin tocar src/club_mcp) · tsc 0 errores) · Date: 2026-12-06 · Generación G54 (CHORE · ABSORCIÓN RUN #121 + ERRATA §4 + COLA AUDITADA CONTRA EL ÁRBOL — el chore G53 (0103 · 297eb30 · CI 5/5 · 3m 52s · primera corrida) queda absorbido: la suite 1718 re-validada sin cambios de código, MC 13/13 v9.53, la era Ola 7 contabilizada (7.1 #118 · 7.2 #119 · 7.3 #120 · absorción #121 — cuatro verdes en primera corrida) · ERRATA corregida en la guía: la fila 7.1 de §4 había quedado sin celda de vanguardia y la 7.2 arrastraba la de 7.1 como celda extra (defecto de inserción G53 que MC no caza porque audita masters — tabla §4 ahora 19 filas × 5 celdas exactas) · COLA AUDITADA CONTRA EL ÁRBOL @ 297eb30 y registrada en §8: 4ª ventana H-4 (master @ 9b0f3ea, la Ola 7 completa aún no está en master — FF puro verificado, contabilidad de era) · imagen castillo-bff por construir (el compose referencia ghcr.io/ansomom28/castillo-bff:v9.51 pero el CI termina en upload dist artifact — prerrequisito del primer make arranque) · DV-011 según letra ADR-0030 (digests de ejemplo, se pinnearán en el primer despliegue real) · DV-007 verificada en su estado declarado (panel entrega comandos offline por diseño)) · Date: 2026-12-06
 ### Source: G8 + Serie B1-B6 (504b53d: migración MCP real · 207 tools ·
 ###          gate CSS post-build P0) + Self-Audit G9 (#74-#82 → CHECKPOINT §0.3)
+
+## CHANGELOG fix G56 (v9.55 → v9.56) — LA SEGUNDA RONDA DE ESTABILIZACIÓN
+El propietario volvió a recorrer la plataforma tras la G55 y reportó
+5 defectos nuevos. Trazados contra el árbol @ 709af85, los 5 comparten
+la MISMA familia que la ronda anterior — ahora en los wires de OBJETO:
+la G55 selló el seam de las LISTAS (sobres {status, <clave>:[...]}),
+pero los Pydantic planos y las claves anidadas seguían viajando sin
+contrato. Esta generación los cierra y congela.
+
+(11) CULTURAL — TypeError: Cannot read properties of undefined
+    (reading 'length') en rule1_diversity. El except de
+    get_cultural_analytics responde el sobre mínimo
+    {"status":"error","message":...} SIN ningún array; el hook hacía
+    cast ciego analyticsQuery.data as CulturalAnalytics — objeto
+    truthy que pasaba el guard !analytics y cats.length reventaba.
+    Cura: unwrapPydantic<T> en adaptCulturalWire.ts (sobre de error
+    → undefined; objeto success → tal cual; sin status → mocks dev
+    tal cual) conectado en useCulturalData para summary Y analytics.
+    +9 tests de contrato con ambos wires serializados reales.
+
+(12) FACILITIES — TypeError: Cannot read properties of undefined
+    (reading 'split') en parsePeakHours. El repo
+    (facility_management_repo.py:866) manda peak_hours como horas
+    SUELTAS ["08:00","18:00"] — no rangos; el parser hacía
+    range.split("-")[1].split(":") → endStr undefined. Los mocks dev
+    mandan OTRO formato distinto ("06:00 – 09:00" con en-dash, e
+    incluso multi-rango en un token). Cura: parsePeakHourToken
+    tolerante — hora suelta → ventana de 1h; en-dash normalizado;
+    multi-rango toma el primero; "Sin patrón claro" → ventana vacía
+    que computeTimeOfDayFactor salta. +8 tests (backend + mocks +
+    regresión del crash + rango clásico).
+
+(13) GUESTS — las burbujas amarillos que el propietario pidió
+    ELIMINAR seguían flotando. La G55 re-tokenizó el canvas pero
+    mapeó hot → amber-400 (#D4A840) — que ES el amarillo saturado.
+    El amarillo queda ELIMINADO de TODA la feature: TEMPERATURE_COLORS
+    hot→gold-400, MODE_ACCENT alert→teal-400, guestIntelligence hot→
+    gold-400, 15 archivos CSS (variables --*-amber → --*-attention con
+    gold-400, fallbacks #f5a623/#d4a853/#ffa726/rgba(255,167,38) →
+    tokens de la casa), ecosystemVisualization (trial_active, guest_
+    proposal, converted, guest_quickwin) y constants/config/Conversion
+    FunnelViz/GuestAnalytics. +5 tests: la rampa sin amber Y un
+    FREEZER que recorre el árbol de guests y falla si el token amber
+    o sus hex saturados vuelan a aparecer en código vivo.
+
+(14) ML — TypeError: report.drift_reports is not iterable + la
+    inteligencia proactiva que solo salía en algunas pestañas. Tres
+    key-mismatches: (a) get_model_health manda el reporte bajo la
+    clave 'report' ({status, message, models, report}) y
+    useModelHealthPanel consumía query.data plano → driftMap
+    reventaba; (b) el ExecutiveDashboard leía revenue_forecast/
+    churn_report/anomaly_report/quality_report — 4 claves FANTASMA
+    que el backend NUNCA envió (manda forecast/report) → la
+    Inteligencia Predictiva quedaba en null salvo donde otro
+    componente leía bien; (c) get_member_segments manda 'report' y
+    useMLDashboardPage leía 'segmentation' → pestaña Miembros vacía.
+    Cura: unwrap con fallback (report ?? model_health para los mocks
+    dev), las 4 claves corregidas, segmentation ?? report. +6 tests
+    que congelan las claves REALES de los 6 tools ml_intelligence.
+
+(15) FINANZAS — la paleta no hablaba el semáforo (pedido explícito
+    del propietario: verde=todo bien, rojo=malo, amarillo=
+    transición). Dos defectos: el vignette ambiental que tiñe toda
+    la página tenía el dorado #C9A96E hardcodeado en globals.css y
+    solo animaba opacidad — ignoraba el --ambient-primary que
+    useAmbientState ya sincroniza según el health score (verde/
+    ámbar/rojo); y los KPI acentuaban terracotta/sage decorativos
+    fijos. Cura: el vignette respira el semáforo (color-mix con
+    var(--ambient-primary, dorado-default para páginas sin ambient
+    engine)); los 4 KPIs hablan el dato (ingresos: trend≥0 verde/
+    ámbar · gastos: >10% rojo / >0 ámbar / ≤0 verde · neto: >0
+    verde / ≤0 rojo · margen: ≥15 verde / 10-15 ámbar / <10 rojo);
+    Utilización Ppto ya estaba en semáforo y la LivingPulseBar ya
+    hablaba el semáforo — intactas.
+
+Guardianes (medidos en sandbox @ 709af85+0106, misma mecánica de
+siempre): vitest 570 → 598 (floor sube a 598, mismo-PR) · eslint
+1536 EXACTO (los archivos nuevos nacen a cero — regla de la casa;
+    las 2 aserciones innecesarias del test cultural se limpiaron en
+    el acto) · guardian 15077 EXACTO (ediciones dentro de archivos
+    existentes) · pytest 1718 INTACTO — cero líneas de backend
+    tocadas · superficie 19/207/207 INTACTA — los 4 archivos nuevos
+    son tests de frontend · tsc 0 · build ✓ · verify:build-css ✓.
+
+La lección al registro: el seam tiene DOS generaciones — la de las
+LISTAS (G55) y la de los OBJETOS (G56). Un test de contrato por
+wire, sin excepción: si el backend envía un Pydantic plano, un sobre
+anidado o una hora suelta, el frontend lo CONGELA como es, no como
+le gustaría que fuera.
 
 ## CHANGELOG fix G55 (v9.54 → v9.55) — LA ESTABILIZACIÓN DEL FRONTEND REAL
 El propietario recorrió la plataforma en su máquina (Windows ·
@@ -2464,7 +2553,7 @@ Estado P2-C3 / gate B0          CHECKPOINT        §3.6 + §14 (G8)
 
 ---
 
-END OF MASTER_BASE.md v9.55 · Generación G55 (sincronizada con
+END OF MASTER_BASE.md v9.56 · Generación G56 (sincronizada con
 MASTER_CHECKPOINT.md v9.40 y MASTER_CHECKLIST.md v9.40
 
 

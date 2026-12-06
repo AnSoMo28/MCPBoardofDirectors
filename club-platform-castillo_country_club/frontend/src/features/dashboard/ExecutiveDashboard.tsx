@@ -178,25 +178,25 @@ export default function ExecutiveDashboard() {
   );
 
   /* ── Layer 1: On-demand ML Predictive Intelligence ──── */
-  const revenueForecastQ = useMCPQuery<{ revenue_forecast: import("@/shared/mocks/contracts").RevenueForecast | null }>(
+  const revenueForecastQ = useMCPQuery<{ forecast: import("@/shared/mocks/contracts").RevenueForecast | null }>(/* G56·fix14 — el backend manda `forecast` */
     "ml_intelligence",
     "get_revenue_forecast",
     {},
     { enabled: showPredictive, staleTime: 300_000 },
   );
-  const churnMLQ = useMCPQuery<{ churn_report: import("@/shared/mocks/contracts").ChurnMLReport | null }>(
+  const churnMLQ = useMCPQuery<{ report: import("@/shared/mocks/contracts").ChurnMLReport | null }>(/* G56·fix14 — el backend manda `report` */
     "ml_intelligence",
     "get_churn_ml_scores",
     {},
     { enabled: showPredictive, staleTime: 120_000 },
   );
-  const anomalyMLQ = useMCPQuery<{ anomaly_report: import("@/shared/mocks/contracts").AnomalyReport | null }>(
+  const anomalyMLQ = useMCPQuery<{ report: import("@/shared/mocks/contracts").AnomalyReport | null }>(/* G56·fix14 — el backend manda `report` */
     "ml_intelligence",
     "get_anomaly_report",
     {},
     { enabled: showPredictive, staleTime: 120_000 },
   );
-  const dataQualityQ = useMCPQuery<{ quality_report: import("@/shared/mocks/contracts").DataQualityReport | null }>(
+  const dataQualityQ = useMCPQuery<{ report: import("@/shared/mocks/contracts").DataQualityReport | null }>(/* G56·fix14 — el backend manda `report` */
     "ml_intelligence",
     "get_data_quality_report",
     {},
@@ -858,10 +858,10 @@ export default function ExecutiveDashboard() {
                   />
                 )}
                 <PredictiveIntelligenceFeed
-                  revenueForecast={revenueForecastQ.data?.revenue_forecast ?? null}
-                  churnReport={churnMLQ.data?.churn_report ?? null}
-                  anomalyReport={anomalyMLQ.data?.anomaly_report ?? null}
-                  dataQuality={dataQualityQ.data?.quality_report ?? null}
+                  revenueForecast={revenueForecastQ.data?.forecast ?? null}
+                  churnReport={churnMLQ.data?.report ?? null}
+                  anomalyReport={anomalyMLQ.data?.report ?? null}
+                  dataQuality={dataQualityQ.data?.report ?? null}
                   onNavigateToML={() => navigate("/admin/ml")}
                 />
               </div>

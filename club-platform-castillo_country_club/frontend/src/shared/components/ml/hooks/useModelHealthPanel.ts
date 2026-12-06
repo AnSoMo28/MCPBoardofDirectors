@@ -20,13 +20,22 @@ export function useModelHealthPanel() {
     setShouldFetch(true);
   }, []);
 
-  const report = query.data ?? null;
+  /* ── Wire unwrap (G56 · fix 14) ──
+     get_model_health responde {status, message, models, report:{…}} —
+     el ModelHealthReport REAL vive bajo `report`. El hook consumía
+     query.data plano: drift_reports era undefined →
+     "report.drift_reports is not iterable". Los mocks dev usan la
+     clave `model_health` — se acepta como fallback. */
+  const raw = query.data as
+    | { report?: ModelHealthReport; model_health?: ModelHealthReport }
+    | undefined;
+  const report = raw?.report ?? raw?.model_health ?? null;
 
   /* ── Drift report lookup map ── */
   const driftMap = useMemo(() => {
     if (!report) return new Map();
     const map = new Map<string, (typeof report.drift_reports)[number]>();
-    for (const d of report.drift_reports) {
+    for (const d of report.drift_reports ?? []) {
       map.set(d.model_name, d);
     }
     return map;

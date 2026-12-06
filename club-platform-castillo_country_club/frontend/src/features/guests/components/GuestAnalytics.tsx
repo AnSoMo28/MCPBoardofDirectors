@@ -86,7 +86,7 @@ const PRIVILEGE_HEX: Record<string, string> = {
   golf: CHART_PALETTE.sage,
   spa: CHART_PALETTE.rose,
   kids_area: CHART_PALETTE.silver,
-  social_events: CHART_PALETTE.amber,
+  social_events: CHART_PALETTE.gold, /* G56·fix13 */
 };
 
 const EVENT_TYPE_HEX: Record<string, string> = {
@@ -100,7 +100,7 @@ const EVENT_TYPE_HEX: Record<string, string> = {
 };
 
 const TRIAL_STATUS_HEX: Record<string, string> = {
-  pending_approval: CHART_PALETTE.amber,
+  pending_approval: CHART_PALETTE.gold, /* G56·fix13 */
   approved: CHART_PALETTE.teal,
   active: CHART_PALETTE.emerald,
   expired: CHART_PALETTE.silver,
@@ -182,7 +182,7 @@ function computeQuickInsights(data: GuestAnalyticsData): readonly QuickInsight[]
     insights.push({
       id: "trials-expiring",
       icon: AlertTriangle,
-      color: "var(--gst-analytics-amber)",
+      color: "var(--gst-analytics-attention)", /* G56·fix13 */
       title: "Trials por expirar",
       value: `${data.trials_expiring_soon} en los próximos 3 días`,
     });
