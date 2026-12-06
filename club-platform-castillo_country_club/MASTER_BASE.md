@@ -1,9 +1,92 @@
 # MASTER_BASE.md — Session Startup & Work Protocol
 ## Castillo Country Club · Intelligence Platform 2027
 ### Level 6+ Agency · Apple/Xiaomi Production Grade
-### Version: 9.54 · Generación G54 (CHORE · ABSORCIÓN RUN #121 + ERRATA §4 + COLA AUDITADA CONTRA EL ÁRBOL — el chore G53 (0103 · 297eb30 · CI 5/5 · 3m 52s · primera corrida) queda absorbido: la suite 1718 re-validada sin cambios de código, MC 13/13 v9.53, la era Ola 7 contabilizada (7.1 #118 · 7.2 #119 · 7.3 #120 · absorción #121 — cuatro verdes en primera corrida) · ERRATA corregida en la guía: la fila 7.1 de §4 había quedado sin celda de vanguardia y la 7.2 arrastraba la de 7.1 como celda extra (defecto de inserción G53 que MC no caza porque audita masters — tabla §4 ahora 19 filas × 5 celdas exactas) · COLA AUDITADA CONTRA EL ÁRBOL @ 297eb30 y registrada en §8: 4ª ventana H-4 (master @ 9b0f3ea, la Ola 7 completa aún no está en master — FF puro verificado, contabilidad de era) · imagen castillo-bff por construir (el compose referencia ghcr.io/ansomom28/castillo-bff:v9.51 pero el CI termina en upload dist artifact — prerrequisito del primer make arranque) · DV-011 según letra ADR-0030 (digests de ejemplo, se pinnearán en el primer despliegue real) · DV-007 verificada en su estado declarado (panel entrega comandos offline por diseño)) · Date: 2026-12-05
+### Version: 9.55 · Generación G55 (FIX · ESTABILIZACIÓN DEL FRONTEND REAL — los 5 hallazgos del propietario cerrados con causa raíz unificada: EL SEAM MCP SIN TEST DE CONTRATO. (6) Documents: DocumentCard crasheaba en config.color — el backend envía document_type (model Document) y el frontend leía type; adapter en el hook (adaptDocument.ts) + fallback defensivo en la card + 9 tests de contrato que congelan el wire. (7) Cultural: data.proposals.map reventaba — el hook tipaba los sobres {status,<clave>:[...]} como arrays planos Y llamaba a 6 tools que NO EXISTEN en el backend; ahora llama a los manage_*(action:list) reales, desenvuelve cada sobre (adaptCulturalWire.ts) y el dashboard guarda con Array.isArray + 11 tests. (8) Facilities: TDZ FAC_OCCUPANCY_CRITICAL — ciclo config↔reglas; señales movidas al módulo hoja facilitiesSignals.ts (re-export compat) + 5 tests de regresión que importan por AMBAS entradas del grafo. (9) Wellness: charAt sobre undefined — el tipo decía FamilyBrief pero el dev-mock servía familyName camelCase; contrato congelado + guard (name ?? "?") + 6 tests (deuda C3h cerrada para wellness). (10) Guests: orbes flotantes amarillos fuera de paleta — GuestAmbientCanvas re-tokenizado a Silver Tide (gold-400 #C9A96E, rose-500, teal-400, silver), 4 hex crudos del dashboard y 8 fallbacks de GuestList.css alineados a globals.css, reduced-motion intacto. Guardianes re-baselineados mismo-PR (regla de la casa): vitest 539→570 (+31 tests de contrato, floor sube) · guardian 15087→15077 (−10) · eslint 1583→1536 (−6) · pytest 1718 INTACTO (cero backend tocado) · superficie 19/207/207 INTACTA (archivos nuevos solo en frontend, sin tocar src/club_mcp) · tsc 0 errores) · Date: 2026-12-06 · Generación G54 (CHORE · ABSORCIÓN RUN #121 + ERRATA §4 + COLA AUDITADA CONTRA EL ÁRBOL — el chore G53 (0103 · 297eb30 · CI 5/5 · 3m 52s · primera corrida) queda absorbido: la suite 1718 re-validada sin cambios de código, MC 13/13 v9.53, la era Ola 7 contabilizada (7.1 #118 · 7.2 #119 · 7.3 #120 · absorción #121 — cuatro verdes en primera corrida) · ERRATA corregida en la guía: la fila 7.1 de §4 había quedado sin celda de vanguardia y la 7.2 arrastraba la de 7.1 como celda extra (defecto de inserción G53 que MC no caza porque audita masters — tabla §4 ahora 19 filas × 5 celdas exactas) · COLA AUDITADA CONTRA EL ÁRBOL @ 297eb30 y registrada en §8: 4ª ventana H-4 (master @ 9b0f3ea, la Ola 7 completa aún no está en master — FF puro verificado, contabilidad de era) · imagen castillo-bff por construir (el compose referencia ghcr.io/ansomom28/castillo-bff:v9.51 pero el CI termina en upload dist artifact — prerrequisito del primer make arranque) · DV-011 según letra ADR-0030 (digests de ejemplo, se pinnearán en el primer despliegue real) · DV-007 verificada en su estado declarado (panel entrega comandos offline por diseño)) · Date: 2026-12-05
 ### Source: G8 + Serie B1-B6 (504b53d: migración MCP real · 207 tools ·
 ###          gate CSS post-build P0) + Self-Audit G9 (#74-#82 → CHECKPOINT §0.3)
+
+## CHANGELOG fix G55 (v9.54 → v9.55) — LA ESTABILIZACIÓN DEL FRONTEND REAL
+El propietario recorrió la plataforma en su máquina (Windows ·
+backend real levantado con uv) y reportó 5 errores de runtime.
+Trazados contra el árbol @ 14224f0, los 5 comparten UNA causa
+raíz: el frontend tipa lo que el backend no envía y NADA validaba
+la costura MCP — pytest verde por un lado (forma que el backend
+envía), vitest verde por el otro (forma que el frontend supone),
+la página muere en el medio. Esta generación cierra los 5 y
+congela los contratos para que la familia entera de errores no
+vuelva a entrar muda.
+
+(6) DOCUMENTS — DocumentCard TypeError: config.color. El wire
+    real (DocumentSearchResponse → model Document) envía
+    document_type/uploaded_by/file_name; el tipo frontend declara
+    type/created_by. Adapter en useDocumentSearch (adaptDocument.ts,
+    testeable sin React) + fallback DOCUMENT_TYPE_CONFIG[doc.type]
+    ?? other en la card (un enum desconocido degrada, jamás crashea)
+    + 9 tests de contrato con el wire serializado real. Colateral
+    registrado: file_url/access_roles no viajan (botón Descargar
+    oculto por diseño del guard doc.file_url && — deuda del
+    backend por entregar, no del frontend).
+
+(7) CULTURAL — data.proposals.map is not a function. Doble
+    defecto: (a) el hook tipaba cada respuesta como array plano
+    cuando el backend SIEMPRE responde sobres {status, message,
+    <clave>: [...]}; para un objeto .length es undefined ≠ 0, el
+    guard pasaba y .map reventaba; (b) 6 de los 10 tools llamados
+    NO EXISTEN en el agente cultural (get_cultural_events etc.)
+    — los reales son manage_social_events/manage_entertainment_acts/
+    manage_cultural_program/manage_art_exhibitions con
+    action:"list" (params corregidos: sin club_id, que esos tools
+    no reciben). adaptCulturalWire.ts desenvuelve cada sobre por
+    su clave (error→lista vacía, jamás crash); el dashboard
+    guarda con Array.isArray (Steps 10/11). +11 tests.
+
+(8) FACILITIES — TDZ: Cannot access 'FAC_OCCUPANCY_CRITICAL'
+    before initialization. Ciclo de imports config↔reglas:
+    facilitiesRules importa las señales del config y las usa a
+    NIVEL DE MÓDULO (FR2.emitSignals); facilitiesAdvisorConfig
+    importa FACILITIES_RULES para registrarlas. Entrando por el
+    chunk lazy de la ruta (el orden del navegador), los exports
+    del config estaban en TDZ cuando las reglas ejecutaban su
+    body. Cura: señales al módulo HOJA facilitiesSignals.ts (cero
+    imports del feature), ambos lados importan de ahí, el config
+    las re-exporta (compat hooks/index). Vitest no lo veía porque
+    sus suites entran por las reglas — el test de regresión
+    importa por AMBAS entradas y verifica inicialización. +5 tests.
+
+(9) WELLNESS — charAt sobre undefined en WellnessFamilySelector.
+    El tipo decía FamilyBrief (name requerido) pero el dev-mock
+    servía familyName (camelCase) — name.charAt(0) sobre
+    undefined. Guard (family.name ?? "?").charAt(0) + contrato
+    congelado (7 campos snake, enums tier/status) + 6 tests. La
+    deuda C3h documentada en el propio componente queda CERRADA
+    para wellness. El mock compartido NO se toca: families (108
+    usos camelCase) es otro dominio con su propio contrato.
+
+(10) GUESTS — orbes flotantes amarillos + colores fuera de
+    paleta. GuestAmbientCanvas pintaba TEMPERATURE_COLORS con
+    hex crudos saturados (#d4a853/#ffa726/#ff6b6b...) — bolas
+    amarillas incongruentes con el gold apagado del sistema.
+    Re-tokenizado a Silver Tide (blazing→rose-500 #D64457 ·
+    hot→amber-400 #D4A840 · warm→gold-400 #C9A96E · cool→
+    teal-400 #2A9AB5 · cold/frozen→silver) con los MISMOS hex
+    que declara globals.css (canvas no resuelve var() por frame);
+    MODE_ACCENT_COLORS idem; 4 hex crudos del dashboard CSS y 8
+    fallbacks de GuestList.css alineados. prefers-reduced-motion
+    ya frenaba el rAF — verificado, intacto.
+
+Guardianes (medidos en sandbox, misma mecánica de siempre):
+vitest 539 → 570 (floor sube a 570, mismo-PR) · guardian
+15087 → 15077 (−10, ratchet baja) · eslint 1583 → 1536 (−6,
+ratchet baja) · pytest 1718 INTACTO — cero líneas de backend
+tocadas · superficie 19/207/207 INTACTA — los 7 archivos nuevos
+son todos frontend (adapters ×2, señales hoja, tests ×4) ·
+tsc 0 · build ✓ · verify:build-css ✓ (sin fugas).
+
+La lección al registro: el seam MCP era el único punto del
+sistema donde dos contratos se abrazaban sin test. Los 4
+adapters + 31 tests de contrato lo cierran con la mecánica
+exacta de la casa: congelar lo que el backend ENVÍA, no lo que
+el frontend desea.
 
 ## CHANGELOG chore G54 (v9.53 → v9.54) — RUN #121 ABSORBIDO + LA COLA AUDITADA
 El protocolo de siempre: el run verde se absorbe EN la generación
@@ -2381,7 +2464,7 @@ Estado P2-C3 / gate B0          CHECKPOINT        §3.6 + §14 (G8)
 
 ---
 
-END OF MASTER_BASE.md v9.54 · Generación G54 (sincronizada con
+END OF MASTER_BASE.md v9.55 · Generación G55 (sincronizada con
 MASTER_CHECKPOINT.md v9.40 y MASTER_CHECKLIST.md v9.40
 
 

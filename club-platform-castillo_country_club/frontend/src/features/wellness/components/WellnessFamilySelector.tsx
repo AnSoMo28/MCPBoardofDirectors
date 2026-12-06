@@ -16,9 +16,17 @@ import { Button } from "@/shared/components/ui/Button";
 import './WellnessFamilySelector.css';
 
 /**
- * P2-C3g C16 — items de family_search: FamilyBrief
- * (backend/src/club_mcp/models/family.py · 7 campos snake_case).
- * El tipo compartido (families/types, 14 campos camelCase) queda como deuda C3h.
+ * G55 · fix 9 — items de family_search: FamilyBrief REAL.
+ *
+ * El backend (family_profile.family_search → repo → FamilyBrief,
+ * models/family.py) responde SIEMPRE snake_case con name requerido:
+ *   {id, name, tier, status, member_count, engagement_score, join_date}
+ * El tipo anterior documentaba esa alineación como "deuda C3h" y
+ * mientras tanto el componente crasheaba en dev-con-backend cuando
+ * el router servía el mock camelCase (familyName en vez de name →
+ * name.charAt(0) sobre undefined). La deuda C3h queda CERRADA:
+ * el tipo es el contrato del backend, y el render se defiende con
+ * `(family.name ?? "?")` para cualquier payload residual.
  */
 interface WellnessFamilyItem {
   id: string;
@@ -129,7 +137,9 @@ export function WellnessFamilySelector({ selectedId, onSelect }: Props) {
                       : "var(--color-silver-300)",
                   }}
                 >
-                  {family.name.charAt(0)}
+                  {/* G55 · fix 9 — guard: un payload sin name degrada
+                      la inicial a "?", jamás crashea el charAt. */}
+                  {(family.name ?? "?").charAt(0)}
                 </div>
                 <div className="flex-1 min-w-0">
                   <p

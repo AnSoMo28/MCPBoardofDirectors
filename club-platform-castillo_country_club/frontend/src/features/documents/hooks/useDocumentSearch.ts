@@ -16,10 +16,40 @@ import {
 import { useSearchParams } from "react-router";
 import { keepPreviousData } from "@tanstack/react-query";
 import { useMCPQuery } from "@/shared/hooks/useMCPQuery";
+import {
+  adaptDocumentForTest as adaptDocument,
+  type DocumentWireItem,
+} from "./adaptDocument";
 import type {
-  DocumentSearchResponse,
   DocumentSearchResult,
 } from "@/features/documents/types";
+
+/* ═══════════════════════════════════════
+   Wire contract (G55 · fix 6 — crash DocumentCard)
+
+   El backend (document_intelligence_repo → DocumentSearchResponse)
+   envía cada documento con los campos del modelo Pydantic `Document`:
+   document_type / access_level / uploaded_by / file_name / …
+   El tipo frontend `Document` declara type / access_roles /
+   created_by / file_url. El drift hacía que doc.type === undefined
+   → DOCUMENT_TYPE_CONFIG[undefined] → crash en config.color.
+
+   El adapter (adaptDocument.ts, testeado por contrato en
+   documentsWireContract.test.ts) normaliza el wire UNA sola vez,
+   aquí — los componentes consumen `Document` como siempre.
+   ═══════════════════════════════════════ */
+
+interface DocumentSearchResponseWire {
+  status?: string;
+  results?: Array<{
+    document: DocumentWireItem;
+    relevance_score: number;
+    snippet: string;
+    highlighted_terms: string[];
+  }>;
+  total?: number;
+  query_time_ms?: number;
+}
 
 /* ═══════════════════════════════════════
    Types
@@ -120,7 +150,7 @@ export function useDocumentSearch(): UseDocumentSearchReturn {
 
   /* ── MCP query ── */
   const { data, isLoading, isFetching, error } =
-    useMCPQuery<DocumentSearchResponse>(
+    useMCPQuery<DocumentSearchResponseWire>(
       "document_intelligence",
       "search_documents",
       {
@@ -136,24 +166,37 @@ export function useDocumentSearch(): UseDocumentSearchReturn {
       },
     );
 
+  /* ── Wire → frontend contract (G55 · fix 6) ── */
+  const adaptedResults = useMemo<DocumentSearchResult[]>(() => {
+    const raw = data?.results;
+    if (!Array.isArray(raw)) return [];
+    return raw.map((item) => ({
+      document: adaptDocument(item.document ?? {}),
+      relevance_score: item.relevance_score ?? 0,
+      snippet: item.snippet ?? "",
+      highlighted_terms: Array.isArray(item.highlighted_terms)
+        ? item.highlighted_terms
+        : [],
+    }));
+  }, [data]);
+
   /* ── Client-side sort fallback ── */
   const results = useMemo<DocumentSearchResult[]>(() => {
-    const items = data?.results ?? [];
     switch (sortField) {
       case "date":
-        return [...items].sort(
+        return [...adaptedResults].sort(
           (a, b) =>
             new Date(b.document.updated_at).getTime() -
             new Date(a.document.updated_at).getTime(),
         );
       case "type":
-        return [...items].sort((a, b) =>
+        return [...adaptedResults].sort((a, b) =>
           a.document.type.localeCompare(b.document.type),
         );
       default:
-        return items; /* relevance — MCP default order */
+        return adaptedResults; /* relevance — MCP default order */
     }
-  }, [data, sortField]);
+  }, [adaptedResults, sortField]);
 
   const total = data?.total ?? 0;
   const hasMore = total > limit;
@@ -188,7 +231,7 @@ export function useDocumentSearch(): UseDocumentSearchReturn {
     total,
     isLoading,
     isFetching,
-    error: error as Error | null,
+    error,
     hasMore,
     loadMore,
     isLimitReached,

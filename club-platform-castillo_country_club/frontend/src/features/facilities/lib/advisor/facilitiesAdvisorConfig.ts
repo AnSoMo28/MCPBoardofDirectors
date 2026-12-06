@@ -14,25 +14,43 @@
 // ═══════════════════════════════════════════════════════════════
 
 import type {
-  AIDomain,
-} from "@/shared/types/ai-intelligence";
-import type { SeverityLevel } from "@/shared/types/domain-enums";
-
-import type {
   AdvisorConfig,
   HealthFactorDef,
-  SignalDefinition,
 } from "@/shared/lib/advisor-engine";
 
 import type { FacilitiesContext } from "./facilitiesContext";
 import { buildFacilitiesCtx } from "./facilitiesContext";
 import { FACILITIES_RULES } from "./facilitiesRules";
 
+// G55 · fix 8 — las definiciones de señales viven ahora en el
+// módulo HOJA facilitiesSignals.ts (cero imports del feature) y
+// se re-exportan desde aquí para no romper los consumers
+// existentes (hooks, index.ts). Esto rompe el ciclo
+// config↔reglas que mataba la página Facilities en runtime
+// (TDZ sobre FAC_OCCUPANCY_CRITICAL cuando el chunk lazy de la
+// ruta entraba por este archivo). Las reglas importan las
+// señales DIRECTO del módulo hoja, no de aquí.
+import {
+  FAC_COMPONENT_FAILURE,
+  FAC_COMFORT_CASCADE,
+  FAC_REVENUE_DECLINE,
+  FAC_OCCUPANCY_CRITICAL,
+  FAC_CROSS_DOMAIN_IMPACT,
+} from "./facilitiesSignals";
+
+export {
+  FAC_COMPONENT_FAILURE,
+  FAC_COMFORT_CASCADE,
+  FAC_REVENUE_DECLINE,
+  FAC_OCCUPANCY_CRITICAL,
+  FAC_CROSS_DOMAIN_IMPACT,
+};
+
 // ═══════════════════════════════════════════════════════════════
 // SECTION 1 — SIGNAL DEFINITIONS
 //
-// Signals that Facilities EMITS to other domains.
-// Other domains consume these via their consumeSignals arrays.
+// (Definitions moved to facilitiesSignals.ts — leaf module.
+//  Re-exported above for backwards compatibility.)
 //
 // Consumed by:
 //   - Global Advisor: systemic risk assessment
@@ -40,46 +58,6 @@ import { FACILITIES_RULES } from "./facilitiesRules";
 //   - Engagement Advisor: health score impact
 //   - Recommendation Advisor: alternative suggestions
 // ═══════════════════════════════════════════════════════════════
-
-export const FAC_COMPONENT_FAILURE: SignalDefinition = {
-  id: "fac_component_failure",
-  targetDomains: ["global", "engagement", "communication"] as AIDomain[],
-  defaultSeverity: "critical" as SeverityLevel,
-  label: "Component failure predicted in facility",
-  ttl: 600_000, // 10 min — failure predictions are urgent
-};
-
-export const FAC_COMFORT_CASCADE: SignalDefinition = {
-  id: "fac_comfort_cascade",
-  targetDomains: ["global", "engagement", "satisfaction"] as AIDomain[],
-  defaultSeverity: "high" as SeverityLevel,
-  label: "Systemic comfort degradation across multiple facilities",
-  ttl: 300_000,
-};
-
-export const FAC_REVENUE_DECLINE: SignalDefinition = {
-  id: "fac_revenue_decline",
-  targetDomains: ["global", "financial"] as AIDomain[],
-  defaultSeverity: "high" as SeverityLevel,
-  label: "Facility revenue declining beyond threshold",
-  ttl: 300_000,
-};
-
-export const FAC_OCCUPANCY_CRITICAL: SignalDefinition = {
-  id: "fac_occupancy_critical",
-  targetDomains: ["global", "engagement"] as AIDomain[],
-  defaultSeverity: "high" as SeverityLevel,
-  label: "Facility at critical occupancy levels",
-  ttl: 120_000, // 2 min — occupancy changes fast
-};
-
-export const FAC_CROSS_DOMAIN_IMPACT: SignalDefinition = {
-  id: "fac_cross_domain_impact",
-  targetDomains: ["global"] as AIDomain[],
-  defaultSeverity: "medium" as SeverityLevel,
-  label: "Facility state impacting other domains",
-  ttl: 300_000,
-};
 
 /** All Facility signal definitions — for registration and reference. */
 export const FACILITIES_SIGNALS = [

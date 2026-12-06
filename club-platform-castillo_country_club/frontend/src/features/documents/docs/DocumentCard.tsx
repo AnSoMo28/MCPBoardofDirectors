@@ -29,8 +29,11 @@ export function DocumentCard({
 }: DocumentCardProps) {
   const { document: doc, relevance_score, snippet, highlighted_terms } =
     result;
-  const config = DOCUMENT_TYPE_CONFIG[doc.type];
-  const statusConfig = DOCUMENT_STATUS_CONFIG[doc.status];
+  /* G55 · fix 6 — fallback defensivo: un tipo/estado fuera del enum
+     jamás tumba la página (degrada a "other"/"draft" y sigue). */
+  const config = DOCUMENT_TYPE_CONFIG[doc.type] ?? DOCUMENT_TYPE_CONFIG.other;
+  const statusConfig =
+    DOCUMENT_STATUS_CONFIG[doc.status] ?? DOCUMENT_STATUS_CONFIG.draft;
   const Icon = TYPE_ICONS[doc.type] ?? (() => null);
   const delay = Math.min(index, 11) * 40;
 

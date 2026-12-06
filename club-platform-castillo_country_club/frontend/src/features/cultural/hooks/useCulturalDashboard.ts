@@ -461,7 +461,11 @@ export function useCulturalDashboard(memberId?: string): CulturalDashboardReturn
 
   // ── Step 10: Generate demand forecasts ──
   const demandForecasts = useMemo((): DemandForecast[] => {
-    if (!data.events || data.events.length === 0) return [];
+    // G55 · fix 7 — guard Array.isArray: un sobre u objeto sin
+    // lista JAMÁS llega aquí (el adapter lo garantiza), pero el
+    // dashboard se defiende solo: .length de un objeto es
+    // undefined ≠ 0 y el guard viejo dejaba pasar el crash.
+    if (!Array.isArray(data.events) || data.events.length === 0) return [];
 
     return data.events.slice(0, 10).map((event) => ({
       eventTemplateId: event.id,
@@ -495,7 +499,8 @@ export function useCulturalDashboard(memberId?: string): CulturalDashboardReturn
 
   // ── Step 11: Enrich proposals (§C7) ──
   const enrichedProposals = useMemo((): EnrichedProposal[] => {
-    if (!data.proposals || data.proposals.length === 0) return [];
+    // G55 · fix 7 — guard Array.isArray (mismo patrón que Step 10).
+    if (!Array.isArray(data.proposals) || data.proposals.length === 0) return [];
 
     const dna = culturalDNA ?? DEFAULT_CULTURAL_DNA;
     const profiles = tasteProfile ? [tasteProfile] : [];

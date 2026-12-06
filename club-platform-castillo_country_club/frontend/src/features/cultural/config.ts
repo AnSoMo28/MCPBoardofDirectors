@@ -36,17 +36,27 @@ export const ADVISOR_MCP_SERVER = 'advisor_intelligence' as const;
  * READ tools — data retrieval
  * WRITE tools — CRUD mutations
  * AI tools — proposal generation, narrative, HITL
+ *
+ * G55 · fix 7 — contrato alineado con cultural_social_agent.py:
+ * los 4 tools de entidades son los manage_* reales (los nombres
+ * get_cultural_events / get_entertainment_acts / get_cultural_programs
+ * / get_art_exhibitions NO existían en el backend → 404 en cada
+ * query). Cada manage_* se invoca con action: "list" en
+ * useCulturalData y responde un sobre {status, <clave>: [...]}.
+ * member_history/preferences siguen sin tool backend: el query
+ * queda en error y el hook devuelve undefined (paneles de miembro
+ * deshabilitados, sin crash).
  */
 export const CULTURAL_MCP_TOOLS = {
   // ── Read ──
   SUMMARY:              'get_cultural_summary',
   ANALYTICS:            'get_cultural_analytics',
   CALENDAR:             'get_cultural_calendar',
-  EVENTS_LIST:          'get_cultural_events',
-  EVENT_DETAIL:         'get_cultural_event_detail',
-  ENTERTAINMENT_LIST:   'get_entertainment_acts',
-  PROGRAMS_LIST:        'get_cultural_programs',
-  EXHIBITIONS_LIST:     'get_art_exhibitions',
+  EVENTS_LIST:          'manage_social_events',
+  EVENT_DETAIL:         'manage_social_events',
+  ENTERTAINMENT_LIST:   'manage_entertainment_acts',
+  PROGRAMS_LIST:        'manage_cultural_program',
+  EXHIBITIONS_LIST:     'manage_art_exhibitions',
   MEMBER_HISTORY:       'get_member_cultural_history',
   MEMBER_PREFERENCES:   'get_member_cultural_preferences',
   PROPOSALS_LIST:       'get_cultural_proposals',

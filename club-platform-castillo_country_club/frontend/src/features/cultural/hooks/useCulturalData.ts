@@ -45,6 +45,22 @@ import {
   CULTURAL_MCP_TOOLS,
   CULTURAL_FRESHNESS_TIERS,
 } from '../config';
+import {
+  unwrapEnvelope,
+  unwrapObject,
+  type CulturalWire,
+} from './adaptCulturalWire';
+
+/* ══════════════════════════════════════════════════════════
+   Wire contract (G55 · fix 7 — crash useCulturalDashboard)
+
+   El backend envía TODOS los tools cultural como sobres
+   {status, message, <clave>: [...]}. Este hook antes tipaba
+   cada respuesta como el array pelado — la aserción mentía en
+   runtime y `.map` reventaba. Ahora cada query se declara
+   `CulturalWire` (unknown) y el adapter lo desenvuelve según
+   el contrato REAL del tool (ver adaptCulturalWire.ts).
+   ══════════════════════════════════════════════════════════ */
 
 // ══════════════════════════════════════════════════════════
 //  RETURN TYPE
@@ -100,7 +116,7 @@ export function useCulturalData(memberId?: string): CulturalDataReturn {
   const clubId = (user as any)?.clubId ?? '';
 
   // ── 1. Cultural Summary ──
-  const summaryQuery = useMCPQuery<CulturalSummary>(
+  const summaryQuery = useMCPQuery<CulturalWire>(
     CULTURAL_MCP_SERVER,
     CULTURAL_MCP_TOOLS.SUMMARY,
     { club_id: clubId },
@@ -108,7 +124,7 @@ export function useCulturalData(memberId?: string): CulturalDataReturn {
   );
 
   // ── 2. Cultural Analytics ──
-  const analyticsQuery = useMCPQuery<CulturalAnalytics>(
+  const analyticsQuery = useMCPQuery<CulturalWire>(
     CULTURAL_MCP_SERVER,
     CULTURAL_MCP_TOOLS.ANALYTICS,
     { club_id: clubId },
@@ -116,7 +132,7 @@ export function useCulturalData(memberId?: string): CulturalDataReturn {
   );
 
   // ── 3. Cultural Calendar ──
-  const calendarQuery = useMCPQuery<CalendarItem[]>(
+  const calendarQuery = useMCPQuery<CulturalWire>(
     CULTURAL_MCP_SERVER,
     CULTURAL_MCP_TOOLS.CALENDAR,
     { club_id: clubId },
@@ -124,39 +140,43 @@ export function useCulturalData(memberId?: string): CulturalDataReturn {
   );
 
   // ── 4. Cultural Events ──
-  const eventsQuery = useMCPQuery<CulturalEvent[]>(
+  // manage_social_events(action:"list") → sobre {status, events: [...]}
+  const eventsQuery = useMCPQuery<CulturalWire>(
     CULTURAL_MCP_SERVER,
     CULTURAL_MCP_TOOLS.EVENTS_LIST,
-    { club_id: clubId },
+    { action: 'list' },
     { staleTime: CULTURAL_FRESHNESS_TIERS.ENTITIES },
   );
 
   // ── 5. Entertainment Acts ──
-  const entertainmentQuery = useMCPQuery<EntertainmentAct[]>(
+  // manage_entertainment_acts(action:"list") → sobre {status, acts: [...]}
+  const entertainmentQuery = useMCPQuery<CulturalWire>(
     CULTURAL_MCP_SERVER,
     CULTURAL_MCP_TOOLS.ENTERTAINMENT_LIST,
-    { club_id: clubId },
+    { action: 'list' },
     { staleTime: CULTURAL_FRESHNESS_TIERS.ENTITIES },
   );
 
   // ── 6. Cultural Programs ──
-  const programsQuery = useMCPQuery<CulturalProgram[]>(
+  // manage_cultural_program(action:"list") → sobre {status, programs: [...]}
+  const programsQuery = useMCPQuery<CulturalWire>(
     CULTURAL_MCP_SERVER,
     CULTURAL_MCP_TOOLS.PROGRAMS_LIST,
-    { club_id: clubId },
+    { action: 'list' },
     { staleTime: CULTURAL_FRESHNESS_TIERS.ENTITIES },
   );
 
   // ── 7. Art Exhibitions ──
-  const exhibitionsQuery = useMCPQuery<ArtExhibition[]>(
+  // manage_art_exhibitions(action:"list") → sobre {status, exhibitions: [...]}
+  const exhibitionsQuery = useMCPQuery<CulturalWire>(
     CULTURAL_MCP_SERVER,
     CULTURAL_MCP_TOOLS.EXHIBITIONS_LIST,
-    { club_id: clubId },
+    { action: 'list' },
     { staleTime: CULTURAL_FRESHNESS_TIERS.ENTITIES },
   );
 
   // ── 8. Member Cultural History ──
-  const memberHistoryQuery = useMCPQuery<MemberAttendanceRecord[]>(
+  const memberHistoryQuery = useMCPQuery<CulturalWire>(
     CULTURAL_MCP_SERVER,
     CULTURAL_MCP_TOOLS.MEMBER_HISTORY,
     { club_id: clubId, member_id: memberId ?? '' },
@@ -167,7 +187,7 @@ export function useCulturalData(memberId?: string): CulturalDataReturn {
   );
 
   // ── 9. Member Cultural Preferences ──
-  const memberPreferencesQuery = useMCPQuery<MemberCulturalPreferences>(
+  const memberPreferencesQuery = useMCPQuery<CulturalWire>(
     CULTURAL_MCP_SERVER,
     CULTURAL_MCP_TOOLS.MEMBER_PREFERENCES,
     { club_id: clubId, member_id: memberId ?? '' },
@@ -178,7 +198,7 @@ export function useCulturalData(memberId?: string): CulturalDataReturn {
   );
 
   // ── 10. Cultural Proposals (AI-generated) ──
-  const proposalsQuery = useMCPQuery<CulturalProposal[]>(
+  const proposalsQuery = useMCPQuery<CulturalWire>(
     CULTURAL_MCP_SERVER,
     CULTURAL_MCP_TOOLS.GENERATE_PROPOSALS,
     { club_id: clubId },
@@ -252,17 +272,60 @@ export function useCulturalData(memberId?: string): CulturalDataReturn {
     [eventsQuery, entertainmentQuery, programsQuery, exhibitionsQuery],
   );
 
+  /* ── Wire unwrap (G55 · fix 7) ──
+     Contrato REAL de cada tool (cultural_social_agent.py):
+       summary/analytics  → objeto Pydantic plano (lleva status dentro)
+       calendar           → sobre {status, calendar: [...], total_items}
+       events/acts/…      → manage_* (action:list) → sobre con su clave
+       proposals          → sobre {status, proposals: [...]}
+     Los tools member_* NO existen en el backend — el query da 404 y
+     React Query lo deja en error; el hook ya devuelve undefined. */
+  const summary = summaryQuery.data as CulturalSummary | undefined;
+  const analytics = analyticsQuery.data as CulturalAnalytics | undefined;
+  const calendar = useMemo(
+    () => unwrapEnvelope<CalendarItem>(calendarQuery.data, 'calendar'),
+    [calendarQuery.data],
+  );
+  const events = useMemo(
+    () => unwrapEnvelope<CulturalEvent>(eventsQuery.data, 'events'),
+    [eventsQuery.data],
+  );
+  const entertainmentActs = useMemo(
+    () => unwrapEnvelope<EntertainmentAct>(entertainmentQuery.data, 'acts'),
+    [entertainmentQuery.data],
+  );
+  const programs = useMemo(
+    () => unwrapEnvelope<CulturalProgram>(programsQuery.data, 'programs'),
+    [programsQuery.data],
+  );
+  const exhibitions = useMemo(
+    () => unwrapEnvelope<ArtExhibition>(exhibitionsQuery.data, 'exhibitions'),
+    [exhibitionsQuery.data],
+  );
+  const memberHistory = useMemo(
+    () => unwrapEnvelope<MemberAttendanceRecord>(memberHistoryQuery.data, 'history'),
+    [memberHistoryQuery.data],
+  );
+  const memberPreferences = useMemo(
+    () => unwrapObject<MemberCulturalPreferences>(memberPreferencesQuery.data, 'preferences'),
+    [memberPreferencesQuery.data],
+  );
+  const proposals = useMemo(
+    () => unwrapEnvelope<CulturalProposal>(proposalsQuery.data, 'proposals'),
+    [proposalsQuery.data],
+  );
+
   return {
-    summary: summaryQuery.data,
-    analytics: analyticsQuery.data,
-    calendar: calendarQuery.data,
-    events: eventsQuery.data,
-    entertainmentActs: entertainmentQuery.data,
-    programs: programsQuery.data,
-    exhibitions: exhibitionsQuery.data,
-    memberHistory: memberHistoryQuery.data,
-    memberPreferences: memberPreferencesQuery.data,
-    proposals: proposalsQuery.data,
+    summary,
+    analytics,
+    calendar,
+    events,
+    entertainmentActs,
+    programs,
+    exhibitions,
+    memberHistory,
+    memberPreferences,
+    proposals,
 
     isLoading,
     isReady,

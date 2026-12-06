@@ -56,21 +56,32 @@ interface Particle {
 // §2 — CONSTANTS
 // ═══════════════════════════════════════════════════════════
 
+// G55 · fix 10 — paleta re-tokenizada al design system (Silver
+// Tide, globals.css). Antes: hex crudos fuera de paleta (#d4a853,
+// #ffa726, #ff6b6b…) — los orbes flotaban como bolas AMARILLAS
+// saturadas, incongruentes con el resto de las pestañas (gold
+// apagado #C9A96E como acento). Mapeo temperatura→token:
+//   blazing → rose-500 · hot → amber-400 (=gold-500 #D4A840)
+//   warm → gold-400 · cool → teal-400
+//   cold/frozen → silver-500/silver-600
+// Valores = los MISMOS hex que declaran los tokens (canvas no
+// resuelve var(--…) al pintar por frame; leer el computed style
+// por partícula costaría más que el efecto).
 const MODE_ACCENT_COLORS: Record<GuestDashboardMode, string> = {
-  calm: "rgba(212, 168, 83, 0.3)",
-  alert: "rgba(245, 166, 35, 0.3)",
-  critical: "rgba(255, 23, 68, 0.3)",
-  celebration: "rgba(212, 168, 83, 0.4)",
+  calm: "rgba(201, 169, 110, 0.3)", // --color-gold-400 #C9A96E
+  alert: "rgba(212, 168, 64, 0.3)", // --color-amber-400 #D4A840
+  critical: "rgba(196, 100, 112, 0.3)", // --color-rose-400 #C46470
+  celebration: "rgba(201, 169, 110, 0.4)", // --color-gold-400
 };
 
 
 const TEMPERATURE_COLORS: Record<GuestTemperatureLabel, string> = {
-  blazing: "#ff6b6b",
-  hot: "#ffa726",
-  warm: "#d4a853",
-  cool: "#4ecdc4",
-  cold: "#90a4ae",
-  frozen: "#78909c",
+  blazing: "#D64457", // --color-rose-500
+  hot: "#D4A840",     // --color-amber-400
+  warm: "#C9A96E",    // --color-gold-400
+  cool: "#2A9AB5",    // --color-teal-400
+  cold: "#6B7585",    // --color-silver-500
+  frozen: "#4A5568",  // --color-silver-600
 };
 
 const MODE_SPEED_MULTIPLIER: Record<GuestDashboardMode, number> = {

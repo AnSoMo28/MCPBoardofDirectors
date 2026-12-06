@@ -49,13 +49,17 @@ import {
   formatDaysToFailure,
 } from "./helpers";
 
+// G55 · fix 8 — las señales ahora viven en el módulo hoja
+// facilitiesSignals.ts: este archivo NO debe importar nada de
+// facilitiesAdvisorConfig (ciclo config↔reglas → TDZ en runtime:
+// "Cannot access 'FAC_OCCUPANCY_CRITICAL' before initialization").
 import {
   FAC_COMPONENT_FAILURE,
   FAC_COMFORT_CASCADE,
   FAC_REVENUE_DECLINE,
   FAC_OCCUPANCY_CRITICAL,
   FAC_CROSS_DOMAIN_IMPACT,
-} from "./facilitiesAdvisorConfig";
+} from "./facilitiesSignals";
 
 // ═══════════════════════════════════════════════════════════════
 // HELPERS
