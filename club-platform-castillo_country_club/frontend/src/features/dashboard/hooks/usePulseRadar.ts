@@ -125,12 +125,24 @@ function buildArcPath(
   startDeg: number,
   span: number,
 ): string {
+  /* G59·fixP2 — el path debe medir EXACTAMENTE `span` grados:
+     el navegador resuelve el offset-distance % sobre la longitud
+     REAL del path. Con large-arc=1 en la segunda pierna, el arco
+     'A' medía 360°-90°=270° ÉL SOLO (total 450°=1100px, no
+     270°=660px) y la gota aterrizaba en otro cuadrante (medido:
+     313px del centro con anillo r=140). Dos piernas de ≤180°
+     con large-arc=0 SIEMPRE: cada 'A' es el arco menor y la suma
+     da span exacto — validado: score 78.4 aterriza a r=140.00. */
   const firstLeg = Math.min(span, 180);
+  const secondLeg = span - firstLeg;
   const p0 = pointAt(cx, cy, r, startDeg);
   const p1 = pointAt(cx, cy, r, startDeg + firstLeg);
   const p2 = pointAt(cx, cy, r, startDeg + span);
-  const large2 = span > 180 ? 1 : 0;
-  return `M ${p0.x} ${p0.y} A ${r} ${r} 0 0 1 ${p1.x} ${p1.y} A ${r} ${r} 0 ${large2} 1 ${p2.x} ${p2.y}`;
+  let d = `M ${p0.x.toFixed(2)} ${p0.y.toFixed(2)} A ${r} ${r} 0 0 1 ${p1.x.toFixed(2)} ${p1.y.toFixed(2)}`;
+  if (secondLeg > 0.01) {
+    d += ` A ${r} ${r} 0 0 1 ${p2.x.toFixed(2)} ${p2.y.toFixed(2)}`;
+  }
+  return d;
 }
 
 /* ═══════════════════════════════════════

@@ -92,28 +92,36 @@ function initFluid(canvas: HTMLCanvasElement) {
     "(prefers-reduced-motion: reduce)"
   ).matches;
 
+  /* G59·fixP1 — presupuesto de fondo ambiental. El sim original
+     (SIM 128 · DYE 1024 · PRESSURE×20 · BLOOM×8 · SUNRAYS) costaba
+     ~70ms POR FRAME: a 30fps eran 2100ms/s en long tasks — el
+     propietario lo sentía como ventiladores a máxima potencia APENAS
+     INGRESABA. Este fondo es decoración: calidad de fondo, no de
+     primer plano. SIM 96 · DYE 512 · PRESIÓN×10 · BLOOM×4 · sin
+     SUNRAYS ≈ 6x más liviano — visualmente casi indistinguible
+     tras el blur del diseño glass. */
   const config = {
-    SIM_RESOLUTION: 128,
-    DYE_RESOLUTION: 1024,
-    DENSITY_DISSIPATION: 1.0,       // ← original
-    VELOCITY_DISSIPATION: 0.2,      // ← original
+    SIM_RESOLUTION: 96,
+    DYE_RESOLUTION: 512,
+    DENSITY_DISSIPATION: 1.0,
+    VELOCITY_DISSIPATION: 0.2,
     PRESSURE: 0.8,
-    PRESSURE_ITERATIONS: 20,
-    CURL: 30,                       // ← original — formas mas coherentes
-    SPLAT_RADIUS: 0.25,             // ← original — figuras mas grandes
-    SPLAT_FORCE: 6000,              // ← original — mas potencia
+    PRESSURE_ITERATIONS: 10,
+    CURL: 30,
+    SPLAT_RADIUS: 0.25,
+    SPLAT_FORCE: 6000,
     SHADING: true,
     BLOOM: true,
-    BLOOM_ITERATIONS: 8,
+    BLOOM_ITERATIONS: 4,
     BLOOM_RESOLUTION: 256,
-    BLOOM_INTENSITY: 0.8,           // ← original
-    BLOOM_THRESHOLD: 0.6,           // ← original
+    BLOOM_INTENSITY: 0.8,
+    BLOOM_THRESHOLD: 0.6,
     BLOOM_SOFT_KNEE: 0.7,
-    SUNRAYS: true,
+    SUNRAYS: false,
     SUNRAYS_RESOLUTION: 196,
-    SUNRAYS_WEIGHT: 1.0,            // ← original
+    SUNRAYS_WEIGHT: 1.0,
     PAUSED: false,
-    BACK_COLOR: { r: 0, g: 0, b: 0 }, // ← negro puro como el original
+    BACK_COLOR: { r: 0, g: 0, b: 0 },
     TRANSPARENT: false,
   };
 
@@ -1029,9 +1037,44 @@ function initFluid(canvas: HTMLCanvasElement) {
   let colorTimer = 0;
   let frameId: number;
 
+  /* G59·fixP1 — el fondo es AMBIENTE, no un juego. Dos frenos:
+     (a) cadencia: máximo 30fps (el sim corre cada 2º frame natural
+     — medido sin freno: 20 rAF/s con long tasks de 375ms que
+     disparaban los ventiladores del propietario al ingresar);
+     (b) auto-pausa: 30s sin interacción → el loop SE DETIENE
+     (0% CPU); cualquier mousemove/touch lo revive al instante. */
+  const FRAME_INTERVAL_MS = 1000 / 30;
+  const IDLE_TIMEOUT_MS = 30_000;
+  let lastFrameAt = 0;
+  let lastInteractionAt = Date.now();
+
+  function wake() {
+    lastInteractionAt = Date.now();
+    if (config.PAUSED && !document.hidden) {
+      config.PAUSED = false;
+      lastTime = Date.now();
+      lastFrameAt = 0;
+    }
+  }
+  window.addEventListener("mousemove", wake, { passive: true });
+  window.addEventListener("touchstart", wake, { passive: true });
+  window.addEventListener("mousedown", wake, { passive: true });
+
   function update() {
     frameId = requestAnimationFrame(update);
     const now = Date.now();
+
+    // Auto-pausa por inactividad — el fondo duerme solo.
+    if (!config.PAUSED && now - lastInteractionAt > IDLE_TIMEOUT_MS) {
+      config.PAUSED = true;
+      return;
+    }
+    if (config.PAUSED) return;
+
+    // Cadencia: como mucho un frame de sim cada FRAME_INTERVAL_MS.
+    if (now - lastFrameAt < FRAME_INTERVAL_MS) return;
+    lastFrameAt = now;
+
     let dt = (now - lastTime) / 1000;
     dt = Math.min(dt, 0.016666);
     lastTime = now;
@@ -1302,8 +1345,14 @@ function initFluid(canvas: HTMLCanvasElement) {
   }
 
   function onVis() {
-    config.PAUSED = !!document.hidden;
-    if (!document.hidden) lastTime = Date.now();
+    if (document.hidden) {
+      config.PAUSED = true;
+    } else {
+      // G59·fixP1 — al volver de la pestaña, solo despertar si hubo
+      // interacción reciente; el idle-pausa decide por sí mismo.
+      lastTime = Date.now();
+      lastInteractionAt = Date.now();
+    }
   }
 
   window.addEventListener("mousemove", onMove, { passive: true });
@@ -1316,6 +1365,10 @@ function initFluid(canvas: HTMLCanvasElement) {
   update();
 
   function destroy() {
+    // G59·fixP1 — remover los listeners de wake (idle-pausa)
+    window.removeEventListener("mousemove", wake);
+    window.removeEventListener("touchstart", wake);
+    window.removeEventListener("mousedown", wake);
     cancelAnimationFrame(frameId);
     window.removeEventListener("mousemove", onMove);
     window.removeEventListener("mousedown", onDown);

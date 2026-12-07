@@ -1076,7 +1076,7 @@ function FacilityHealth({
   const [shouldFetch, setShouldFetch] = useState(false);
   useBreakpoint();
 
-  const query = useMCPQuery<get_facility_occupancy_Contract["data"]>(
+  const query = useMCPQuery<get_facility_occupancy_Contract>(
     "facility_management",
     "get_facility_occupancy",
     {},
@@ -1144,7 +1144,8 @@ function FacilityHealth({
     );
   }
 
-  const facilities = data.facilities;
+  /* G59·fixP3 — shape real del seam: occupancy[] en la raíz. */
+  const facilities = data.occupancy;
   const insight = buildFacilityInsight(facilities, summary);
 
   /* ── Status counts ── */

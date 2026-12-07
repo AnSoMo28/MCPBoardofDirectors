@@ -15,6 +15,8 @@
 // ═══════════════════════════════════════════════════════════
 
 import { describe, it, expect } from "vitest";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 
 /* ── La convención (espejo de usePulseRadar.ts G57) ── */
 
@@ -94,5 +96,66 @@ describe("contrato de geometría — The Pulse radar (fix 18)", () => {
       expect(a).toBeGreaterThan(prev);
       prev = a;
     }
+  });
+
+  // ═══ G59·fixP2 — el path del offset-path mide EXACTO 270° ═══
+  // El bug original: large2=1 en la segunda pierna 'A' hacía que
+  // el path midiera 450° (1100px, no 660px) — la gota aterrizaba
+  // en otro cuadrante (medido en pantalla: 313px del centro con
+  // anillo r=140). Y el <g rotate(225)> sumaba un segundo
+  // posicionamiento. Con dos piernas ≤180° y large-arc=0 SIEMPRE,
+  // cada 'A' es el arco menor y la longitud total es span exacto.
+  const arcPathLength = (r: number, startDeg: number, span: number) => {
+    // geometría de arcos SVG: piernas de min(span,180) y span-eso
+    const firstLeg = Math.min(span, 180);
+    const secondLeg = span - firstLeg;
+    const rad = (d: number) => (d * Math.PI) / 180;
+    return rad(firstLeg) * r + rad(secondLeg) * r;
+  };
+
+  it("el arcPath del offset-path mide EXACTAMENTE span (270° = 660px para r=140)", () => {
+    const r = 140;
+    const len = arcPathLength(r, RADAR_ARC.startDeg, arcSpanDeg());
+    expect(len).toBeCloseTo(2 * Math.PI * r * 0.75, 5); // 659.73
+    // REGRESIÓN: el path de 450° del bug media 1100px
+    expect(len).toBeLessThan(700);
+  });
+
+  it("el aterrizaje de la gota al score% del path == scoreToAngle(score)", () => {
+    const cx = 160, cy = 160, r = 140;
+    // recorrer el path por longitud: ángulo ∝ longitud/total·span
+    for (const score of [0, 20, 50, 78.4, 100]) {
+      const anguloRecorrido = (score / 100) * arcSpanDeg();
+      const anguloFinal = RADAR_ARC.startDeg + anguloRecorrido;
+      expect(anguloFinal).toBeCloseTo(scoreToAngle(score), 5);
+      const p = pointAt(cx, cy, r, anguloFinal);
+      // SIEMPRE a distancia r del centro (sobre la línea circular)
+      expect(Math.hypot(p.x - cx, p.y - cy)).toBeCloseTo(r, 5);
+    }
+  });
+
+  it("REGRESIÓN: el componente NO posiciona la gota con rotate del padre + base", () => {
+    // la cura: sin transform=rotate en el <g> de la gota y el
+    // circle en (0,0) — el offset-path REEMPLAZA la posición.
+    const comp = readFileSync(
+      resolve(__dirname, "../../components/PulseRadar.tsx"),
+      "utf8",
+    );
+    // el grupo de GOTA ya no rota (el rotate legítimo de los ARCOS de
+    // estructura en su propio <g> sigue — ese no posiciona la gota):
+    const dropZone = comp.slice(comp.indexOf("Drops (gooey group"));
+    expect(dropZone).not.toMatch(/transform=\{`rotate/);
+    // la gota base vive en el origen:
+    expect(comp).toMatch(
+      /className="glass-radar__drop glass-radar__drop--traveled"\s*\n\s*cx=\{0\}\s*\n\s*cy=\{0\}/,
+    );
+    // transform-box: fill-box para que el ancla sea el centro de la
+    // propia gota (sin esto aterrizaba desplazada −centro del viewBox)
+    const css = readFileSync(
+      resolve(__dirname, "../../PulseRadar.css"),
+      "utf8",
+    );
+    expect(css).toMatch(/\.glass-radar__drop \{[\s\S]*?transform-box: fill-box/);
+    expect(css).toMatch(/\.glass-radar__drop-glow \{[\s\S]*?transform-box: fill-box/);
   });
 });

@@ -4176,14 +4176,15 @@ export interface FacilityOccupancyItem {
 }
 
 export interface get_facility_occupancy_Contract extends BaseToolResponse {
-  data: {
-    facilities: FacilityOccupancyItem[];
-    total_facilities: number;
-    avg_occupancy_pct: number;
-    facilities_at_capacity: number;
-    facilities_under_maintenance: number;
-    timestamp: string;
-  };
+  /* G59·fixP3 — contrato alineado al shape REAL que emiten el backend
+     (facility_management_agent.get_facility_occupancy) y el mock dev
+     (createMockGetFacilityOccupancy): { status, message, occupancy[] }
+     en la RAÍZ. El contrato anterior inventaba data:{facilities:[...]}
+     — nadie lo escribía — y el componente leía data?.facilities →
+     siempre undefined → "Error al cargar instalaciones" (Horarios).
+     Verificado contra backend/src/club_mcp/agents/facility_management_agent.py
+     (líneas 427-434) y mocks/factories.ts (createMockGetFacilityOccupancy). */
+  occupancy: FacilityOccupancyItem[];
 }
 
 // ── Tool 5: manage_inspections (AUTO — CRUD) ──

@@ -1971,7 +1971,7 @@ export default function SmartSchedule() {
   const [expandedBlock, setExpandedBlock] = useState<string | null>(null);
 
   /* ── Auto-load queries ── */
-  const facilitiesQ = useMCPQuery<get_facility_occupancy_Contract["data"]>(
+  const facilitiesQ = useMCPQuery<get_facility_occupancy_Contract>(
     "facility_management",
     "get_facility_occupancy",
     {},
@@ -1986,7 +1986,10 @@ export default function SmartSchedule() {
   );
 
   /* ── Derived ── */
-  const facilities = facilitiesQ.data?.facilities;
+  /* G59·fixP3 — shape real del seam: el backend y el mock emiten
+     occupancy[] en la raíz (no data.facilities — el contrato viejo
+     lo inventaba). */
+  const facilities = facilitiesQ.data?.occupancy;
   const allMaintenance = maintenanceQ.data?.schedule;
 
   const dayMaintenance = useMemo(() => {

@@ -166,20 +166,22 @@ export function PulseRadar({ rings, centerScore }: PulseRadarProps) {
                 const scorePct = Math.max(0, Math.min(100, ring.score ?? 0));
                 const isCritical = ring.score != null && ring.score < 45;
                 const breatheDur = isCritical ? T.breatheFast : T.breatheNormal;
-                const rotDeg = RADAR_ARC.startDeg;
 
                 if (!ring.score || ring.score === 0) return null;
 
+                /* G59·fixP2 — SIN rotate(startDeg) del padre y SIN
+                   posición base (cx, cy-r): el offset-path nace YA
+                   en startDeg (buildArcPath) y REEMPLAZA la posición
+                   del elemento. Antes: path de 450° + rotación del
+                   padre + posición base = gota disparada a 313px del
+                   centro con anillo r=140 (medido en pantalla). */
                 return (
-                  <g
-                    key={`drop-${ring.id}`}
-                    transform={`rotate(${rotDeg} ${cx} ${cy})`}
-                  >
+                  <g key={`drop-${ring.id}`}>
                     {/* Drop node */}
                     <circle
                       className="glass-radar__drop glass-radar__drop--traveled"
-                      cx={cx}
-                      cy={cy - ring.r}
+                      cx={0}
+                      cy={0}
                       r={7}
                       fill={colorHex}
                       style={{
@@ -196,8 +198,8 @@ export function PulseRadar({ rings, centerScore }: PulseRadarProps) {
                     {!reduced && (
                       <circle
                         className="glass-radar__drop-glow"
-                        cx={cx}
-                        cy={cy - ring.r}
+                        cx={0}
+                        cy={0}
                         r={7}
                         fill="none"
                         stroke={colorHex}
