@@ -90,16 +90,16 @@ export function DashboardLayout() {
   const mainRef = useRef<HTMLElement>(null);
 
   useEffect(() => {
-    const main = mainRef.current;
-    if (!main) return;
-
+    // G58·fixR3 — el scroll ahora vive en el DOCUMENTO (el main ya no
+    // tiene overflow propio): el listener escucha a window con la
+    // misma lógica de auto-colapso del sidebar.
     const handleScroll = () => {
       /* Skip during focus mode */
       if (focusModeRef.current) return;
 
       const store = useSidebarStore.getState();
-      const pastThreshold = main.scrollTop > 100;
-      const nearTop = main.scrollTop < 20;
+      const pastThreshold = window.scrollY > 100;
+      const nearTop = window.scrollY < 20;
 
       if (pastThreshold && !scrollAutoCollapsed.current && !store.isCollapsed) {
         scrollAutoCollapsed.current = true;
@@ -112,8 +112,8 @@ export function DashboardLayout() {
       }
     };
 
-    main.addEventListener("scroll", handleScroll, { passive: true });
-    return () => main.removeEventListener("scroll", handleScroll);
+    window.addEventListener("scroll", handleScroll, { passive: true });
+    return () => window.removeEventListener("scroll", handleScroll);
   }, []);
 
   /* ── Auth guard ── */
@@ -121,8 +121,12 @@ export function DashboardLayout() {
     return <Navigate to="/login" replace />;
   }
 
+  /* G58·fixR3 — antes h-screen+overflow-hidden: el main scrolleaba
+     DENTRO (2.5 pantallas enterradas en El Pulse: radar cortado al
+     55%, cards bajo el fold — medido en vivo). Ahora el shell fluye
+     en el documento: min-h-screen y el scroll vive en la página. */
   return (
-    <div className="glass-layout-shell flex h-screen overflow-hidden">
+      <div className="glass-layout-shell flex min-h-screen flex-col">
       {/* ── Top loading bar ── */}
       <TopLoadingBar />
 
@@ -142,7 +146,7 @@ export function DashboardLayout() {
       <div className="noise-overlay" aria-hidden="true" />
 
       {/* ── z-10: Content layer ── */}
-      <div className="relative z-10 flex w-full h-full">
+      <div className="relative z-10 flex w-full min-h-screen">
         <Sidebar />
 
         <div
@@ -158,7 +162,9 @@ export function DashboardLayout() {
             ref={mainRef}
             id="main-content"
             className={cn(
-              "flex-1 overflow-y-auto p-4 sm:p-6 lg:p-8 pb-20 lg:pb-8",
+              // G58·fixR3 — sin overflow-y-auto: el contenido fluye en
+              // el documento; el scroll interno enterraba media página.
+              "flex-1 p-4 sm:p-6 lg:p-8 pb-20 lg:pb-8",
               focusMode && "lg:p-10 lg:pb-10",
             )}
           >

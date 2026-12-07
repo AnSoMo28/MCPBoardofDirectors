@@ -3,7 +3,7 @@
 // Glass · Staggered tips · Live data · Smart dismissal · Gold shimmer
 // ═══════════════════════════════════════════════════════════════════════════
 
-import { useState, useEffect, useMemo, useCallback } from "react";
+import { useState, useEffect, useMemo, useCallback, useRef } from "react";
 import { useNavigate } from "react-router";
 import { motion, AnimatePresence, type Variants } from "framer-motion";
 import {
@@ -260,6 +260,20 @@ export function WelcomeModal() {
     }
   }, [user, checkAutoDismiss]);
 
+  /* ── G58·fixR4 — ESC también cierra (estándar de modales).
+     Reproducido en vivo: en pantallas cortas el botón "Entendido"
+     queda al borde del fold y el overlay tapa TODO (el propietario
+     leyó "desapareciste el panel lateral"). ESC = salida garantizada. ── */
+  const handleDismissRef = useRef<() => void>(() => {});
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") handleDismissRef.current();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [isOpen]);
+
   /* ── Actions ── */
   const handleDismiss = useCallback(() => {
     if (user) {
@@ -267,6 +281,10 @@ export function WelcomeModal() {
     }
     setIsOpen(false);
   }, [user]);
+
+  useEffect(() => {
+    handleDismissRef.current = handleDismiss;
+  }, [handleDismiss]);
 
   const handleNavigate = useCallback(
     (route: string, tipIndex: number) => {
