@@ -457,25 +457,25 @@ export const HEALTH_GRADE_CONFIG: Record<
   },
   "B+": {
     label: "Bueno",
-    color: "var(--color-gold-400)",
-    bgColor: "color-mix(in srgb, var(--color-gold-400) 12%, transparent)",
+    color: "var(--color-emerald-400)", // G57·fix15b — 75-84 es TODO BIEN (verde), no dorado
+    bgColor: "color-mix(in srgb, var(--color-emerald-400) 12%, transparent)",
     range: "75–84",
   },
   B: {
     label: "Aceptable",
-    color: "var(--color-gold-400)",
-    bgColor: "color-mix(in srgb, var(--color-gold-400) 10%, transparent)",
+    color: "var(--color-emerald-400)", // G57·fix15b — 65-74 también es "todo bien" (verde)
+    bgColor: "color-mix(in srgb, var(--color-emerald-400) 10%, transparent)",
     range: "65–74",
   },
   "C+": {
     label: "Regular",
-    color: "var(--color-amber-400)",
+    color: "var(--color-terracotta-400)", // G57·fix15c — transición, no amarillo
     bgColor: "color-mix(in srgb, var(--color-amber-400) 12%, transparent)",
     range: "55–64",
   },
   C: {
     label: "Preocupante",
-    color: "var(--color-amber-400)",
+    color: "var(--color-terracotta-400)", // G57·fix15c — transición, no amarillo
     bgColor: "color-mix(in srgb, var(--color-amber-400) 10%, transparent)",
     range: "45–54",
   },

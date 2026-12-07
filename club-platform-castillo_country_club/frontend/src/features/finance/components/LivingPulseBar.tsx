@@ -20,7 +20,7 @@ interface LivingPulseBarProps {
 
 const MODE_COLORS: Record<AmbientMode, string> = {
   serene: "var(--color-emerald-400)",
-  alert: "var(--color-amber-400)",
+  alert: "var(--color-terracotta-400)", // G57·fix15c — transición ámbar, no amarillo
   critical: "var(--color-rose-400)",
 };
 

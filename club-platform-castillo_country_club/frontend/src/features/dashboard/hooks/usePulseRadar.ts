@@ -1,15 +1,33 @@
 /**
- * @hook usePulseRadar (Fase 25)
+ * @hook usePulseRadar (Fase 25 · geometría UNIFICADA G57·fix18)
  * @module features/dashboard/hooks
  * @note Radar geometry calculation, arc path generation,
  *       node positioning, connector endpoints, timeline state.
  *
- *       Calculates everything needed for the SVG rendering:
- *       - Partial arc SVG paths (~270°)
- *       - Node travel paths (offset-path)
- *       - Connector line endpoints
- *       - Label positions
- *       - Timeline state machine (which phase is active)
+ *       G57·fix18 — EL DEFECTO ORIGINAL (medido en vivo en la
+ *       pestaña El Pulso): TRES convenciones de ángulo convivían
+ *       y cada subsistema leía la suya —
+ *         · el ARCO pintado usaba dasharray 270° con
+ *           rotate(225°): el trazo arrancaba en 315° y barría
+ *           270° horario → terminaba en 225°;
+ *         · el OFFSET-PATH de las gotas recorría
+ *           arcPath(225°→315°): 90° horario — ¡exactamente el
+ *           GAP izquierdo, no el arco visible!
+ *         · scoreToAngle() usaba el arco COMPLEMENTARIO (90°)
+ *           para ubicar el aterrizaje de la gota y el conector.
+ *       Con score 50%: arco pintado terminando a 90°, gota
+ *       orbitando el gap izquierdo, conector apuntando a otro
+ *       punto — tres sitios del círculo para el MISMO score.
+ *
+ *       LA CONVENCIÓN ÚNICA (esta versión):
+ *         · 0° = 12 en punto, sentido horario (SVG offset −90°).
+ *         · Arco visible: startDeg 225° (abajo-izquierda) barre
+ *           270° POR ENCIMA (225°→360°→315°). El gap de 90°
+ *           queda abajo-derecha, donde viven conectores/labels.
+ *         · La gota viaja por el MISMO camino que el arco pinta
+ *           (mismo path), aterriza en scoreToAngle(score), y el
+ *           conector sale de ese MISMO punto. Una sola fuente de
+ *           verdad: pointAt / scoreToAngle / buildArcPath.
  */
 
 import { useMemo } from "react";
@@ -44,7 +62,7 @@ export interface RingRenderData {
   dashArray: string;
   /** Stroke-dashoffset to show X% of the arc */
   dashOffsetForScore: number;
-  /** SVG path for the partial arc (for offset-path node travel) */
+  /** SVG path of the FULL visible arc (for offset-path node travel) */
   arcPath: string;
   /** Endpoint of the arc (where the drop lands) — in SVG coords */
   endPoint: { x: number; y: number };
@@ -63,57 +81,56 @@ export interface PulseRadarData {
 }
 
 /* ═══════════════════════════════════════
-   Helpers
+   Geometría — UNA convención para todo
    ═══════════════════════════════════════ */
 
-/**
- * Generate SVG path for a partial arc.
- * @param cx Center X
- * @param cy Center Y
- * @param r Radius
- * @param startDeg Start angle (0° = 12 o'clock, CW)
- * @param endDeg End angle
- */
-function arcPath(
-  cx: number,
-  cy: number,
-  r: number,
-  startDeg: number,
-  endDeg: number,
-): string {
-  const toRad = (deg: number) => ((deg - 90) * Math.PI) / 180;
-  const startX = cx + r * Math.cos(toRad(startDeg));
-  const startY = cy + r * Math.sin(toRad(startDeg));
-  const endX = cx + r * Math.cos(toRad(endDeg));
-  const endY = cy + r * Math.sin(toRad(endDeg));
-  const sweep = endDeg > startDeg ? endDeg - startDeg : 360 - startDeg + endDeg;
-  const largeArc = sweep > 180 ? 1 : 0;
-  return `M ${startX} ${startY} A ${r} ${r} 0 ${largeArc} 1 ${endX} ${endY}`;
+/** 0° = 12 en punto, sentido horario (SVG con offset −90°). */
+function toRad(deg: number): number {
+  return ((deg - 90) * Math.PI) / 180;
 }
 
-/**
- * Get point on arc at a given angle.
- */
-function pointOnArc(
-  cx: number,
-  cy: number,
-  r: number,
-  deg: number,
-): { x: number; y: number } {
-  const toRad = (d: number) => ((d - 90) * Math.PI) / 180;
+function pointAt(cx: number, cy: number, r: number, deg: number) {
   return {
     x: cx + r * Math.cos(toRad(deg)),
     y: cy + r * Math.sin(toRad(deg)),
   };
 }
 
+/** Barrido del arco visible en grados (270° con el config actual). */
+function arcSpanDeg(): number {
+  return Math.round(RADAR_ARC.arcFraction * 360);
+}
+
 /**
- * Get the angle where a score percentage sits on the arc.
- * 0% = arcStart, 100% = arcEnd.
+ * Ángulo donde un score (0-100) vive sobre el arco.
+ * 0% → startDeg · 100% → startDeg + span, avanzando horario POR
+ * ENCIMA (225° → 360° → 315°). Este es el punto donde el arco
+ * pintado termina, la gota aterriza Y el conector sale — los
+ * tres, el MISMO punto (antes cada uno lo calculaba distinto).
  */
 function scoreToAngle(scorePct: number): number {
-  const arcSpan = 360 - (RADAR_ARC.endDeg - RADAR_ARC.startDeg + 360) % 360;
-  return RADAR_ARC.startDeg + (scorePct / 100) * arcSpan;
+  return RADAR_ARC.startDeg + (scorePct / 100) * arcSpanDeg();
+}
+
+/**
+ * Path del arco completo (para el offset-path de las gotas):
+ * de startDeg barriendo `span` grados horario. Para 270° son DOS
+ * arcos SVG encadenados (un solo 'A' no cubre >180°) unidos en el
+ * punto intermedio — la forma correcta de dibujar 3/4 de círculo.
+ */
+function buildArcPath(
+  cx: number,
+  cy: number,
+  r: number,
+  startDeg: number,
+  span: number,
+): string {
+  const firstLeg = Math.min(span, 180);
+  const p0 = pointAt(cx, cy, r, startDeg);
+  const p1 = pointAt(cx, cy, r, startDeg + firstLeg);
+  const p2 = pointAt(cx, cy, r, startDeg + span);
+  const large2 = span > 180 ? 1 : 0;
+  return `M ${p0.x} ${p0.y} A ${r} ${r} 0 0 1 ${p1.x} ${p1.y} A ${r} ${r} 0 ${large2} 1 ${p2.x} ${p2.y}`;
 }
 
 /* ═══════════════════════════════════════
@@ -135,66 +152,62 @@ export function usePulseRadar(
   const { cx, cy } = geometry;
 
   const rings = useMemo<RingRenderData[]>(() => {
-    return ringsData.map((ring, index) => {
-      const ringCfg = geometry.rings[index];
-      if (!ringCfg) return null;
+    const span = arcSpanDeg();
+    return ringsData
+      .map((ring, index) => {
+        const ringCfg = geometry.rings[index];
+        if (!ringCfg) return null;
 
-      const { r, stroke: strokeW } = ringCfg;
-      const circumference = 2 * Math.PI * r;
-      const arcLength = circumference * RADAR_ARC.arcFraction;
-      const score = ring.score ?? 0;
-      const scorePct = Math.max(0, Math.min(100, score));
+        const { r, stroke: strokeW } = ringCfg;
+        const circumference = 2 * Math.PI * r;
+        // Longitud del arco VISIBLE (el 75% del círculo)
+        const arcLength = circumference * RADAR_ARC.arcFraction;
+        const score = ring.score ?? 0;
+        const scorePct = Math.max(0, Math.min(100, score));
 
-      /* Dasharray: [visible arc, gap] */
-      const dashArray = `${arcLength} ${circumference - arcLength}`;
+        // El dasharray dibuja `arcLength` de trazo a partir del
+        // rotate(startDeg) del grupo — el arco pinta de startDeg
+        // hacia adelante EXACTAMENTE el camino de la gota.
+        const dashArray = `${arcLength} ${circumference - arcLength}`;
 
-      /* Dashoffset: how much of the arc to hide */
-      const scoreFraction = scorePct / 100;
-      const dashOffsetForScore =
-        arcLength - scoreFraction * arcLength;
+        // Cuánto del arco esconder para el score: 100 → arco
+        // completo · 0 → nada. El trazo visible TERMINA en
+        // scoreToAngle(scorePct) — donde la gota aterriza y el
+        // conector sale (misma convención, fix 18).
+        const dashOffsetForScore = arcLength - (scorePct / 100) * arcLength;
 
-      /* Full arc path (for offset-path node travel) */
-      const path = arcPath(
-        cx,
-        cy,
-        r,
-        RADAR_ARC.startDeg,
-        RADAR_ARC.endDeg,
-      );
+        // El path de la gota: el MISMO arco que se pinta
+        const path = buildArcPath(cx, cy, r, RADAR_ARC.startDeg, span);
 
-      /* End point: where the drop lands (at score angle) */
-      const scoreAngle = scoreToAngle(scorePct);
-      const endPoint = pointOnArc(cx, cy, r, scoreAngle);
+        // Aterrizaje: el MISMO ángulo donde el arco visible
+        // termina — arco, gota y conector convergen aquí.
+        const scoreAngle = scoreToAngle(scorePct);
+        const endPoint = pointAt(cx, cy, r, scoreAngle);
 
-      /* Connector start: on the arc at score position */
-      const connectorStart = { ...endPoint };
+        const connectorStart = { ...endPoint };
+        const connectorEnd = {
+          x: endPoint.x + RADAR_CONNECTOR.extension + (isMobile ? 10 : 30),
+          y: endPoint.y,
+        };
 
-      /* Connector end: horizontal right extension */
-      const connectorEnd = {
-        x:
-          endPoint.x +
-          RADAR_CONNECTOR.extension +
-          (isMobile ? 10 : 30),
-        y: endPoint.y,
-      };
-
-      return {
-        id: ring.id,
-        label: ring.label,
-        score: ring.score,
-        r,
-        strokeW,
-        circumference,
-        arcLength,
-        dashArray,
-        dashOffsetForScore,
-        arcPath: path,
-        endPoint,
-        connectorStart,
-        connectorEnd,
-        index,
-      };
-    }).filter(Boolean) as RingRenderData[];
+        return {
+          id: ring.id,
+          label: ring.label,
+          score: ring.score,
+          r,
+          strokeW,
+          circumference,
+          arcLength,
+          dashArray,
+          dashOffsetForScore,
+          arcPath: path,
+          endPoint,
+          connectorStart,
+          connectorEnd,
+          index,
+        };
+      })
+      .filter(Boolean) as RingRenderData[];
   }, [ringsData, geometry, cx, cy, isMobile]);
 
   return {

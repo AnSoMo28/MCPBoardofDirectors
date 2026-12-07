@@ -281,8 +281,10 @@ export function useCulturalData(memberId?: string): CulturalDataReturn {
        proposals          → sobre {status, proposals: [...]}
      Los tools member_* NO existen en el backend — el query da 404 y
      React Query lo deja en error; el hook ya devuelve undefined. */
-  const summary = unwrapPydantic<CulturalSummary>(summaryQuery.data);
-  const analytics = unwrapPydantic<CulturalAnalytics>(analyticsQuery.data);
+  // G57·fix11b: probes de contrato — si el wire (backend o mock) no
+  // trae las claves que el advisor consume, undefined, jamás crash.
+  const summary = unwrapPydantic<CulturalSummary>(summaryQuery.data, 'upcoming_events_30d');
+  const analytics = unwrapPydantic<CulturalAnalytics>(analyticsQuery.data, 'category_performance');
   const calendar = useMemo(
     () => unwrapEnvelope<CalendarItem>(calendarQuery.data, 'calendar'),
     [calendarQuery.data],

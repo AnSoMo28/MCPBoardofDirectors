@@ -1212,6 +1212,7 @@ export function createMockWellnessRecommendations(): WellnessRecommendationsResp
           activity: 'Meditación',
           reason: 'Alta actividad física pero 0 minutos de mindfulness. La meditación 2x/semana mejora la recuperación un 23%.',
           match_score: 92,
+          priority: 'high', // G57·fix16 — el UI filtra r.priority; el backend lo manda
           schedule_suggestion: 'Martes y jueves 7:00 AM',
           category: 'mind_body',
         },
@@ -1220,6 +1221,7 @@ export function createMockWellnessRecommendations(): WellnessRecommendationsResp
           activity: 'Natación',
           reason: 'Natación actual (1x/semana) insuficiente para beneficio cardiovascular completo.',
           match_score: 78,
+          priority: 'medium', // G57·fix16
           schedule_suggestion: 'Jueves 6:00 PM',
           category: 'variety',
         },
@@ -1228,6 +1230,7 @@ export function createMockWellnessRecommendations(): WellnessRecommendationsResp
           activity: 'Pilates grupal',
           reason: 'Socios con perfil similar reportan 18% más satisfacción al combinar pilates con su rutina.',
           match_score: 72,
+          priority: 'medium', // G57·fix16
           schedule_suggestion: 'Sábados 9:00 AM',
           category: 'social',
         },
@@ -1236,6 +1239,7 @@ export function createMockWellnessRecommendations(): WellnessRecommendationsResp
           activity: 'Spa deportivo',
           reason: 'Con 15 actividades/mes, el cuerpo necesita recuperación estructurada.',
           match_score: 65,
+          priority: 'low', // G57·fix16
           schedule_suggestion: '1 sábado por mes',
           category: 'recovery',
         },

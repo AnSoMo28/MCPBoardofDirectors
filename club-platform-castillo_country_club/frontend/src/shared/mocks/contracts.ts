@@ -4978,6 +4978,9 @@ export interface wellness_recommendations_Contract extends BaseToolResponse {
       activity: string;
       reason: string;
       match_score: number;
+      /** G57·fix16 — el UI filtra r.priority; el backend lo envía,
+       *  el mock ahora también (high/medium/low). */
+      priority: 'high' | 'medium' | 'low';
       schedule_suggestion: string;
       category: string;
     }>;

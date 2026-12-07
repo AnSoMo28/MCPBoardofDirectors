@@ -65,10 +65,14 @@ interface Particle {
 //   warm → gold-400 · cool → teal-400
 //   cold/frozen → silver-500/silver-600
 const MODE_ACCENT_COLORS: Record<GuestDashboardMode, string> = {
-  calm: "rgba(201, 169, 110, 0.3)", // --color-gold-400 #C9A96E
-  alert: "rgba(42, 154, 181, 0.3)", // --color-teal-400 #2A9AB5 (ya no amber)
+  // G57·fix13b — el glow calm era dorado 0.3 sobre TODA la página:
+  // la mitad del amarillo percibido venía de aquí, no de las
+  // partículas. Baja a 0.15 y tono neutro (silver frío); el
+  // celebration conserva el dorado festivo PERO suave.
+  calm: "rgba(107, 117, 133, 0.15)", // --color-silver-500 #6B7585
+  alert: "rgba(42, 154, 181, 0.25)", // --color-teal-400 #2A9AB5
   critical: "rgba(196, 100, 112, 0.3)", // --color-rose-400 #C46470
-  celebration: "rgba(201, 169, 110, 0.4)", // --color-gold-400
+  celebration: "rgba(201, 169, 110, 0.2)", // --color-gold-400 #C9A96E
 };
 
 
@@ -100,22 +104,37 @@ function prefersReducedMotion(): boolean {
   return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 }
 
-/** Generate particle color from temperature distribution. */
+/**
+ * Generate particle color from temperature distribution (G57·fix13b).
+ *
+ * MEDIDO EN VIVO: con la distribución del mock (mayoría hot/warm),
+ * ~60 partículas doradas + glow dorado = 17k px amarillos → el
+ * propietario lee "bolas amarillas espantosas" aunque el tono sea
+ * el token correcto de la casa. Misma receta del fondo WebGL de la
+ * casa (12% acento): la MASA de partículas es plateada/teal (el
+ * fondo vivo), y SOLO las blazing (urgencia real, rose) rompen el
+ * neutral como acento. La temperatura sigue VIVA — se lee en el
+ * glow del modo (critical pinta rose) y en las cards — pero el
+ * fondo deja de ser una nube dorada.
+ */
 function pickTemperatureColor(
   distribution?: Readonly<Record<GuestTemperatureLabel, number>>,
 ): string {
-  if (!distribution) return TEMPERATURE_COLORS.warm;
-
-  const entries = Object.entries(distribution) as Array<[GuestTemperatureLabel, number]>;
-  const total = entries.reduce((sum, [, count]) => sum + count, 0);
-  if (total === 0) return TEMPERATURE_COLORS.warm;
-
-  let roll = Math.random() * total;
-  for (const [label, count] of entries) {
-    roll -= count;
-    if (roll <= 0) return TEMPERATURE_COLORS[label];
+  // Acento: solo si hay blazing en la distribución Y el dado
+  // cae en esa minoría (ponderado, máx 12% como el WebGL).
+  if (distribution && distribution.blazing > 0) {
+    const total = Object.values(distribution).reduce((s, c) => s + c, 0);
+    if (total > 0) {
+      const blazingShare = distribution.blazing / total;
+      if (Math.random() < Math.min(blazingShare, 0.12)) {
+        return TEMPERATURE_COLORS.blazing;
+      }
+    }
   }
-  return TEMPERATURE_COLORS.warm;
+  // Base: mezcla plateado/teal — el fondo respira neutro.
+  return Math.random() < 0.25
+    ? TEMPERATURE_COLORS.cool
+    : TEMPERATURE_COLORS.cold;
 }
 
 /** Create a single particle. */

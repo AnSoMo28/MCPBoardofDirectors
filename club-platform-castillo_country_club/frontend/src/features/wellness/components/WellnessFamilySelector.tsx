@@ -57,7 +57,27 @@ export function WellnessFamilySelector({ selectedId, onSelect }: Props) {
     { staleTime: 60_000 },
   );
 
-  const families = familiesResp?.families ?? [];
+  // G57·fix16b — el mock dev manda familyName (camel); el backend
+  // manda name (snake, el contrato). Normalizamos ANTES de filtrar:
+  // el crash en vivo era f.name.toLowerCase() con name undefined.
+  const families: WellnessFamilyItem[] = (familiesResp?.families ?? []).map(
+    (raw) => {
+      const f = raw as WellnessFamilyItem & {
+        familyName?: string;
+        memberCount?: number;
+        engagementScore?: number;
+      };
+      return {
+        id: f.id,
+        name: f.name ?? f.familyName ?? "Familia",
+        tier: f.tier ?? "oro",
+        status: f.status ?? "active",
+        member_count: f.member_count ?? f.memberCount ?? 0,
+        engagement_score: f.engagement_score ?? f.engagementScore ?? 0,
+        join_date: f.join_date ?? "",
+      };
+    },
+  );
   const filtered = search
     ? families.filter((f) =>
         f.name.toLowerCase().includes(search.toLowerCase()),

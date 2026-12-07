@@ -14,6 +14,7 @@ import { useMCPQuery } from "@/shared/hooks/useMCPQuery";
 import type {
   WellnessReport,
   WellnessProfileGetResponse,
+  WellnessRecommendation,
   WellnessRecommendationsResponse,
   WellnessPredictResponse,
   WellnessAnomaliesResponse,
@@ -130,7 +131,13 @@ export function useWellnessQueries({
     profile.data?.status === "success" ? profile.data.data : undefined;
   const reportData = report.data?.data;
   const prevReportData = prevReport.data?.data;
-  const recommendationsData = recommendations.data?.data ?? [];
+  // G57·fix16: el backend manda data:[Rec], el mock dev manda
+  // data:{recommendations:[Rec]} — normalizar a array SIEMPRE.
+  const rawRecs: unknown = recommendations.data?.data;
+  const recommendationsData: WellnessRecommendation[] = Array.isArray(rawRecs)
+    ? (rawRecs as WellnessRecommendation[])
+    : ((rawRecs as { recommendations?: WellnessRecommendation[] } | undefined)
+        ?.recommendations ?? []);
   const predictionsData = predictions.data?.data;
   const anomaliesData = anomalies.data?.data;
   const correlateData = correlate.data?.data;

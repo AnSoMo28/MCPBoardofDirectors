@@ -367,6 +367,13 @@ export function SpatialGraphView({
       const target = e.target as Element;
       if (target.closest(".glass-fac-graph__controls")) return;
 
+      // G57·fix17b — zoom SOLO con Ctrl/⌘ (estándar de mapas).
+      // Antes cada rueda hacía preventDefault y secuestraba el
+      // scroll de la página: el usuario bajaba para ver el resto
+      // del dashboard y obtenía zoom sobre el grafo. Sin la
+      // tecla, la rueda pertenece al documento.
+      if (!e.ctrlKey && !e.metaKey) return;
+
       e.preventDefault();
 
       const rect = el!.getBoundingClientRect();

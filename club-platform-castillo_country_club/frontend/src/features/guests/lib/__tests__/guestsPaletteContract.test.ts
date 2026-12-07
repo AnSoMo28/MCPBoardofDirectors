@@ -44,6 +44,23 @@ describe("contrato de paleta — guests sin amarillo (fix 13)", () => {
     expect(t.color).toBe("var(--color-teal-400)");
   });
 
+  /* ── G57·fix13b: la MASA del canvas es neutra (no dorada) ── */
+
+  it("G57: el freezer también proscribe el dorado MASIVO — los tokens gold en guests se limitan al comentario y al modo celebration", () => {
+    // El canvas puede usar gold SOLO como acento de celebración
+    // (rgba 0.2); las partículas y el glow calm ya no lo usan.
+    const canvas = fs.readFileSync(
+      path.resolve(__dirname, "../../components/GuestAmbientCanvas.tsx"),
+      "utf8",
+    );
+    // pickTemperatureColor NO puede devolver warm/hot/gold
+    const pickFn =
+      canvas.split("function pickTemperatureColor")[1]?.split("\n}")[0] ?? "";
+    expect(pickFn).not.toMatch(/return TEMPERATURE_COLORS[.](warm|hot)\b/);
+    // el glow calm NO es dorado
+    expect(canvas).toMatch(/calm: "rgba\(107, 117, 133, 0\.15\)"/);
+  });
+
   /* ── El freezer: ningún fuente de guests puede revivir el amarillo ── */
 
   it("NINGÚN archivo de guests referencia el token amber ni el amarillo vivo", () => {
