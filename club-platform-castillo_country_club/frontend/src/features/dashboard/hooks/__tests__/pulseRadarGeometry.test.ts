@@ -105,7 +105,11 @@ describe("contrato de geometría — The Pulse radar (fix 18)", () => {
   // anillo r=140). Y el <g rotate(225)> sumaba un segundo
   // posicionamiento. Con dos piernas ≤180° y large-arc=0 SIEMPRE,
   // cada 'A' es el arco menor y la longitud total es span exacto.
-  const arcPathLength = (r: number, startDeg: number, span: number) => {
+  // G60·errata — TS6133 en el run #127: 'startDeg' era un parámetro
+  // muerto (la longitud de un arco no depende del ángulo de inicio,
+  // solo de r y span). tsc -b SÍ tipa los tests; vitest (esbuild)
+  // no — por eso pasó en el sandbox y explotó en CI.
+  const arcPathLength = (r: number, span: number) => {
     // geometría de arcos SVG: piernas de min(span,180) y span-eso
     const firstLeg = Math.min(span, 180);
     const secondLeg = span - firstLeg;
@@ -115,7 +119,7 @@ describe("contrato de geometría — The Pulse radar (fix 18)", () => {
 
   it("el arcPath del offset-path mide EXACTAMENTE span (270° = 660px para r=140)", () => {
     const r = 140;
-    const len = arcPathLength(r, RADAR_ARC.startDeg, arcSpanDeg());
+    const len = arcPathLength(r, arcSpanDeg());
     expect(len).toBeCloseTo(2 * Math.PI * r * 0.75, 5); // 659.73
     // REGRESIÓN: el path de 450° del bug media 1100px
     expect(len).toBeLessThan(700);
