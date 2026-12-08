@@ -30,6 +30,12 @@ import { TypeChip } from "./docs/TypeChip";
 import { DocumentCard } from "./docs/DocumentCard";
 import { DocumentCardSkeleton } from "./docs/DocumentCardSkeleton";
 import "./DocumentRepository.css";
+// G60·P7 — upload real: ingest_document existía en mock y backend
+// pero NINGUNA UI lo invocaba (0 file inputs en la página).
+import { useRef, useState } from "react";
+import { UploadCloud, FilePlus2, CheckCircle2 } from "lucide-react";
+// G60 — X-06: mutaciones MCP por el hook canonizado (NO callMCPTool directo)
+import { useMCPMutation } from "@/shared/hooks/useMCPQuery";
 
 /* ═══════════════════════════════════════
    Constants
@@ -46,6 +52,102 @@ const SORT_OPTIONS = [
 /* ═══════════════════════════════════════
    Component
    ═══════════════════════════════════════ */
+
+// ═════════════════════════════════════════════════════════════
+// G60·P7 — DocUploader: subir documentos al repositorio
+// (PDF/DOCX/TXT/MD/CSV/XLSX — ingest_document del agente
+// document_intelligence; contracts van a HITL según el backend)
+// ═════════════════════════════════════════════════════════════
+const UPLOAD_ACCEPT = ".pdf,.docx,.doc,.txt,.md,.csv,.xlsx,.xls,.png,.jpg";
+
+function DocUploader({ onIngested }: { onIngested?: () => void }) {
+  const fileRef = useRef<HTMLInputElement>(null);
+  const [message, setMessage] = useState("");
+  const [dragOver, setDragOver] = useState(false);
+
+  const ingestMutation = useMCPMutation<
+    { status?: string; message?: string },
+    { filename: string; document_type: string; title: string; size_bytes: number; preview: string }
+  >("document_intelligence", "ingest_document");
+
+  const status = ingestMutation.isPending
+    ? "uploading"
+    : ingestMutation.isSuccess ? "done" : ingestMutation.isError ? "error" : "idle";
+
+  const ingest = (file: File) => {
+    setMessage(`Ingresando "${file.name}"…`);
+    file.text().catch(() => "").then((text) => {
+      ingestMutation.mutate(
+        {
+          filename: file.name,
+          document_type: file.name.split(".").pop() ?? "txt",
+          title: file.name.replace(/\.[^.]+$/, ""),
+          size_bytes: file.size,
+          preview: text.slice(0, 2000),
+        },
+        {
+          onSuccess: (res) => {
+            setMessage(res?.message ?? `"${file.name}" ingresado al repositorio.`);
+            onIngested?.();
+          },
+          onError: (err) => {
+            setMessage(err instanceof Error ? err.message : "Error al ingresar el documento.");
+          },
+        },
+      );
+    });
+  };
+
+  return (
+    <section
+      className={`glass-docs__uploader${dragOver ? " glass-docs__uploader--drag" : ""}`}
+      aria-label="Subir documento al repositorio"
+      onDragOver={(e) => { e.preventDefault(); setDragOver(true); }}
+      onDragLeave={() => setDragOver(false)}
+      onDrop={(e) => {
+        e.preventDefault();
+        setDragOver(false);
+        const file = e.dataTransfer.files?.[0];
+        if (file) ingest(file);
+      }}
+    >
+      <input
+        ref={fileRef}
+        type="file"
+        accept={UPLOAD_ACCEPT}
+        className="glass-docs__uploader-input"
+        onChange={(e) => {
+          const file = e.target.files?.[0];
+          if (file) ingest(file);
+          e.target.value = "";
+        }}
+      />
+      <button
+        type="button"
+        className="glass-docs__uploader-btn"
+        onClick={() => fileRef.current?.click()}
+        disabled={status === "uploading"}
+      >
+        {status === "done" ? <CheckCircle2 size={16} aria-hidden="true" />
+          : status === "error" ? <AlertCircle size={16} aria-hidden="true" />
+          : <UploadCloud size={16} aria-hidden="true" />}
+        <span>{status === "uploading" ? "Ingresando…" : "Subir documento"}</span>
+        <FilePlus2 size={14} className="glass-docs__uploader-hint" aria-hidden="true" />
+      </button>
+      <span className="glass-docs__uploader-note">
+        PDF · DOCX · TXT · MD · CSV · XLSX · PNG/JPG — o arrastrá el archivo aquí
+      </span>
+      {message && (
+        <p
+          className={`glass-docs__uploader-msg glass-docs__uploader-msg--${status === "error" ? "error" : "ok"}`}
+          role="status"
+        >
+          {message}
+        </p>
+      )}
+    </section>
+  );
+}
 
 export function DocumentRepository() {
   const doc = useDocumentSearch();
@@ -67,6 +169,7 @@ export function DocumentRepository() {
         { label: "Documentación" },
       ]}
     >
+      <DocUploader onIngested={() => doc.loadMore()} />
       {/* ── Search bar ── */}
       <div
         className="glass-docs__search"

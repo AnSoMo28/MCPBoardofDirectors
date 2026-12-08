@@ -339,7 +339,9 @@ export function HypotheticalSimulator() {
   } = useHypotheticalSimulator();
 
   const data = simQuery.data;
-  const scenarios = data?.scenarios ?? [];
+  // G60·P6 — el mock de advisor_intelligence.simulate_scenario devuelve
+  // {status, simulation:{scenarios:[…]}} — data.scenarios era undefined.
+  const scenarios = data?.scenarios ?? (data as { simulation?: { scenarios?: never[] } } | undefined)?.simulation?.scenarios ?? [];
   const recommended = data?.recommended_scenario;
 
   /* ── Loading ── */

@@ -106,9 +106,13 @@ export function FamilyRecommendations() {
             >
               ID de Familia
             </label>
+            {/* G60·P5 — datalist: el ID se DIGITA y también se
+                DESPLIEGA (las 6 familias del club) — antes era solo
+                texto libre y nadie sabía los IDs válidos. */}
             <Input
               id="rec-family-id"
-              placeholder="fam-001"
+              placeholder="fam-001 (o elegí de la lista)"
+              list="rec-family-ids"
               value={familyId}
               onChange={(e) => {
                 setFamilyId(e.target.value);
@@ -116,6 +120,14 @@ export function FamilyRecommendations() {
               }}
               onKeyDown={handleKeyDown}
             />
+            <datalist id="rec-family-ids">
+              <option value="fam-001">Familia González</option>
+              <option value="fam-002">Familia Rodríguez</option>
+              <option value="fam-003">Familia Chen</option>
+              <option value="fam-004">Familia Vargas</option>
+              <option value="fam-005">Familia Brenes Mora</option>
+              <option value="fam-006">Familia Solís</option>
+            </datalist>
           </div>
 
           {/* Type filter */}

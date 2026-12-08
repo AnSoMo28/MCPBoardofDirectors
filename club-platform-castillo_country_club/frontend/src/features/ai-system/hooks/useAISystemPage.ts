@@ -148,7 +148,41 @@ export function useAISystemPage(): UseAISystemPageReturn {
 
   /* ── Command interface ── */
   const commandInterface = useCommandInterface({
-    advisorContext: (summaryQ.data ?? {}) as Record<string, unknown>,
+    // G60·P8 — el mock devuelve {status,message,summary}: sin el unwrap
+    // todos los resolveMetric del CommandInterface daban null →
+    // "comandos huérfanos" que responden con métricas vacías.
+    // G60·P8b — aliasing de rutas que el CommandExecutor resuelve
+    // (summary.membership.churn_rate, financial.total_revenue,
+    // operational.satisfaction_score/occupancy_rate) a los campos
+    // reales del ExecutiveSummary: el diccionario de métricas del
+    // parser quedó cableado a nombres que el summary jamás tuvo.
+    advisorContext: (() => {
+      const raw = (summaryQ.data as { summary?: Record<string, unknown> })?.summary ?? summaryQ.data ?? {};
+      const ctx = { ...(raw as Record<string, unknown>) };
+      const membership = { ...((ctx.membership ?? {}) as Record<string, number>) };
+      const financial = { ...((ctx.financial ?? {}) as Record<string, number>) };
+      const operational = { ...((ctx.operational ?? {}) as Record<string, number>) };
+      const engagement = (ctx.engagement ?? {}) as Record<string, number>;
+      if (membership.churn_risk_count !== undefined && membership.churn_rate === undefined) {
+        membership.churn_rate = Math.round((membership.churn_risk_count / Math.max(1, membership.total_families ?? 1)) * 1000) / 10;
+      }
+      if (membership.growth_rate_pct !== undefined && membership.retention_rate === undefined) {
+        membership.retention_rate = 100 - membership.growth_rate_pct;
+      }
+      if (financial.revenue !== undefined && financial.total_revenue === undefined) {
+        financial.total_revenue = financial.revenue;
+      }
+      if (operational.facility_utilization_pct !== undefined && operational.occupancy_rate === undefined) {
+        operational.occupancy_rate = operational.facility_utilization_pct;
+      }
+      if (engagement.avg_engagement_score !== undefined && operational.satisfaction_score === undefined) {
+        operational.satisfaction_score = engagement.avg_engagement_score;
+      }
+      ctx.membership = membership; ctx.financial = financial; ctx.operational = operational;
+      // resolveMetric camina rutas desde la RAÍZ ("summary.membership.…"):
+      // el contexto se entrega ENVUELTO en {summary}, como el executor espera.
+      return { summary: ctx };
+    })(),
     insights: evolution.state.latestReport?.proposals
       ? []
       : undefined,

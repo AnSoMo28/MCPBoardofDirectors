@@ -269,6 +269,12 @@ import {
   createMockGetActiveSurvey,
   createMockGetFacility,
   createMockDesignReactivationCampaign,
+  createMockGetRecommendations,
+  createMockGetSchedulingConflicts,
+  createMockPredictAttendance,
+  createMockMemberCulturalHistory,
+  createMockGetSocialClusters,
+  createMockMemberCulturalPreferences,
 } from "./factories";
 
 
@@ -417,6 +423,15 @@ export const MOCK_REGISTRY: Record<string, Record<string, MockFactory>> = {
 
   // ── Proactive Recommendation ──
   proactive_recommendation: {
+    // G60·P5 — alias: el frontend pedía get_recommendations (ghost)
+    get_recommendations: (params) => createMockGetRecommendations(params),
+    // G60·P5b — shape ClustersListResponse (SocialCluster[] del types.ts
+    // de recommendations), NO el shape crudo de identify_social_clusters
+    get_social_clusters: () => createMockGetSocialClusters(),
+    // G60·P5 — alias: events.event_conflict_detection con shape ConflictsListResponse
+    get_scheduling_conflicts: (params) => createMockGetSchedulingConflicts(params),
+    // G60·P5 — alias: events.event_predict_attendance con shape PredictionsListResponse
+    predict_attendance: (params) => createMockPredictAttendance(params),
     optimize_pricing: () => createMockPricingResponse(),
     suggest_new_activities: () => createMockSuggestionsResponse(),
     generate_family_recommendations: (params) =>
@@ -549,6 +564,11 @@ export const MOCK_REGISTRY: Record<string, Record<string, MockFactory>> = {
       createMockCulturalAnalytics(),
     get_cultural_summary: () =>
       createMockCulturalSummary(),
+    // G60·P2b — tools de socio (nombres que pedía useCulturalData)
+    get_member_cultural_history: (params) =>
+      createMockMemberCulturalHistory(params),
+    get_member_cultural_preferences: (params) =>
+      createMockMemberCulturalPreferences(params),
     generate_cultural_proposals: () =>
       createMockCulturalProposals(),
   },

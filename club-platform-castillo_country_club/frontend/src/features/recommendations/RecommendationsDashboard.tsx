@@ -57,6 +57,9 @@ import { RecAutonomousQueue } from "./components/RecAutonomousQueue";
 import { RecRevenueSimulator } from "./components/RecRevenueSimulator";
 import { RecConflictResolver } from "./components/RecConflictResolver";
 import { RecSocialTopology } from "./components/RecSocialTopology";
+// G60·P5 — flecha "volver arriba": la página mide ~5700px y bajar
+// a los cuadros de abajo dejaba al usuario varado sin scroll rápido.
+import { ArrowUp } from "lucide-react";
 import { RecTemporalIntelligence } from "./components/RecTemporalIntelligence";
 
 // ── Existing components (to be rewritten) ─────────────────────────────
@@ -439,7 +442,17 @@ export function RecommendationsDashboard() {
           }
         `}</style>
       )}
-    </PageContainer>
+    
+        {/* G60·P5 — volver arriba */}
+        <button
+          type="button"
+          className="rec-back-to-top"
+          aria-label="Volver al inicio de la página"
+          onClick={() => window.scrollTo({ top: 0, behavior: "smooth" })}
+        >
+          <ArrowUp size={18} aria-hidden="true" />
+        </button>
+</PageContainer>
   );
 }
 

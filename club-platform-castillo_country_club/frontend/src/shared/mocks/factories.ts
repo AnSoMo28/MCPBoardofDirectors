@@ -1674,7 +1674,7 @@ const FAMILY_RECOMMENDATIONS: Record<string, Array<{
   ],
   "fam-002": [
     {
-      id: "rec-001b", recommendation_type: "engagement", title: "Presidir Comité de Eventos de Temporada",
+      id: "rec-001b", recommendation_type: "social", title: "Presidir Comité de Eventos de Temporada",
       description: "María Elena ya preside el comité de eventos sociales. Proponemos ampliar su liderazgo al comité de temporada navideña, el evento más importante del año.",
       priority: "high", score: 95,
       reasoning: "María Elena tiene el engagement más alto del club (91). Su gestión del comité de eventos sociales ha incrementado la asistencia un 23%. El comité de temporada necesita liderazgo experimentado.",
@@ -1766,7 +1766,7 @@ const FAMILY_RECOMMENDATIONS: Record<string, Array<{
   ],
   "fam-006": [
     {
-      id: "rec-001f", recommendation_type: "engagement", title: "Reactivá tu Membresía — Condiciones Especiales",
+      id: "rec-001f", recommendation_type: "social", title: "Reactivá tu Membresía — Condiciones Especiales",
       description: "Tu membresía está suspendida por falta de pago. Ofrecemos un plan especial de reactivación: 50% de descuento en la matrícula y 3 meses sin recargo.",
       priority: "high", score: 95,
       reasoning: "La familia lleva suspendida desde enero. Patricia tuvo engagement alto (22 ahora, pero fue 72 hace un año). Condiciones especiales para socios con historial >5 años.",
@@ -1789,7 +1789,7 @@ const FAMILY_RECOMMENDATIONS: Record<string, Array<{
   ],
   "fam-007": [
     {
-      id: "rec-001g", recommendation_type: "engagement", title: "Tour de Inducción — Instalaciones VIP",
+      id: "rec-001g", recommendation_type: "social", title: "Tour de Inducción — Instalaciones VIP",
       description: "Como nuevo socio Oro, te ofrecemos un tour personalizado de las instalaciones VIP, presentación de directiva y activación de todos los beneficios de tu nivel.",
       priority: "high", score: 90,
       reasoning: "Diego está en proceso de inducción desde febrero. Socios que completan el tour en el primer mes tienen 80% más engagement a los 6 meses. Su empresa ya patrocina eventos.",
@@ -1819,7 +1819,7 @@ const FAMILY_RECOMMENDATIONS: Record<string, Array<{
       action_label: "Ver opciones", action_route: "/mi-club/cuenta", icon: "financial",
     },
     {
-      id: "rec-002h", recommendation_type: "engagement", title: "Beneficios de Mantener tu Antigüedad",
+      id: "rec-002h", recommendation_type: "social", title: "Beneficios de Mantener tu Antigüedad",
       description: "Tu membresía desde 2022 te da derecho a beneficios de antigüedad. Si reactivás antes de diciembre, conservás tus 3 años acumulados.",
       priority: "medium", score: 65,
       reasoning: "Socios con >2 años de antigüedad tienen acceso a descuentos exclusivos y prioridad en eventos. Perder la antigüedad impacta el valor futuro de la membresía.",
@@ -11003,7 +11003,7 @@ export function createMockAdvisorScenario(
             health_score_change: 12,
             member_impact: "0% churn adicional. Retención estable en 94%.",
           },
-          probability: 25,
+          probability: 0.25,
         },
         {
           name: "base",
@@ -11016,7 +11016,7 @@ export function createMockAdvisorScenario(
             health_score_change: 6,
             member_impact: "Riesgo de 2-3 churns si se aumenta pricing sin experiencia diferenciada.",
           },
-          probability: 50,
+          probability: 0.5,
         },
         {
           name: "pessimistic",
@@ -11029,7 +11029,7 @@ export function createMockAdvisorScenario(
             health_score_change: -8,
             member_impact: "Riesgo de 5-8 churns. Socios premium sensibles a precio.",
           },
-          probability: 25,
+          probability: 0.25,
         },
       ],
       risk_assessment:
@@ -15216,4 +15216,219 @@ export function createMockDesignReactivationCampaign(
     return { campaigns: found ? [found] : [], total: found ? 1 : 0 } as import("@/features/engagement/types").CampaignListResponse;
   }
   return { campaigns, total: campaigns.length } as import("@/features/engagement/types").CampaignListResponse;
+}
+
+
+// ═════════════════════════════════════════════════════════════
+// G60·P5 — alias wrappers para las tools ghost de recomendaciones
+// (el frontend pedía nombres que ni el mock ni el backend tenían)
+// ═════════════════════════════════════════════════════════════
+
+export function createMockGetRecommendations(params?: Record<string, unknown>) {
+  void params;
+  // Shape: RecommendationsListResponse { recommendations: Recommendation[] }
+  // Contrato types.ts §Recommendation (family_id, recommendation_type,
+  // priority, score, reasoning, tags, created_at, updated_at).
+  return {
+    status: "success",
+    message: "📋 Recomendaciones proactivas generadas.",
+    recommendations: [
+      {
+        id: "rec-001",
+        family_id: "fam-001",
+        recommendation_type: "sport" as const,
+        title: "Torneo Inter-Clubs de Pádel",
+        description: "Alta demanda detectada en reservas de pádel de los últimos 30 días.",
+        priority: "high" as const,
+        score: 92,
+        reasoning: "12 reservas en 30 días + satisfacción 88 en eventos deportivos previos.",
+        tags: ["deporte", "competencia", "fin-de-semana"],
+        created_at: "2026-12-01T10:00:00Z",
+        updated_at: "2026-12-01T10:00:00Z",
+      },
+      {
+        id: "rec-002",
+        family_id: "fam-003",
+        recommendation_type: "dining" as const,
+        title: "Cena Maridaje Exclusiva Socios Oro",
+        description: "Segmento Socios Oro con alta asistencia a eventos gourmet.",
+        priority: "medium" as const,
+        score: 78,
+        reasoning: "Asistencia 85% en los últimos 3 maridajes + NPS 9.",
+        tags: ["gastronomía", "premium", "social"],
+        created_at: "2026-12-02T15:30:00Z",
+        updated_at: "2026-12-02T15:30:00Z",
+      },
+      {
+        id: "rec-003",
+        family_id: "fam-005",
+        recommendation_type: "social" as const,
+        title: "Conocé a la Familia Brenes Mora",
+        description: "Nueva familia con intereses en actividades sociales familiares.",
+        priority: "medium" as const,
+        score: 74,
+        reasoning: "Perfil social alto + cero eventos familiares asistidos aún.",
+        tags: ["comunidad", "bienvenida"],
+        created_at: "2026-12-03T09:00:00Z",
+        updated_at: "2026-12-03T09:00:00Z",
+      },
+    ],
+    total: 3,
+  };
+}
+
+export function createMockGetSchedulingConflicts(params?: Record<string, unknown>) {
+  void params;
+  // Shape: ConflictsListResponse { conflicts: SchedulingConflict[] }
+  // Contrato types.ts §SchedulingConflict (event_a/b_*, overlap_*,
+  // shared_resources, suggestion — NO facility/events/severity alta).
+  return {
+    status: "success",
+    message: "⚠️ 1 conflicto de programación detectado.",
+    conflicts: [
+      {
+        id: "conf-001",
+        event_a_id: "evt-gala-navidad",
+        event_a_name: "Gala de Navidad",
+        event_b_id: "evt-asamblea-extra",
+        event_b_name: "Asamblea Extraordinaria",
+        conflict_type: "venue_overlap",
+        severity: "high" as const,
+        overlap_start: "2026-12-15T18:00:00Z",
+        overlap_end: "2026-12-15T22:00:00Z",
+        shared_resources: ["Salón Principal"],
+        suggestion: "Mover la asamblea a la mañana o reubicarla en Salón El Dorado.",
+        created_at: "2026-12-05T08:00:00Z",
+      },
+    ],
+    total: 1,
+  };
+}
+
+export function createMockPredictAttendance(params?: Record<string, unknown>) {
+  void params;
+  // Shape: PredictionsListResponse { predictions: AttendancePrediction[] }
+  // Contrato types.ts §AttendancePrediction — confidence es ENUM
+  // ("high"|"medium"|"low"), NO número (crash CONFIDENCE_CONFIG[0.84]).
+  return {
+    status: "success",
+    message: "🔮 Predicción de asistencia generada.",
+    predictions: [
+      {
+        id: "pred-001",
+        event_id: "evt-gala-spring",
+        event_name: "Gala de Primavera 2025",
+        predicted_attendance: 198,
+        confidence: "high" as const,
+        factors: ["histórico gala +18%", "fin de semana", "invitaciones enviadas 92%"],
+        similar_events_avg: 168,
+        created_at: "2026-12-01T12:00:00Z",
+        historical_accuracy: 91,
+        confidence_interval: [176, 220] as [number, number],
+      },
+    ],
+    total: 1,
+  };
+}
+
+export function createMockMemberCulturalHistory(
+  params?: Record<string, unknown>,
+) {
+  const memberId = typeof params?.member_id === "string" ? params.member_id : "mem-001";
+  // Historia por socio: variedad de categorías para que el motor de
+  // resonancia (computeBatchResonance) y las mutaciones de gusto
+  // tengan señal real que procesar.
+  const baseHistory: Record<string, Array<Record<string, unknown>>> = {
+    "mem-001": [
+      { event_id: "evt-gala-spring", event_name: "Gala de Primavera", event_type: "gala", category: "gala", venue: "Salón Principal", date: "2026-09-12", start_time: "19:00", end_time: "23:30", formality: "black_tie", satisfaction_score: 92, was_solo: false },
+      { event_id: "evt-jazz-night", event_name: "Noche de Jazz", event_type: "concierto", category: "music", venue: "Lounge", date: "2026-10-03", start_time: "20:00", end_time: "23:00", formality: "smart_casual", satisfaction_score: 88 },
+      { event_id: "evt-arte-lat", event_name: "Exposición Arte Latinoamericano", event_type: "exhibición", category: "visual", venue: "Galería Norte", date: "2026-10-18", start_time: "18:00", end_time: "21:00", formality: "casual", satisfaction_score: 81 },
+      { event_id: "evt-vino-maridaje", event_name: "Maridaje de Vinos", event_type: "taller", category: "gastronomy", venue: "Restaurante", date: "2026-11-08", start_time: "19:30", end_time: "22:00", formality: "smart_casual", satisfaction_score: 95 },
+    ],
+    "mem-010": [
+      { event_id: "evt-rock-fest", event_name: "Festival de Rock Sinfónico", event_type: "concierto", category: "music", venue: "Anfiteatro", date: "2026-08-22", start_time: "20:00", end_time: "02:00", formality: "casual", satisfaction_score: 76 },
+      { event_id: "evt-teatro-clas", event_name: "Teatro: La Casa de Bernarda Alba", event_type: "obra", category: "theatre", venue: "Auditorio", date: "2026-09-27", start_time: "19:00", end_time: "21:30", formality: "smart_casual", satisfaction_score: 84 },
+    ],
+    "mem-015": [
+      { event_id: "evt-arte-lat", event_name: "Exposición Arte Latinoamericano", event_type: "exhibición", category: "visual", venue: "Galería Norte", date: "2026-09-05", start_time: "18:00", end_time: "21:00", formality: "casual", satisfaction_score: 90 },
+      { event_id: "evt-gala-spring", event_name: "Gala de Primavera", event_type: "gala", category: "gala", venue: "Salón Principal", date: "2026-09-12", start_time: "19:00", end_time: "23:30", formality: "black_tie", satisfaction_score: 86 },
+      { event_id: "evt-cine-club", event_name: "Cine Club: Cine Independiente", event_type: "proyección", category: "visual", venue: "Sala Multiusos", date: "2026-11-14", start_time: "19:00", end_time: "21:00", formality: "casual", satisfaction_score: 79 },
+    ],
+    "mem-022": [
+      { event_id: "evt-noche-gala-inv", event_name: "Noche de Gala Invernal", event_type: "gala", category: "gala", venue: "Salón Principal", date: "2026-07-18", start_time: "19:30", end_time: "02:00", formality: "black_tie", satisfaction_score: 89 },
+      { event_id: "evt-dj-pool", event_name: "DJ Pool Party", event_type: "fiesta", category: "music", venue: "Piscina", date: "2026-10-11", start_time: "17:00", end_time: "22:30", formality: "casual", satisfaction_score: 72 },
+    ],
+  };
+  const history = baseHistory[memberId] ?? baseHistory["mem-001"];
+  return { status: "success", history };
+}
+
+export function createMockMemberCulturalPreferences(
+  params?: Record<string, unknown>,
+) {
+  void params;
+  return {
+    status: "success",
+    preferences: {
+      preferred_categories: ["gala", "music", "gastronomy", "visual"],
+      preferred_formality: "smart_casual",
+      preferred_venues: ["Salón Principal", "Lounge", "Restaurante"],
+      preferred_time_of_day: "evening",
+      preferred_group_size: "pareja",
+      notes: "Prefiere eventos con maridaje y música en vivo.",
+    },
+  };
+}
+
+
+// ═════════════════════════════════════════════════════════════
+// G60·P5b — get_social_clusters con el contrato de recommendations
+// (SocialCluster: cluster_type, description, size, avg_engagement,
+// shared_interests — types.ts:288). Los clusters de identify_social_
+// clusters (backend) se traducen aquí a esta forma.
+// ═════════════════════════════════════════════════════════════
+
+export function createMockGetSocialClusters() {
+  return {
+    status: "success",
+    clusters: [
+      {
+        id: "cluster-001",
+        name: "Familias Tenistas",
+        cluster_type: "activity" as const,
+        description: "Familias unidas por pádel y tenis; alta frecuencia de reservas de cancha.",
+        family_ids: ["fam-001", "fam-002", "fam-006"],
+        size: 3,
+        avg_engagement: 82,
+        shared_interests: ["pádel", "tenis", "competencia"],
+        created_at: "2026-11-01T08:00:00Z",
+        connections: [{ cluster_id: "cluster-003", overlap_strength: 0.4 }],
+      },
+      {
+        id: "cluster-002",
+        name: "Wellness Warriors",
+        cluster_type: "interest" as const,
+        description: "Familias orientadas a wellness: spa, yoga y alimentación saludable.",
+        family_ids: ["fam-003", "fam-004"],
+        size: 2,
+        avg_engagement: 76,
+        shared_interests: ["yoga", "spa", "nutrición"],
+        created_at: "2026-11-01T08:00:00Z",
+        connections: [],
+      },
+      {
+        id: "cluster-003",
+        name: "Socios Sociales",
+        cluster_type: "social" as const,
+        description: "Familias que asisten a galas y eventos sociales del club.",
+        family_ids: ["fam-001", "fam-005"],
+        size: 2,
+        avg_engagement: 88,
+        shared_interests: ["galas", "maridajes", "comunidad"],
+        created_at: "2026-11-01T08:00:00Z",
+        connections: [{ cluster_id: "cluster-001", overlap_strength: 0.4 }],
+      },
+    ],
+    total_clusters: 3,
+  };
 }

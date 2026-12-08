@@ -304,9 +304,23 @@ export function Sidebar() {
 
             <ul className="flex flex-col" style={{ gap: 2 }}>
               {navItems.map((item) => {
-                const active =
+                // G60·P7 — match EXACTO para rutas con hijas en el
+                  // sidebar: /admin/documents/knowledge encendía también
+                  // "Documentos" por el startsWith. Una ruta padre solo
+                  // queda activa si ES la actual o si no existe una
+                  // entrada del sidebar más específica que calce.
+                const isSelfOrChild =
                   location.pathname === item.path ||
                   location.pathname.startsWith(item.path + "/");
+                const hasMoreSpecificEntry = NAV_ITEMS.some(
+                  (other) =>
+                    other !== item &&
+                    isSelfOrChild &&
+                    (location.pathname === other.path ||
+                      location.pathname.startsWith(other.path + "/")) &&
+                    other.path.length > item.path.length,
+                );
+                const active = isSelfOrChild && !hasMoreSpecificEntry;
 
                 return (
                   <li key={item.path}>

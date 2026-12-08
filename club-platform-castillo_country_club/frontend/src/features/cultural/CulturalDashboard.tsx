@@ -84,9 +84,26 @@ export interface CulturalDashboardProps {
 //  COMPONENT
 // ══════════════════════════════════════════════════════════
 
+// G60·P2 — miembros con historia cultural en el mock (organizadores
+// de eventos): el selector alimenta el motor de resonancia que la
+// ruta no cableaba (memberId undefined → "Sin datos de resonancia").
+const CULTURAL_SAMPLE_MEMBERS = [
+  { id: "mem-001", label: "mem-001 · González" },
+  { id: "mem-010", label: "mem-010 · Vargas" },
+  { id: "mem-015", label: "mem-015 · Chen" },
+  { id: "mem-022", label: "mem-022 · Rodríguez" },
+] as const;
+
 export function CulturalDashboard({ memberId }: CulturalDashboardProps) {
+  // G60·P2 — memberId por defecto al primer socio: sin él, resonancia
+  // y mutaciones de gusto nacen vacías por diseño del hook.
+  const [selectedMemberId, setSelectedMemberId] = useState<string>(
+    memberId ?? "mem-001",
+  );
+  const effectiveMemberId = memberId ?? selectedMemberId;
+
   // ── Data from the neural hub hook ──
-  const dashboard = useCulturalDashboard(memberId);
+  const dashboard = useCulturalDashboard(effectiveMemberId);
 
   // ── Modal state ──
   const [activeModal, setActiveModal] = useState<DesignerEventType | null>(null);
@@ -216,7 +233,21 @@ export function CulturalDashboard({ memberId }: CulturalDashboardProps) {
         <div className="cultural-dashboard__header-left">
           <h1 className="cultural-dashboard__title">Cultural Intelligence</h1>
           <span className="cultural-dashboard__subtitle">
-            {memberId ? `Socio: ${memberId}` : 'Vista global del club'}
+            {memberId ? `Socio: ${memberId}` : (
+              <label className="cultural-dashboard__member-picker">
+                <span className="cultural-dashboard__member-picker-label">Socio:</span>
+                <select
+                  value={selectedMemberId}
+                  onChange={(e) => setSelectedMemberId(e.target.value)}
+                  aria-label="Seleccionar socio para resonancia y mutaciones de gusto"
+                  data-testid="cultural-member-select"
+                >
+                  {CULTURAL_SAMPLE_MEMBERS.map((m) => (
+                    <option key={m.id} value={m.id}>{m.label}</option>
+                  ))}
+                </select>
+              </label>
+            )}
           </span>
         </div>
         <div className="cultural-dashboard__header-right">

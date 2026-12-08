@@ -119,30 +119,34 @@ export function useMLData(options: UseMLDataOptions = {}) {
   }, [anomaliesQuery.data]);
 
   const demandForecasts: DemandForecast | null = useMemo(() => {
-    if (!demandQuery.data?.forecasts) return null;
+    const demandRaw = demandQuery.data as { forecasts?: unknown; demand_forecasts?: unknown[] } | undefined;
+    if (!demandRaw?.forecasts && !demandRaw?.demand_forecasts) return null;
     return normalizeEnums(
-      demandQuery.data.forecasts, "ml_intelligence.get_demand_forecast",
+      (demandRaw?.forecasts ?? demandRaw?.demand_forecasts as unknown), "ml_intelligence.get_demand_forecast",
     ) as DemandForecast;
   }, [demandQuery.data]);
 
   const revenueForecast: RevenueForecast | null = useMemo(() => {
-    if (!revenueQuery.data?.forecast) return null;
+    const revRaw = revenueQuery.data as { forecast?: unknown; revenue_forecast?: unknown } | undefined;
+    if (!revRaw?.forecast && !revRaw?.revenue_forecast) return null;
     return normalizeEnums(
-      revenueQuery.data.forecast, "ml_intelligence.get_revenue_forecast",
+      (revRaw?.forecast ?? revRaw?.revenue_forecast as unknown), "ml_intelligence.get_revenue_forecast",
     ) as RevenueForecast;
   }, [revenueQuery.data]);
 
   const churnReport: ChurnMLReport | null = useMemo(() => {
-    if (!churnQuery.data?.report) return null;
+    const churnRaw = churnQuery.data as { report?: unknown; churn_report?: unknown } | undefined;
+    if (!churnRaw?.report && !churnRaw?.churn_report) return null;
     return normalizeEnums(
-      churnQuery.data.report, "ml_intelligence.get_churn_ml_scores",
+      (churnRaw?.report ?? churnRaw?.churn_report as unknown), "ml_intelligence.get_churn_ml_scores",
     ) as ChurnMLReport;
   }, [churnQuery.data]);
 
   const segmentation: MemberSegmentation | null = useMemo(() => {
-    if (!segmentationQuery.data?.segments) return null;
+    const segRaw = segmentationQuery.data as { segments?: unknown; segmentation?: unknown } | undefined;
+    if (!segRaw?.segments && !segRaw?.segmentation) return null;
     return normalizeEnums(
-      segmentationQuery.data.segments, "ml_intelligence.get_member_segments",
+      (segRaw?.segments ?? segRaw?.segmentation as unknown), "ml_intelligence.get_member_segments",
     ) as MemberSegmentation;
   }, [segmentationQuery.data]);
 

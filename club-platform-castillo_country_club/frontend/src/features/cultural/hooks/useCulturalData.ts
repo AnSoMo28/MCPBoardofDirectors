@@ -226,7 +226,11 @@ export function useCulturalData(memberId?: string): CulturalDataReturn {
 
   const isLoading = allQueries.some((q) => q.isLoading);
   const isReady = !isLoading && summaryQuery.data !== undefined;
-  const error = allQueries.find((q) => q.error)?.error ?? null;
+  // G60·P2b — solo las queries BASE son críticas: las de socio son
+  // opcionales (la página nació sin memberId). Una tool de socio sin
+  // mock/backend ya no tumba la página entera — resonancia y mutas
+  // muestran su estado vacío, el resto sigue vivo.
+  const error = baseQueries.find((q) => q.error)?.error ?? null;
 
   // ── Refetch actions ──
   const refetchAll = useMemo(

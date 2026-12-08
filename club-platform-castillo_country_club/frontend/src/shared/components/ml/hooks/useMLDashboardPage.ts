@@ -36,13 +36,15 @@ export function useMLDashboardPage() {
   );
 
   /* ── Extract data ── */
-  const dqData = dqQuery.data?.report ?? null;
-  const anomalyData = anomalyQuery.data?.report ?? null;
-  const revenueData = revenueQuery.data?.forecast ?? null;
-  const churnData = churnQuery.data?.report ?? null;
+  // G60·P6 — unwraps dobles: mock usa quality_report/anomaly_report/
+    // revenue_forecast/churn_report (snake); backend usa report/forecast.
+    const dqData = dqQuery.data?.report ?? (dqQuery.data as { quality_report?: DataQualityReport } | undefined)?.quality_report ?? null;
+  const anomalyData = anomalyQuery.data?.report ?? (anomalyQuery.data as { anomaly_report?: AnomalyReport } | undefined)?.anomaly_report ?? null;
+  const revenueData = revenueQuery.data?.forecast ?? (revenueQuery.data as { revenue_forecast?: RevenueForecast } | undefined)?.revenue_forecast ?? null;
+  const churnData = churnQuery.data?.report ?? (churnQuery.data as { churn_report?: ChurnMLReport } | undefined)?.churn_report ?? null;
   const segmentData = segmentQuery.data?.report ?? segmentQuery.data?.segmentation ?? null;
-  const modelHealthData = modelHealthQuery.data?.report ?? null;
-  const demandData = demandQuery.data?.forecast ?? null;
+  const modelHealthData = modelHealthQuery.data?.report ?? (modelHealthQuery.data as { model_health?: ModelHealthReport } | undefined)?.model_health ?? null;
+  const demandData = demandQuery.data?.forecast ?? (demandQuery.data as { demand_forecasts?: DemandForecast[] } | undefined)?.demand_forecasts?.[0] ?? null;
 
   /* ── Advisor ── */
   const advisor = useMLAdvisor(
