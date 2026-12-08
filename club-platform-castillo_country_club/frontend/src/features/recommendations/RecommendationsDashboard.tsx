@@ -443,15 +443,18 @@ export function RecommendationsDashboard() {
         `}</style>
       )}
     
-        {/* G60·P5 — volver arriba */}
-        <button
+        {/* G60·P5 — volver arriba · G60.1: botón crudo migrado a Button
+            variant="unstyled" (check 4, lección run #129) — passthrough
+            B5, rec-back-to-top intacto */}
+        <Button
           type="button"
+          variant="unstyled"
           className="rec-back-to-top"
           aria-label="Volver al inicio de la página"
           onClick={() => window.scrollTo({ top: 0, behavior: "smooth" })}
         >
           <ArrowUp size={18} aria-hidden="true" />
-        </button>
+        </Button>
 </PageContainer>
   );
 }

@@ -122,8 +122,12 @@ function DocUploader({ onIngested }: { onIngested?: () => void }) {
           e.target.value = "";
         }}
       />
-      <button
+      {/* G60.1 — botón crudo migrado a Button variant="unstyled"
+          (check 4 del verifier, lección run #129): passthrough B5, DOM
+          y estilos del feature glass-docs__uploader-btn intactos */}
+      <Button
         type="button"
+        variant="unstyled"
         className="glass-docs__uploader-btn"
         onClick={() => fileRef.current?.click()}
         disabled={status === "uploading"}
@@ -133,7 +137,7 @@ function DocUploader({ onIngested }: { onIngested?: () => void }) {
           : <UploadCloud size={16} aria-hidden="true" />}
         <span>{status === "uploading" ? "Ingresando…" : "Subir documento"}</span>
         <FilePlus2 size={14} className="glass-docs__uploader-hint" aria-hidden="true" />
-      </button>
+      </Button>
       <span className="glass-docs__uploader-note">
         PDF · DOCX · TXT · MD · CSV · XLSX · PNG/JPG — o arrastrá el archivo aquí
       </span>
