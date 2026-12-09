@@ -495,15 +495,20 @@ export function computeDeteriorationModel(
           new Date(a.completed_at ?? a.scheduled_date).getTime(),
       )[0];
 
+    // G61·A5 — RAÍZ de las 3 rondas fallidas de "El Espacio": la edad
+    // se derivaba de `facility.notes` (¡texto libre, jamás una fecha!) →
+    // new Date(null) → Invalid → 0 meses → baseHealthFromAge(0) = 100%
+    // para TODO el parque (medido en vivo: fac-001..010 al 100%).
+    // Ahora: sin historial de mantenimiento, la edad por defecto es una
+    // FRACCIÓN de la vida útil del componente (dato real del template),
+    // nunca "notes". 0.4 → salud inicial ~65% (equipo a mitad de vida
+    // útil), con curva que decae por tipo — ya NO uniforme en 100%.
     const ageMonths = lastRelevantMaintenance
       ? monthsSince(
           lastRelevantMaintenance.completed_at ??
             lastRelevantMaintenance.scheduled_date,
         )
-      : Math.min(
-          template.expected_life_months * 0.6,
-          monthsSince(facility.notes ?? new Date().toISOString()),
-        );
+      : Math.round(template.expected_life_months * 0.4);
 
     let health = baseHealthFromAge(ageMonths, template.expected_life_months);
 

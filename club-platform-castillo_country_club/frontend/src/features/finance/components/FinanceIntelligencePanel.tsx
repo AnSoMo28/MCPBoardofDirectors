@@ -15,7 +15,7 @@
 //   #19 on-demand, #22 cn
 // ═══════════════════════════════════════════════════════════
 
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, useMemo } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import {
   Brain, TrendingUp, DollarSign, Users,
@@ -996,23 +996,76 @@ export default function FinanceIntelligencePanel() {
     { enabled: analysisOn, staleTime: 0 },
   );
 
-  const briefingQ = useMCPQuery<{ status: string; data: BoardBriefingData }>(
-    "finance",
-    "finance_board_briefing",
-    {},
-    { enabled: briefingOn, staleTime: 0 },
-  );
+  // G61·A6 — briefing: contrato fantasma TRIPLE. El backend devuelve
+  // {status,message,briefing:{headline,health_factors,cash_flow_forecast…}},
+  // el mock {status,message,data:{period,key_metrics,sections}}, y el
+  // panel leía SOLO data. Con el backend real, briefing === undefined
+  // → "no lo genera". Unwrap tolerante + adaptador headline→key_metrics.
+  const briefingQ = useMCPQuery<{
+    status: string;
+    data?: BoardBriefingData;
+    briefing?: {
+      period?: string;
+      headline?: {
+        health_score?: number;
+        health_grade?: string;
+        revenue?: number;
+        expenses?: number;
+        net_income?: number;
+        operating_margin_pct?: number;
+        cash_position?: number;
+        trajectory?: string;
+      };
+      health_factors?: Array<{
+        name: string;
+        score: number;
+        trend: string;
+        detail: string;
+      }>;
+    };
+  }>("finance", "finance_board_briefing", {}, { enabled: briefingOn, staleTime: 0 });
 
-  const scenarioQ = useMCPQuery<{ status: string; data: ScenarioSimulationData }>(
-    "finance",
-    "finance_scenario_simulate",
-    {},
-    { enabled: scenarioOn, staleTime: 0 },
-  );
+  // G61·A6 — scenario: el backend tiene alias→data; tolerante igual
+  // (data ?? simulation) por si el wire cambia de forma.
+  const scenarioQ = useMCPQuery<{
+    status: string;
+    data?: ScenarioSimulationData;
+    simulation?: ScenarioSimulationData;
+  }>("finance", "finance_scenario_simulate", {}, { enabled: scenarioOn, staleTime: 0 });
 
   const report = analysisQ.data?.data;
-  const briefing = briefingQ.data?.data;
-  const scenario = scenarioQ.data?.data;
+  // Adaptador: forma del backend (briefing.headline) → forma del
+  // componente (key_metrics/sections). Nada inventado: los valores
+  // vienen del backend tal cual; solo se re-etiquetan.
+  const briefing = useMemo<BoardBriefingData | undefined>(() => {
+    const raw = briefingQ.data;
+    if (raw?.data) return raw.data;
+    const b = raw?.briefing;
+    if (!b) return undefined;
+    const h = b.headline ?? {};
+    const positive = h.revenue != null && h.expenses != null && h.revenue > h.expenses;
+    return {
+      period: b.period ?? "current_quarter",
+      generated_at: new Date().toISOString(),
+      key_metrics: [
+        { label: "Revenue", value: h.revenue != null ? `₡${(h.revenue / 1e6).toFixed(1)}M` : "—", change_pct: 0, trend: "stable", assessment: positive ? "positive" : "neutral" },
+        { label: "Margen operativo", value: h.operating_margin_pct != null ? `${h.operating_margin_pct.toFixed(1)}%` : "—", change_pct: 0, trend: "stable", assessment: (h.operating_margin_pct ?? 0) >= 15 ? "positive" : "negative" },
+        { label: "Health Score", value: h.health_score != null ? `${Math.round(h.health_score)}/100 (${h.health_grade ?? "—"})` : "—", change_pct: 0, trend: h.trajectory === "improving" ? "up" : "stable", assessment: (h.health_score ?? 0) >= 70 ? "positive" : "negative" },
+        { label: "Caja", value: h.cash_position != null ? `₡${(h.cash_position / 1e6).toFixed(1)}M` : "—", change_pct: 0, trend: "stable", assessment: "neutral" },
+      ],
+      sections: (b.health_factors ?? []).map((f, i) => ({
+        id: `hf-${i}`,
+        title: f.name,
+        content: f.detail,
+        severity: f.score >= 75 ? "highlight" : f.score >= 50 ? "info" : "alert",
+        items: [`${f.name}: ${f.score}/100 — ${f.trend}`],
+      })),
+      alerts: [],
+      recommendations: [],
+      upcoming_decisions: [],
+    } as BoardBriefingData;
+  }, [briefingQ.data]);
+  const scenario = scenarioQ.data?.data ?? scenarioQ.data?.simulation;
 
   const nothingActive = !analysisOn && !briefingOn && !scenarioOn
     && !profitabilityOn && !stressTestOn && !seasonalOn

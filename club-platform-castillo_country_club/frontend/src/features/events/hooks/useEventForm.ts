@@ -101,8 +101,20 @@ interface EventDetailQueryResponse {
   readonly data: EventResponse;
 }
 
-/** MCP response shape for event_create tool. */
+/**
+ * MCP response shape for event_create tool.
+ * G61·A2 — tolerante a las DOS formas que viven en producción:
+ *   · mock HITL plano: {status:"pending_approval", request_id, ...}
+ *     (así responde el backend real también — event_orchestrator HITL)
+ *   · envuelto en data (wire futuro): {data:{status,id}}
+ * Leer solo data.{status,id} hacía que el toast de "pendiente de
+ * aprobación" jamás apareciera y el navigate cayera a /admin/events.
+ */
 interface CreateResponse {
+  readonly status?: string;
+  readonly request_id?: string;
+  readonly event_id?: string;
+  readonly id?: string;
   readonly data?: {
     readonly status?: string;
     readonly id?: string;
@@ -392,8 +404,11 @@ export function useEventForm() {
     "event_create",
     {
       onSuccess: (resp) => {
-        const status = resp?.data?.status;
-        const createdId = resp?.data?.id;
+        // G61·A2 — unwrap tolerante: HITL plano (mock y backend real)
+        // o envuelto en data. status:"pending_approval" → toast HITL
+        // + volver al listado (no hay id aún: la solicitud va a approvals).
+        const status = resp?.status ?? resp?.data?.status;
+        const createdId = resp?.event_id ?? resp?.id ?? resp?.data?.id;
 
         if (status === "pending_approval") {
           showToast({

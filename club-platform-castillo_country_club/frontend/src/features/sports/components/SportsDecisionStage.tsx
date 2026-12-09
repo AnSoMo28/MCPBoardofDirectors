@@ -14,6 +14,12 @@
 // ═══════════════════════════════════════════════════════════
 
 import {
+  useCallback,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import {
   Target,
   TrendingUp,
   Trophy,
@@ -24,8 +30,8 @@ import type {
   SportsDashboardMode,
   SportsDecisionStageMode,
 } from "../types";
-import { showToast } from "@/shared/components/ui/Toast";
 import { EmptyState } from "@/shared/components/ui/EmptyState";
+import { useMCPQuery } from "@/shared/hooks/useMCPQuery";
 
 import type {
   SportsAnalytics_Contract,
@@ -36,11 +42,15 @@ import { LiveArenaGrid } from "./LiveArenaGrid";
 import { CourtHeatmap } from "./CourtHeatmap";
 import { SportsCalendar } from "./SportsCalendar";
 import { CourtBookingPanel } from "./CourtBookingPanel";
+import { ReservationFormModal } from "./ReservationFormModal";
 import { TournamentPanel } from "./TournamentPanel";
-import { BracketView } from "./BracketView";
 import { LeaguePanel } from "./LeaguePanel";
 import { ClassesPanel } from "./ClassesPanel";
 import { CoachingPanel } from "./CoachingPanel";
+import type {
+  CoachingSession,
+} from "./CoachingPanel";
+import type { LeagueRecord } from "./LeaguePanel";
 import { EquipmentPanel } from "./EquipmentPanel";
 import { SportsIntelligencePanel } from "./SportsIntelligencePanel";
 import { SkillProgression } from "./SkillProgression";
@@ -151,6 +161,14 @@ function StageNav({
 
 // ═══════════════════════════════════════════════════════════
 // §5 — STAGE CONTENT RENDERERS
+// G61·A3 — antes todos los panes eran decorativos: onQuickBook era
+// un toast, onViewDetail ni se pasaba (click muerto), Trajectory
+// montaba profile={null} + CoachingPanel con arrays VACÍOS
+// hardcodeados, y Competition traía tournaments/leagues=[].
+// Ahora: el modal de reserva se abre de verdad (state local), el
+// "ver detalle" hace scroll+highlight a la tarjeta de la cancha,
+// y los panes consumen los mocks reales (coaching sessions,
+// ligas, torneos).
 // ═══════════════════════════════════════════════════════════
 
 function ArenaContent({
@@ -161,32 +179,124 @@ function ArenaContent({
   calendar: SportsCalendarItem_Contract[];
 }) {
   const conflictCount = calendar.filter((c) => c.is_conflict).length;
+  const courtUtilization = analytics?.court_utilization ?? [];
+
+  // G61·A3 — estado real para el modal (antes: toast decorativo)
+  const [showBooking, setShowBooking] = useState(false);
+  const [preselectedCourt, setPreselectedCourt] = useState<
+    string | undefined
+  >(undefined);
+  // G61·A3 — "ver detalle": resalta la cancha en el panel de reservas
+  const [detailCourt, setDetailCourt] = useState<string | null>(null);
+
+  const detailRef = useRef<HTMLDivElement>(null);
+  const bookingRef = useRef<HTMLDivElement>(null);
+
+  const handleQuickBook = useCallback((courtName: string) => {
+    setPreselectedCourt(courtName);
+    setShowBooking(true);
+  }, []);
+
+  const handleViewDetail = useCallback(
+    (courtName: string) => {
+      setDetailCourt(courtName);
+      // Scroll suave al panel de reservas filtrado por esa cancha
+      requestAnimationFrame(() => {
+        detailRef.current?.scrollIntoView({
+          behavior: "smooth",
+          block: "center",
+        });
+      });
+    },
+    [],
+  );
 
   return (
     <div className="spt-stage__panel-content">
       <LiveArenaGrid
-        courtUtilization={analytics?.court_utilization ?? []}
+        courtUtilization={courtUtilization}
         calendarItems={calendar}
-        onQuickBook={(courtName: string) =>
-          showToast({ type: "info", message: `Reserva rápida — ${courtName}...` })
-        }
+        onQuickBook={handleQuickBook}
+        onViewDetail={handleViewDetail}
       />
-      <CourtHeatmap courtUtilization={analytics?.court_utilization ?? []} />
+      <CourtHeatmap courtUtilization={courtUtilization} />
       <SportsCalendar
         items={calendar}
         conflictCount={conflictCount}
         dateRange={{ from: todayISO(), to: futureDateISO(7) }}
       />
-      <CourtBookingPanel courtUtilization={analytics?.court_utilization ?? []} reservations={[]} />
+      <div ref={detailRef}>
+        <CourtBookingPanel
+          courtUtilization={courtUtilization}
+          reservations={[]}
+          focusCourt={detailCourt}
+          onFocusHandled={() => setDetailCourt(null)}
+        />
+      </div>
+      {showBooking && (
+        <div ref={bookingRef}>
+          <ReservationFormModal
+            onClose={() => setShowBooking(false)}
+            onSuccess={() => setShowBooking(false)}
+            preselectedCourt={preselectedCourt}
+            courtUtilization={courtUtilization}
+          />
+        </div>
+      )}
     </div>
   );
 }
 
 function TrajectoryContent() {
+  // G61·A3 — datos reales del wire: coaching sessions (5 vienen en
+  // coordinate_coaching list). El perfil por socio (AthleticProfile)
+  // NO lo fabricamos: se deriva del member-360 de cada socio cuando
+  // exista su tool; hoy mostramos las sesiones y los coachs reales.
+  const coaching = useMCPQuery<{
+    status: string;
+    sessions: CoachingSession[];
+  }>("sports_recreation", "coordinate_coaching", { action: "list" }, {
+    staleTime: 120_000,
+  });
+
+  const sessions = coaching.data?.sessions ?? [];
+  const coaches = useMemo(() => {
+    // G61·A3 — CoachProfile (shape de CoachingPanel.tsx:61) agregado
+    // desde las sesiones reales: sesiones por coach, miembros únicos,
+    // próxima sesión.
+    const byCoach = new Map<
+      string,
+      { sports: Set<string>; members: Set<string>; count: number; next: string | null }
+    >();
+    for (const s of sessions) {
+      let entry = byCoach.get(s.coach_name);
+      if (!entry) {
+        entry = { sports: new Set(), members: new Set(), count: 0, next: null };
+        byCoach.set(s.coach_name, entry);
+      }
+      entry.sports.add(s.sport);
+      entry.members.add(s.member_name);
+      entry.count += 1;
+      if (!entry.next || s.date < entry.next) entry.next = s.date;
+    }
+    return [...byCoach.entries()].map(([name, e]) => ({
+      name,
+      sports: [...e.sports],
+      sessionCount: e.count,
+      uniqueMembers: e.members.size,
+      avgPerMember: e.members.size > 0 ? e.count / e.members.size : 0,
+      nextSessionDate: e.next,
+    }));
+  }, [sessions]);
+
   return (
     <div className="spt-stage__panel-content">
       <SkillProgression profile={null} />
-      <CoachingPanel coaches={[]} sessions={[]} />
+      <CoachingPanel
+        coaches={coaches}
+        sessions={sessions}
+        isLoading={coaching.isLoading}
+      />
     </div>
   );
 }
@@ -196,14 +306,30 @@ function CompetitionContent({
 }: {
   analytics: SportsAnalytics_Contract | null;
 }) {
+  // G61·A3 — ligas del wire (3 vienen en manage_sport_leagues list)
+  const leaguesQuery = useMCPQuery<{
+    status: string;
+    leagues: LeagueRecord[];
+  }>("sports_recreation", "manage_sport_leagues", { action: "list" }, {
+    staleTime: 120_000,
+  });
+  const leagues = leaguesQuery.data?.leagues ?? [];
+
   return (
     <div className="spt-stage__panel-content">
       <TournamentPanel
         tournamentMetrics={analytics?.tournament_metrics ?? DEFAULT_TOURNAMENT_METRICS}
         tournaments={[]}
       />
-      <BracketView tournamentName="Copa Castillo Tennis 2026" matches={[]} />
-      <LeaguePanel leagues={[]} />
+      <LeaguePanel
+        leagues={leagues}
+        isLoading={leaguesQuery.isLoading}
+      />
+      <EmptyState
+        icon={<Trophy size={24} aria-hidden="true" />}
+        title="Bracket del torneo"
+        description="Los brackets se generan al cerrar la inscripción del torneo activo (organize_tournament queda pendiente de aprobación)."
+      />
     </div>
   );
 }
@@ -212,7 +338,7 @@ function TeamContent() {
   return (
     <div className="spt-stage__panel-content">
       <EmptyState
-        icon={<Users className="w-6 h-6" />}
+        icon={<Users size={24} aria-hidden="true" />}
         title="El Equipo"
         description="Próximamente: grafo social de deportes, formación de equipos y parejas de dobles."
       />

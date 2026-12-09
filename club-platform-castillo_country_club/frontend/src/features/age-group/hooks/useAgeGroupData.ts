@@ -45,7 +45,12 @@ interface AnalyticsMCPResponse {
 interface RecommendationsMCPResponse {
   status: string;
   message: string;
-  recommendations: AgeRecommendationEnhanced;
+  // G61·P1 — el wire emite un ARRAY de recomendaciones (una por
+  // familia), no un objeto singular: tiparlo como singular hacía que
+  // el Dashboard lo re-envolviera en [x] → array anidado → el panel
+  // iteraba el array interno como si fuera una familia (family_name
+  // undefined → getInitials reventaba en .split).
+  recommendations: AgeRecommendationEnhanced[];
 }
 
 interface ProposalsMCPResponse {
@@ -158,12 +163,18 @@ export function useAgeGroupData(options: UseAgeGroupDataOptions = {}) {
     ) as AgeGroupAnalyticsEnhanced;
   }, [analyticsQuery.data]);
 
-  const recommendations: AgeRecommendationEnhanced | null = useMemo(() => {
+  const recommendations: AgeRecommendationEnhanced[] | null = useMemo(() => {
     if (!recommendationsQuery.data?.recommendations) return null;
+    const wire = recommendationsQuery.data.recommendations;
+    // G61·P1 — tolerancia de wire: si un backend futuro entrega un
+    // objeto singular, lo normalizamos a array de 1 (el contrato vivo
+    // hoy — mock y registry — emite array; esto congela la forma que
+    // el backend ENVÍA, como toda la suite de contrato desde G55).
+    const list = Array.isArray(wire) ? wire : [wire];
     return normalizeEnums(
-      recommendationsQuery.data.recommendations,
+      list,
       "age_group.get_age_recommendation_enhanced",
-    ) as AgeRecommendationEnhanced;
+    ) as AgeRecommendationEnhanced[];
   }, [recommendationsQuery.data]);
 
   const proposals: AgeGroupEngagementProposalList | null = useMemo(() => {
@@ -184,7 +195,7 @@ export function useAgeGroupData(options: UseAgeGroupDataOptions = {}) {
   const advisorResult = useAgeGroupAdvisor(
     advisorReady ? healthScore : null,
     advisorReady ? analytics : null,
-    advisorReady ? (recommendations ? [recommendations] : []) : [],
+    advisorReady ? (recommendations ?? []) : [],
     advisorReady ? proposals : null,
     ragContext,
   );

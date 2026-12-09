@@ -86,7 +86,17 @@ export default function ExpenseManager() {
     "finance_expense_create",
     {
       onSuccess: (data) => {
+        // G61·A6 — notificación con CTA: antes un toast mudo y nadie
+        // enterado. Ahora informa al funcionario que registró (a quién
+        // acudir) y publica la ruta de la bandeja — la solicitud HITL
+        // ya vive en /admin/approvals (get_pending_approvals).
         showToast({ type: "success", message: data.message ?? "Gasto registrado. Pendiente de aprobación." });
+        showToast({
+          type: "info",
+          message:
+            "Enviado a la bandeja de aprobaciones (Instalaciones → Aprobaciones, ruta /admin/approvals). El administrador la revisará; el responsable de la categoría será notificado al resolverse.",
+          duration: 8000,
+        });
         resetForm();
         budgetQ.refetch();
       },

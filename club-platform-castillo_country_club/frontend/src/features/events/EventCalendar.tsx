@@ -488,11 +488,16 @@ export function EventCalendar() {
           </div>
 
           <div className="ev-calendar__toolbar-right">
-            {/* Health Score del dominio */}
+            {/* Health Score del dominio
+                G61·A2 — unidad en el label: antes "Salud 100" sin
+                contexto (círculo lleno sin datos de fondo). El score
+                es 0-100 derivado de los insights del advisor; con 0
+                insights la base es 85 (HEALTH_BASE_NO_INSIGHTS). */}
             <ScoreGauge
               score={healthScore}
+              maxScore={100}
               size={40}
-              label="Salud"
+              label="Salud eventos (0-100)"
               data-testid="ev-cal-health"
             />
 

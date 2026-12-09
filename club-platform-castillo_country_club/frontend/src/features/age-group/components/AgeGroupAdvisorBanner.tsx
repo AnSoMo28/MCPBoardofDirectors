@@ -43,11 +43,22 @@
 import { useState, useMemo, useCallback } from "react";
 import type { CSSProperties } from "react";
 import { Brain, Activity } from "lucide-react";
+import {
+  Scale,
+  Users,
+  TrendingUp,
+  Link2,
+  HeartPulse,
+  Share2,
+  DollarSign,
+  type LucideIcon,
+} from "lucide-react";
 import { AdvisorBanner } from "@/shared/components/AdvisorBanner";
 import type { BaseInsight } from "@/shared/components/AdvisorBanner";
 
 import {
   AGE_GROUP_LAYER_META,
+  AGE_GROUP_LAYER_LABELS,
   COHORT_IDENTITIES,
 } from "../config";
 import type { AgeGroupLayer } from "../types";
@@ -87,11 +98,29 @@ const DOMAIN_TO_ADVISOR: Record<AgeGroupLayer, string> = {
   financial: "financial",
 };
 
+/**
+ * G61·P2 — kebab icon name → real lucide component.
+ * AGE_GROUP_LAYER_META.icon es un STRING ("share-2", "dollar-sign")
+ * y se pintaba como TEXTO en las pills ("share-2: 3 alertas" en
+ * palabras, no como icono — reporte del propietario). Centralizo
+ * el mapeo aquí (mismo patrón que TAB_ICON_MAP del Dashboard).
+ */
+const LAYER_ICON_MAP: Record<AgeGroupLayer, LucideIcon> = {
+  balance: Scale,
+  participation: Users,
+  growth: TrendingUp,
+  cross_domain: Link2,
+  engagement: HeartPulse,
+  social: Share2,
+  financial: DollarSign,
+};
+
 const LAYER_CONFIG = Object.fromEntries(
   Object.entries(DOMAIN_TO_ADVISOR).map(([domain, advisor]) => [
     advisor,
     {
-      label: AGE_GROUP_LAYER_META[domain as AgeGroupLayer].icon,
+      // G61·P2 — etiqueta legible (español), no el kebab del icono.
+      label: AGE_GROUP_LAYER_LABELS[domain as AgeGroupLayer],
       color: AGE_GROUP_LAYER_META[domain as AgeGroupLayer].color,
     },
   ]),
@@ -287,6 +316,7 @@ export function AgeGroupAdvisorBanner({ insights, topInsights, hasHighSeverity, 
 
           {LAYERS.map((layer) => {
             const meta = AGE_GROUP_LAYER_META[layer];
+            const LayerIcon = LAYER_ICON_MAP[layer] ?? Activity;
             const advisorLayer = DOMAIN_TO_ADVISOR[layer];
             const count = insights.filter(
               (i) => i.layer === advisorLayer,
@@ -304,12 +334,16 @@ export function AgeGroupAdvisorBanner({ insights, topInsights, hasHighSeverity, 
                 }
                 type="button"
                 aria-pressed={activeLayer === layer}
-                aria-label={`${meta.icon}: ${count} alertas`}
+                aria-label={`${AGE_GROUP_LAYER_LABELS[layer]}: ${count} alertas`}
                 style={
                   { "--pill-color": meta.color } as CSSProperties
                 }
               >
-                <span aria-hidden="true">{meta.icon}</span>
+                <LayerIcon
+                  size={13}
+                  aria-hidden="true"
+                  className="ag-advisor__pill-icon"
+                />
                 {count > 0 && (
                   <span className="ag-advisor__pill-count">{count}</span>
                 )}

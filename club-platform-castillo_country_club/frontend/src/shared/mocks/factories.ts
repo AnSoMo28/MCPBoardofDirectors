@@ -13939,6 +13939,25 @@ function pickMember(memberId?: string) {
   return m ?? MEMBER_360_SEED[Math.floor(Math.random() * MEMBER_360_SEED.length)];
 }
 
+/**
+ * G61·A3 — catálogo de socios para el datalista de secretaría del
+ * modal de reservas (La Arena). Derivado del SEED real del
+ * member-360 (mismos 12 socios que pinta Member 360) — cero invento.
+ */
+export function createMockListMembers() {
+  return {
+    status: "success",
+    message: `👥 ${MEMBER_360_SEED.length} socios activos.`,
+    members: MEMBER_360_SEED.map((m) => ({
+      id: m.id,
+      name: `${m.first} ${m.last}`,
+      tier: m.tier,
+      family: m.family,
+      fam_id: m.fam_id,
+    })),
+  };
+}
+
 function randomBetween(min: number, max: number) {
   return Math.round((min + Math.random() * (max - min)) * 10) / 10;
 }
@@ -14359,7 +14378,7 @@ export function createMockGetAgeRecommendationEnhanced(
   return {
     status: "success",
     message:
-      "📋 2 hijos con recomendaciones: Sofía (14, teens) → 3 actividades. Mateo (8, kids) → 2 actividades.",
+      "📋 2 familias con recomendaciones: Rodríguez-Vargas (2 hijos) y Castro-Brenes (1 hija). Confianza 82% y 91%.",
     recommendations: [
       {
         family_id: "fam-003",
@@ -14423,7 +14442,10 @@ export function createMockGetAgeRecommendationEnhanced(
           },
         ],
         priority: "medium",
-        confidence: 0.78,
+        // G61·P6 — confianza en PUNTOS (0-100), no fracción: el panel
+        // pinta `{confidence}%` — 0.78% era absurdo (misma clase de bug
+        // que probability 25→2500% del G60·P5).
+        confidence: 82,
         cross_sell_opportunities: [
           "Paquete familiar deportes: 15% dto por 2+ hijos",
           "Programa verano: camp multi-deporte para ambos",
@@ -14432,6 +14454,41 @@ export function createMockGetAgeRecommendationEnhanced(
           "Descuento 10% segundo hijo",
           "Horarios coordinados para ambos",
         ],
+      },
+      {
+        // G61·P6 — segunda familia: el mock traía UNA; con una sola,
+        // "Ver más" jamás aparece y el advisor no tiene material.
+        family_id: "fam-001",
+        family_name: "Familia Castro-Brenes",
+        children: [
+          {
+            name: "Lucía Castro",
+            age: 11,
+            age_group: "kids",
+            current_activities: ["tennis", "art"],
+            recommended_activities: [
+              {
+                activity: "Natación Competitiva",
+                category: "sports",
+                match_score: 84,
+                reason: "Cross-training ideal a los 11 años",
+              },
+              {
+                activity: "Robotics Junior",
+                category: "academic",
+                match_score: 71,
+                reason: "Perfil curioso + buena base matemática",
+              },
+            ],
+            developmental_focus: ["Disciplina", "Trabajo en equipo"],
+          },
+        ],
+        priority: "high",
+        confidence: 91,
+        cross_sell_opportunities: [
+          "Camp de natación intensivo vacaciones: 20% dto",
+        ],
+        sibling_benefits: ["Traslado coordinado con la clase de arte"],
       },
     ],
   };
@@ -14452,21 +14509,26 @@ export function createMockGetAgeGroupAnalyticsEnhanced(
       family_participation_rate: 68.0,
       retention_rate: 68.0,
       avg_satisfaction: 3.2,
+      // G61·P3 — activities_held añadido a cada mes: el contrato
+      // AgeGroupTemporalTrend lo exige y el panel acumulaba NaN.
       monthly_trends: [
-        { month: "2026-01", teens_enrolled: 18, kids_enrolled: 30, seniors_enrolled: 6, family_participation: 72, retention_rate: 75, new_enrollments: 8 },
-        { month: "2026-02", teens_enrolled: 16, kids_enrolled: 32, seniors_enrolled: 7, family_participation: 70, retention_rate: 73, new_enrollments: 6 },
-        { month: "2026-03", teens_enrolled: 14, kids_enrolled: 33, seniors_enrolled: 7, family_participation: 68, retention_rate: 70, new_enrollments: 5 },
-        { month: "2026-04", teens_enrolled: 12, kids_enrolled: 34, seniors_enrolled: 8, family_participation: 66, retention_rate: 68, new_enrollments: 4 },
-        { month: "2026-05", teens_enrolled: 10, kids_enrolled: 35, seniors_enrolled: 7, family_participation: 64, retention_rate: 66, new_enrollments: 3 },
-        { month: "2026-06", teens_enrolled: 8, kids_enrolled: 34, seniors_enrolled: 9, family_participation: 68, retention_rate: 68, new_enrollments: 5 },
+        { month: "2026-01", teens_enrolled: 18, kids_enrolled: 30, seniors_enrolled: 6, family_participation: 72, retention_rate: 75, new_enrollments: 8, activities_held: 12 },
+        { month: "2026-02", teens_enrolled: 16, kids_enrolled: 32, seniors_enrolled: 7, family_participation: 70, retention_rate: 73, new_enrollments: 6, activities_held: 11 },
+        { month: "2026-03", teens_enrolled: 14, kids_enrolled: 33, seniors_enrolled: 7, family_participation: 68, retention_rate: 70, new_enrollments: 5, activities_held: 10 },
+        { month: "2026-04", teens_enrolled: 12, kids_enrolled: 34, seniors_enrolled: 8, family_participation: 66, retention_rate: 68, new_enrollments: 4, activities_held: 9 },
+        { month: "2026-05", teens_enrolled: 10, kids_enrolled: 35, seniors_enrolled: 7, family_participation: 64, retention_rate: 66, new_enrollments: 3, activities_held: 8 },
+        { month: "2026-06", teens_enrolled: 8, kids_enrolled: 34, seniors_enrolled: 9, family_participation: 68, retention_rate: 68, new_enrollments: 5, activities_held: 10 },
       ],
+      // G61·P5 — alineado al contrato ProgramPopularityEntry: faltaban
+      // capacity/total_enrolled/fill_rate_pct (contrato fantasma → el
+      // CapacityRing pintaba .toFixed sobre undefined y reventaba).
       program_popularity: [
-        { program: "Natación Infantil", enrollment_count: 18, satisfaction_avg: 4.3, retention_rate: 82 },
-        { program: "Fútbol Kids", enrollment_count: 14, satisfaction_avg: 4.1, retention_rate: 75 },
-        { program: "Tennis Academy", enrollment_count: 12, satisfaction_avg: 3.8, retention_rate: 68 },
-        { program: "Arte & Creatividad", enrollment_count: 10, satisfaction_avg: 4.0, retention_rate: 70 },
-        { program: "Programa Senior Activo", enrollment_count: 22, satisfaction_avg: 4.5, retention_rate: 88 },
-        { program: "Gaming Teens", enrollment_count: 6, satisfaction_avg: 3.5, retention_rate: 45 },
+        { program: "Natación Infantil", enrollment_count: 18, total_enrolled: 18, capacity: 20, fill_rate_pct: 90.0, satisfaction_avg: 4.3, retention_rate: 82 },
+        { program: "Fútbol Kids", enrollment_count: 14, total_enrolled: 14, capacity: 16, fill_rate_pct: 87.5, satisfaction_avg: 4.1, retention_rate: 75 },
+        { program: "Tennis Academy", enrollment_count: 12, total_enrolled: 12, capacity: 16, fill_rate_pct: 75.0, satisfaction_avg: 3.8, retention_rate: 68 },
+        { program: "Arte & Creatividad", enrollment_count: 10, total_enrolled: 10, capacity: 14, fill_rate_pct: 71.4, satisfaction_avg: 4.0, retention_rate: 70 },
+        { program: "Programa Senior Activo", enrollment_count: 22, total_enrolled: 22, capacity: 24, fill_rate_pct: 91.7, satisfaction_avg: 4.5, retention_rate: 88 },
+        { program: "Gaming Teens", enrollment_count: 6, total_enrolled: 6, capacity: 12, fill_rate_pct: 50.0, satisfaction_avg: 3.5, retention_rate: 45 },
       ],
       age_distribution: [
         { age_range: "0-3", count: 8, percentage: 11.3 },

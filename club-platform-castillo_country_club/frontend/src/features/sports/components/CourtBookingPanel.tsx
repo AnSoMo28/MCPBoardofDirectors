@@ -33,7 +33,7 @@
 // @component CourtBookingPanel
 // ═══════════════════════════════════════════════════════════
 
-import { useState, useMemo, useCallback } from "react";
+import { useState, useMemo, useCallback, useEffect } from "react";
 import {
   Plus,
   Filter,
@@ -91,6 +91,14 @@ export interface CourtBookingPanelProps {
   isLoading?: boolean;
   ambientMode?: SportsDashboardMode;
   onReservationCreated?: () => void;
+  /**
+   * G61·A3 — "Ver detalle" de La Arena: cancha a resaltar/filtrar.
+   * El DecisionStage la setea al pedir "ver detalle" y el panel
+   * concentra la vista en esa cancha (scroll + filtro de deporte).
+   * Se limpia solo con onFocusHandled.
+   */
+  focusCourt?: string | null;
+  onFocusHandled?: () => void;
 }
 
 // ═══════════════════════════════════════════════════════════
@@ -175,7 +183,13 @@ function buildBookingNarrative(
 
 // ── §4.1 UtilizationBars ─────────────────────────────────
 
-function UtilizationBars({ bars }: { bars: ReturnType<typeof utilizationToBarData> }) {
+function UtilizationBars({
+  bars,
+  focusedCourt,
+}: {
+  bars: ReturnType<typeof utilizationToBarData>;
+  focusedCourt?: string | null;
+}) {
   if (bars.length === 0) return null;
 
   return (
@@ -186,9 +200,15 @@ function UtilizationBars({ bars }: { bars: ReturnType<typeof utilizationToBarDat
       <div className="spt-booking__util-bars">
         {bars.map((bar) => {
           const level = deriveUtilLevel(bar.utilization);
+          // G61·A3 — cancha enfocada por "Ver detalle" (highlight CSS)
+          const isFocused = focusedCourt === bar.court;
 
           return (
-            <div key={bar.court} className="spt-booking__util-row">
+            <div
+              key={bar.court}
+              className="spt-booking__util-row"
+              data-focus={isFocused || undefined}
+            >
               <div className="spt-booking__util-info">
                 <p className="spt-booking__util-court">{bar.court}</p>
                 <p className="spt-booking__util-sport">{bar.sport}</p>
@@ -377,10 +397,23 @@ export function CourtBookingPanel({
   isLoading = false,
   ambientMode = "calm",
   onReservationCreated,
+  focusCourt = null,
+  onFocusHandled,
 }: CourtBookingPanelProps) {
   const [showForm, setShowForm] = useState(false);
   const [sportFilter, setSportFilter] = useState<string>("all");
   const [statusFilter, setStatusFilter] = useState<string>("all");
+
+  // G61·A3 — "Ver detalle" desde La Arena: resalta la barra de esa
+  // cancha (state visual) y consume el evento. El highlight vive en
+  // CSS via data-focus (la barra correspondiente pulsa).
+  const [focusedCourt, setFocusedCourt] = useState<string | null>(null);
+  useEffect(() => {
+    if (focusCourt) {
+      setFocusedCourt(focusCourt);
+      onFocusHandled?.();
+    }
+  }, [focusCourt, onFocusHandled]);
 
   // ── Derived data ──
   const stats = useMemo(() => deriveStats(reservations), [reservations]);
@@ -440,7 +473,7 @@ export function CourtBookingPanel({
       </div>
 
       {/* ── Utilization Bars ── */}
-      <UtilizationBars bars={utilizationBars} />
+      <UtilizationBars bars={utilizationBars} focusedCourt={focusedCourt} />
 
       {/* ── Stats ── */}
       <StatsGrid stats={stats} />
@@ -460,7 +493,7 @@ export function CourtBookingPanel({
         <ShimmerSkeleton />
       ) : filteredReservations.length === 0 ? (
         <EmptyState
-          icon={<CalendarDays className="w-6 h-6" />}
+          icon={<CalendarDays size={24} aria-hidden="true" />}
           title="Sin reservaciones"
           description="No hay reservas de canchas con los filtros seleccionados."
           compact

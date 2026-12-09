@@ -292,9 +292,9 @@ export function AgeGroupDashboard() {
       case "intelligence":
         return (
           <AgeGroupIntelligencePanel
-            recommendations={
-              recommendations ? [recommendations] : []
-            }
+            // G61·P1 — el wire ya entrega el array; el envolvimiento
+            // [x] creaba [[familia]] → getInitials reventaba.
+            recommendations={recommendations ?? []}
             proposals={proposals}
           />
         );

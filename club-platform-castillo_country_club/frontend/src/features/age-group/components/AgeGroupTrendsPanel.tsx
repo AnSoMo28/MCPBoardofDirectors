@@ -407,10 +407,16 @@ export function AgeGroupTrendsPanel({
     return [...real, ...pred];
   }, [monthData, predictions]);
 
-  /* ── SVG geometry ── */
-  const chartW = 100;
-  const chartH = 120;
-  const padX = 2;
+  /* ── SVG geometry ──
+     G61·P4 — antes 100×120 con preserveAspectRatio="none": el gráfico
+     quedaba MÁS ALTO QUE ANCHO (escala espantosa, bandas delgadísimas).
+     Ahora 500×200 (5:2, apaisado como un stream real) con margen
+     inferior (padBottom) para el eje de meses y un tick de valor
+     máximo redondeado (maxAxis) para el eje Y — ya NO "100" mágico. */
+  const chartW = 500;
+  const chartH = 200;
+  const padX = 30;
+  const padBottom = 22;
   const innerW = chartW - padX * 2;
   const xStep =
     allMonths.length > 1 ? innerW / (allMonths.length - 1) : innerW;
@@ -421,11 +427,18 @@ export function AgeGroupTrendsPanel({
     [allMonths],
   );
 
+  /* ── Eje Y legible: techo redondeado a múltiplo de 10 ── */
+  const maxAxis = useMemo(
+    () => Math.ceil(maxTotal / 10) * 10,
+    [maxTotal],
+  );
+
   /* ── Stacked Y coordinates per month ── */
   const stackedCoords = useMemo(() => {
     return allMonths.map((m, mi) => {
       const x = padX + mi * xStep;
-      let cumBottom = chartH;
+      const plotBottom = chartH - padBottom;
+      let cumBottom = plotBottom;
       const bands: {
         x: number;
         yTop: number;
@@ -435,7 +448,9 @@ export function AgeGroupTrendsPanel({
 
       for (let si = TRENDS_SERIES.length - 1; si >= 0; si--) {
         const val = m.values[si];
-        const h = (val / maxTotal) * (chartH - 10);
+        // G61·P4 — escala contra el techo del EJE (maxAxis), no contra
+        // el pico crudo: las bandas ya no tocan el borde superior.
+        const h = (val / maxAxis) * (plotBottom - 8);
         const yTop = cumBottom - h;
         bands.push({ x, yTop, yBottom: cumBottom, idx: si });
         cumBottom = yTop;
@@ -443,7 +458,7 @@ export function AgeGroupTrendsPanel({
 
       return bands;
     });
-  }, [allMonths, maxTotal, xStep]);
+  }, [allMonths, maxAxis, xStep]);
 
   /* ── Stream paths per series ── */
   const seriesPaths = useMemo(() => {
@@ -451,7 +466,12 @@ export function AgeGroupTrendsPanel({
       const points = stackedCoords.map((monthBands) => {
         const band = monthBands.find((b) => b.idx === si);
         return (
-          band ?? { x: 0, yTop: chartH, yBottom: chartH, idx: si }
+          band ?? {
+            x: 0,
+            yTop: chartH - padBottom,
+            yBottom: chartH - padBottom,
+            idx: si,
+          }
         );
       });
       return streamPath(points);
@@ -562,7 +582,15 @@ export function AgeGroupTrendsPanel({
     >
       {/* § Header + Legend */}
       <div className="ag-trends__header">
-        <h3 className="ag-trends__title">Tendencias Mensuales</h3>
+        {/* G61·P4 — enunciado con unidad: qué mide el gráfico (socios
+            inscritos por cohorte) y el techo del eje — ya nada de
+            números sin contexto. */}
+        <h3 className="ag-trends__title">
+          Tendencias Mensuales
+          <span className="ag-trends__subtitle">
+            {" "}· socios inscritos por cohorte (eje: 0–{maxAxis})
+          </span>
+        </h3>
         <div
           className="ag-trends__legend"
           role="toolbar"
@@ -618,9 +646,8 @@ export function AgeGroupTrendsPanel({
         <svg
           viewBox={`0 0 ${chartW} ${chartH}`}
           className="ag-trends__svg"
-          preserveAspectRatio="none"
           role="img"
-          aria-label="Gráfico de tendencias generacionales — flujo de cohortes"
+          aria-label="Gráfico de tendencias generacionales — flujo de cohortes (socios inscritos por cohorte)"
         >
           <defs>
             <linearGradient
@@ -711,14 +738,14 @@ export function AgeGroupTrendsPanel({
               const predPoints = predictions.map((p, pi) => {
                 const mi = monthData.length + pi;
                 const x = padX + mi * xStep;
-                let cumBottom = chartH;
+                let cumBottom = chartH - padBottom;
                 for (
                   let sj = TRENDS_SERIES.length - 1;
                   sj >= 0;
                   sj--
                 ) {
                   const h =
-                    (p.values[sj] / maxTotal) * (chartH - 10);
+                    (p.values[sj] / maxAxis) * (chartH - padBottom - 8);
                   if (sj === si) {
                     const unc = p.uncertainty;
                     return {
@@ -730,7 +757,12 @@ export function AgeGroupTrendsPanel({
                   }
                   cumBottom -= h;
                 }
-                return { x, yTop: chartH, yBottom: chartH, idx: si };
+                return {
+                  x,
+                  yTop: chartH - padBottom,
+                  yBottom: chartH - padBottom,
+                  idx: si,
+                };
               });
 
               const lastRealBand =
@@ -786,12 +818,61 @@ export function AgeGroupTrendsPanel({
               );
             })()}
 
+          {/* G61·P4 — Eje Y: techo legible (socios) + gridlines al 50% */}
+          <g className="ag-trends__axis-y">
+            <text
+              x={padX - 6}
+              y={12}
+              textAnchor="end"
+              className="ag-trends__axis-label"
+            >
+              {maxAxis}
+            </text>
+            <text
+              x={padX - 6}
+              y={(chartH - padBottom) / 2 + 4}
+              textAnchor="end"
+              className="ag-trends__axis-label"
+            >
+              {Math.round(maxAxis / 2)}
+            </text>
+            <text
+              x={padX - 6}
+              y={chartH - padBottom + 4}
+              textAnchor="end"
+              className="ag-trends__axis-label"
+            >
+              0
+            </text>
+            <line
+              x1={padX - 4}
+              y1={10}
+              x2={chartW - padX + 4}
+              y2={10}
+              className="ag-trends__gridline"
+            />
+            <line
+              x1={padX - 4}
+              y1={(chartH - padBottom) / 2}
+              x2={chartW - padX + 4}
+              y2={(chartH - padBottom) / 2}
+              className="ag-trends__gridline"
+            />
+            <line
+              x1={padX - 4}
+              y1={chartH - padBottom}
+              x2={chartW - padX + 4}
+              y2={chartH - padBottom}
+              className="ag-trends__baseline"
+            />
+          </g>
+
           {/* Month labels */}
           {allMonths.map((m, mi) => (
             <text
               key={m.month}
               x={padX + mi * xStep}
-              y={chartH - 1}
+              y={chartH - 4}
               textAnchor="middle"
               className="ag-trends__month-label"
               data-prediction={m.isPrediction || undefined}

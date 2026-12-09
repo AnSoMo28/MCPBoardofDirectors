@@ -217,6 +217,9 @@ import {
   createMockGetMemberActivitySummary,
   createMockGetMemberSocialProfile,
   createMockGenerateMemberEngagementProposals,
+  // G61·A3 — catálogo de socios para el autocompletado de secretaría
+  // en el modal de reservas (datalista nombre → ID de membresía).
+  createMockListMembers,
   createMockGetMemberRiskAssessment,
   createMockSearchMembers360,
 
@@ -643,6 +646,14 @@ export const MOCK_REGISTRY: Record<string, Record<string, MockFactory>> = {
     get_event: (params) => createMockEventGetDetail(params),
     create_event: () => createMockEventCreate(),
     update_event_status: () => createMockEventUpdateStatusNew(),
+    // G61·A2 — event_create: el hook del formulario ya llama este
+    // nombre (igual que el backend real, HITL); el registry solo tenía
+    // el nombre viejo create_event → sin mock el router caía al
+    // backend y, sin backend, el botón "Crear evento" no hacía nada.
+    event_create: () => createMockEventCreate(),
+    // G61·A2 — update_event: el hook de edición llama este nombre y
+    // NADIE lo tenía (ni mock ni backend). Mock de actualización HITL.
+    update_event: () => createMockEventUpdateStatusNew(),
     // NEW — Backend tools (Fase 18)
     event_get_calendar: () => createMockEventGetCalendar(),
     event_build_program: () => createMockEventBuildProgram(),
@@ -703,6 +714,8 @@ export const MOCK_REGISTRY: Record<string, Record<string, MockFactory>> = {
 
   member_360: {
     get_member_360_profile: (params) => createMockGetMember360Profile(params),
+    // G61·A3 — lista de socios (12 del SEED real del member-360)
+    list_members: () => createMockListMembers(),
     get_member_health_score: (params) => createMockGetMemberHealthScore(params),
     get_member_journey: (params) => createMockGetMemberJourney(params),
     get_member_churn_prediction: (params) => createMockGetMemberChurnPrediction(params),

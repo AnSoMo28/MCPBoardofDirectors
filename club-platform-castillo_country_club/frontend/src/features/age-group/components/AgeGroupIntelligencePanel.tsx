@@ -101,9 +101,13 @@ interface AgeGroupIntelligencePanelProps {
 
 /* ── §2  Helpers ──────────────────────────────────────────── */
 
-function getInitials(name: string): string {
-  return name
-    .split(" ")
+function getInitials(name: string | null | undefined): string {
+  // G61·P1 — guard: el wire viejo entregaba el array anidado y
+  // family_name llegaba undefined; un cast de TS no es un runtime
+  // check (lección S70). Nombre vacío → iniciales "··".
+  const parts = (name ?? "").split(" ").filter(Boolean);
+  if (parts.length === 0) return "··";
+  return parts
     .map((w) => w[0])
     .filter(Boolean)
     .slice(0, 2)

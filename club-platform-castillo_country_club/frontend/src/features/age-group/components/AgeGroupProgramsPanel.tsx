@@ -406,8 +406,8 @@ function ProgramCard({
       <div className="ag-programs__card-body">
         {/* Capacity Ring (P2) */}
         <CapacityRing
-          fillRate={prog.fill_rate_pct}
-          retentionRate={prog.retention_rate}
+          fillRate={prog.fill_rate_pct ?? 0}
+          retentionRate={prog.retention_rate ?? 0}
         />
 
         {/* Radar + Top bracket */}

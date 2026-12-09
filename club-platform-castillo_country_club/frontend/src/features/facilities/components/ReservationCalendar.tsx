@@ -25,8 +25,10 @@ import {
   AlertTriangle,
 } from "lucide-react";
 
-import { useMCPQuery } from "@/shared/hooks/useMCPQuery";
+import { useMCPQuery, useMCPMutation } from "@/shared/hooks/useMCPQuery";
+import { useQueryClient } from "@tanstack/react-query";
 import { useReducedMotion } from "@/shared/hooks/useReducedMotion";
+import { showToast } from "@/shared/components/ui/Toast";
 import { PageContainer } from "@/shared/components/layout/PageContainer";
 import { PermissionGate } from "@/shared/components/auth/PermissionGate";
 
@@ -34,9 +36,12 @@ import { RESERVATION_STATUS_DISPLAY } from "../types";
 
 import type {
   FacilityReservation,
+  Facility,
   ReservationStatus,
   FacilitiesDashboardMode,
 } from "../types";
+
+import { SmartBooking } from "./SmartBooking";
 
 import "./ReservationCalendar.css";
 import { Button } from "@/shared/components/ui/Button";
@@ -499,9 +504,47 @@ export default function ReservationCalendar({
   const { facilityId } = useParams<{ facilityId: string }>();
   const navigate = useNavigate();
   const prefersReduced = useReducedMotion();
+  const queryClient = useQueryClient();
 
   const [anchorDate, setAnchorDate] = useState(todayISO);
   const [viewMode, setViewMode] = useState<ViewMode>("week");
+
+  // G61·A4 — antes: navigate a /reservations/new (ruta INEXISTENTE en
+  // el router → 404). Ahora: overlay con el formulario real (la
+  // mutation create_facility_reservation vive en SmartBooking.submit).
+  const [bookingOpen, setBookingOpen] = useState(false);
+  const [preset, setPreset] = useState<{ date?: string; hour?: number }>({});
+
+  // Catálogo de instalaciones para el formulario (manage_facilities)
+  const facilitiesQuery = useMCPQuery<{
+    status: string;
+    facilities?: Facility[];
+  }>("facility_management", "manage_facilities", { action: "list" }, { staleTime: 300_000 });
+  const facilities = facilitiesQuery.data?.facilities ?? [];
+
+  // G61·A4 — mutation real (mock y backend tienen la tool, AUTO)
+  const createMut = useMCPMutation<
+    { status?: string; message?: string; reservation?: { id?: string } },
+    Record<string, unknown>
+  >("facility_management", "create_facility_reservation", {
+    onSuccess: (resp) => {
+      showToast({
+        type: "success",
+        message: resp?.message ?? "Reserva creada.",
+      });
+      setBookingOpen(false);
+      // refrescar el calendario: React Query invalida por key
+      void queryClient.invalidateQueries({
+        queryKey: ["mcp", "facility_management", "get_facility_reservations"],
+      });
+    },
+    onError: (err: Error) => {
+      showToast({
+        type: "error",
+        message: err.message || "No se pudo crear la reserva.",
+      });
+    },
+  });
 
   const today = todayISO();
   const nowHour = currentHour();
@@ -541,9 +584,12 @@ export default function ReservationCalendar({
 
   const handleSlotClick = useCallback(
     (date: string, hour: number) => {
-      navigate(`/admin/facilities/${facilityId}/reservations/new?date=${date}&hour=${hour}`);
+      // G61·A4 — antes: navigate a ruta inexistente (404). Ahora abre
+      // el formulario con la casilla preseleccionada.
+      setPreset({ date, hour });
+      setBookingOpen(true);
     },
-    [facilityId, navigate],
+    [],
   );
 
   const handleReservationClick = useCallback(
@@ -567,7 +613,10 @@ export default function ReservationCalendar({
             variant="unstyled"
             type="button"
             className="fac-cal__new-btn"
-            onClick={() => navigate(`/admin/facilities/${facilityId}/reservations/new`)}
+            onClick={() => {
+              setPreset({});
+              setBookingOpen(true);
+            }}
           >
             <Plus className="fac-cal__new-icon" />
             Nueva reserva
@@ -647,6 +696,64 @@ export default function ReservationCalendar({
           />
         )}
       </div>
+
+      {/* G61·A4 — overlay de nueva reserva (antes: navigate 404) */}
+      {bookingOpen && (
+        <div
+          className="fac-cal__booking-overlay"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Nueva reserva de instalación"
+        >
+          <div
+            className="fac-cal__booking-backdrop glass-modal-overlay"
+            onClick={() => setBookingOpen(false)}
+            aria-hidden="true"
+          />
+          <div className="fac-cal__booking-panel">
+            <div className="fac-cal__booking-header">
+              <h3 className="fac-cal__booking-title">Nueva reserva</h3>
+              <Button
+                variant="unstyled"
+                type="button"
+                className="fac-cal__booking-close"
+                onClick={() => setBookingOpen(false)}
+                aria-label="Cerrar"
+              >
+                ✕
+              </Button>
+            </div>
+            <SmartBooking
+              facilities={facilities}
+              onSubmit={async (data) => {
+                await new Promise<void>((resolve, reject) => {
+                  createMut.mutate(
+                    {
+                      facility_id: data.facility_id,
+                      family_name: "Registro en recepción",
+                      date: data.date,
+                      start_time: data.start_time,
+                      end_time: data.end_time,
+                      guest_count: data.guest_count,
+                      purpose: data.purpose,
+                    },
+                    {
+                      onSuccess: () => resolve(),
+                      onError: (e) => reject(e),
+                    },
+                  );
+                });
+              }}
+            />
+            {preset.date && (
+              <p className="fac-cal__booking-hint">
+                Casilla preseleccionada: {preset.date}
+                {preset.hour != null ? ` — ${preset.hour}:00 h` : ""}
+              </p>
+            )}
+          </div>
+        </div>
+      )}
     </PageContainer>
   );
 }
