@@ -178,25 +178,30 @@ export default function ExecutiveDashboard() {
   );
 
   /* ── Layer 1: On-demand ML Predictive Intelligence ──── */
-  const revenueForecastQ = useMCPQuery<{ forecast: import("@/shared/mocks/contracts").RevenueForecast | null }>(/* G56·fix14 — el backend manda `forecast` */
+  // G62 — dialecto dual: el backend manda forecast/report; los mocks
+  // dev mandan revenue_forecast/churn_report/anomaly_report/
+  // quality_report. El feed leía SOLO el dialecto backend → en modo
+  // mock todo caía a null → "Inteligencia predictiva no disponible"
+  // (el bug recurrente). Tipos con ambas claves opcionales.
+  const revenueForecastQ = useMCPQuery<{ forecast?: import("@/shared/mocks/contracts").RevenueForecast | null; revenue_forecast?: import("@/shared/mocks/contracts").RevenueForecast | null }>(/* G56·fix14 — el backend manda `forecast`; el mock `revenue_forecast` */
     "ml_intelligence",
     "get_revenue_forecast",
     {},
     { enabled: showPredictive, staleTime: 300_000 },
   );
-  const churnMLQ = useMCPQuery<{ report: import("@/shared/mocks/contracts").ChurnMLReport | null }>(/* G56·fix14 — el backend manda `report` */
+  const churnMLQ = useMCPQuery<{ report?: import("@/shared/mocks/contracts").ChurnMLReport | null; churn_report?: import("@/shared/mocks/contracts").ChurnMLReport | null }>(/* G56·fix14 — el backend manda `report`; el mock `churn_report` */
     "ml_intelligence",
     "get_churn_ml_scores",
     {},
     { enabled: showPredictive, staleTime: 120_000 },
   );
-  const anomalyMLQ = useMCPQuery<{ report: import("@/shared/mocks/contracts").AnomalyReport | null }>(/* G56·fix14 — el backend manda `report` */
+  const anomalyMLQ = useMCPQuery<{ report?: import("@/shared/mocks/contracts").AnomalyReport | null; anomaly_report?: import("@/shared/mocks/contracts").AnomalyReport | null }>(/* G56·fix14 — el backend manda `report`; el mock `anomaly_report` */
     "ml_intelligence",
     "get_anomaly_report",
     {},
     { enabled: showPredictive, staleTime: 120_000 },
   );
-  const dataQualityQ = useMCPQuery<{ report: import("@/shared/mocks/contracts").DataQualityReport | null }>(/* G56·fix14 — el backend manda `report` */
+  const dataQualityQ = useMCPQuery<{ report?: import("@/shared/mocks/contracts").DataQualityReport | null; quality_report?: import("@/shared/mocks/contracts").DataQualityReport | null }>(/* G56·fix14 — el backend manda `report`; el mock `quality_report` */
     "ml_intelligence",
     "get_data_quality_report",
     {},
@@ -436,10 +441,19 @@ export default function ExecutiveDashboard() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [globalInsights, setExecuteAction]);
 
+  // G62 — el plan ya no es un toast fantasma: se guarda y se muestra
+  // (bloque expandible bajo el banner del advisor, con las acciones
+  // priorizadas y su detalle). "Plan AI genera pero no indica dónde"
+  // curado: la superficie vive aquí mismo.
+  const [planResult, setPlanResult] = useState<{
+    items: Array<{ id?: string; title?: string; action?: string; priority?: string; reasoning?: string; impact?: string }>;
+  } | null>(null);
+  const [planOpen, setPlanOpen] = useState(true);
+
   const handleGeneratePlan = async () => {
     setIsPlanLoading(true);
     try {
-      const result = await callMCPTool<{ plan: { items: unknown[] } }>("advisor_intelligence", "generate_action_plan", {
+      const result = await callMCPTool<{ plan?: { items?: unknown[] }; items?: unknown[] }>("advisor_intelligence", "generate_action_plan", {
         insights: (globalInsights ?? []).map((i) => ({
           id: i.id,
           title: i.title,
@@ -451,9 +465,15 @@ export default function ExecutiveDashboard() {
         role: role.toLowerCase(),
         timeframe: "week",
       });
+      const items = (result?.plan?.items ?? result?.items ?? []) as {
+        id?: string; title?: string; action?: string;
+        priority?: string; reasoning?: string; impact?: string;
+      }[];
+      setPlanResult({ items });
+      setPlanOpen(true);
       showToast({
         type: "success",
-        message: `Plan generado: ${result.plan.items.length} acciones priorizadas`,
+        message: `Plan generado: ${items.length} acciones priorizadas — visible abajo`,
       });
     } catch {
       showToast({ type: "error", message: "Error al generar plan" });
@@ -629,6 +649,54 @@ export default function ExecutiveDashboard() {
               onAskAdvisor={() => useChatStore.getState().setOpen(true)}
               causalChains={globalData.causalChains}
             />
+
+            {/* G62 — Plan AI con superficie real (antes solo toast). */}
+            {planResult && planResult.items.length > 0 && (
+              <motion.div
+                {...(fadeUp ?? {})}
+                className="exec-plan"
+                data-testid="exec-plan-result"
+              >
+                <div className="exec-plan__header">
+                  <h3 className="exec-plan__title">
+                    Plan de Acción AI — {planResult.items.length} acciones priorizadas
+                  </h3>
+                  <Button variant="ghost" size="sm" onClick={() => setPlanOpen((v) => !v)}>
+                    {planOpen ? "Ocultar" : "Ver plan"}
+                  </Button>
+                </div>
+                {planOpen && (
+                  <ol className="exec-plan__list">
+                    {planResult.items.map((it, idx) => (
+                      <li
+                        key={it.id ?? idx}
+                        className="exec-plan__item"
+                      >
+                        <span className="exec-plan__num">
+                          {String(idx + 1).padStart(2, "0")}
+                        </span>
+                        <div className="exec-plan__body">
+                          <p className="exec-plan__action">
+                            {it.title ?? it.action ?? "Acción"}
+                          </p>
+                          {(it.reasoning || it.impact) && (
+                            <p className="exec-plan__meta">
+                              {it.reasoning}
+                              {it.impact ? ` — Impacto: ${it.impact}` : ""}
+                            </p>
+                          )}
+                          {it.priority && (
+                            <span className="exec-plan__priority">
+                              {it.priority}
+                            </span>
+                          )}
+                        </div>
+                      </li>
+                    ))}
+                  </ol>
+                )}
+              </motion.div>
+            )}
 
 
             {modalInsight?.action && (
@@ -858,10 +926,10 @@ export default function ExecutiveDashboard() {
                   />
                 )}
                 <PredictiveIntelligenceFeed
-                  revenueForecast={revenueForecastQ.data?.forecast ?? null}
-                  churnReport={churnMLQ.data?.report ?? null}
-                  anomalyReport={anomalyMLQ.data?.report ?? null}
-                  dataQuality={dataQualityQ.data?.report ?? null}
+                  revenueForecast={revenueForecastQ.data?.forecast ?? revenueForecastQ.data?.revenue_forecast ?? null}
+                  churnReport={churnMLQ.data?.report ?? churnMLQ.data?.churn_report ?? null}
+                  anomalyReport={anomalyMLQ.data?.report ?? anomalyMLQ.data?.anomaly_report ?? null}
+                  dataQuality={dataQualityQ.data?.report ?? dataQualityQ.data?.quality_report ?? null}
                   onNavigateToML={() => navigate("/admin/ml")}
                 />
               </div>

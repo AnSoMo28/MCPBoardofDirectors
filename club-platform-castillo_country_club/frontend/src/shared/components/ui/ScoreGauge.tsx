@@ -234,7 +234,10 @@ export function ScoreGauge({
 
         {/* Centered score text */}
         <div className="ui-gauge__value">
-          <span className="ui-gauge__number">
+          <span
+            className="ui-gauge__number"
+            style={{ fontSize: `${Math.max(10, Math.round(size * 0.225))}px` } as React.CSSProperties}
+          >
             {displayScore}
           </span>
         </div>

@@ -527,6 +527,19 @@ function ScenarioFan({
 }) {
   const confPct = Math.round(projection.confidence * 100);
 
+  /* G62 — anchos proporcionales al VALOR de cada escenario (antes eran
+     literales CSS 100/80/60: decorativo, no un gráfico). Parsea el
+     primer número (₡NNN M) de cada etiqueta; fallback escalonado. */
+  const parseValue = (s: string): number => {
+    const m = s.match(/([\d.]+)\s*M/);
+    return m ? parseFloat(m[1]) : 0;
+  };
+  const optV = parseValue(projection.optimistic) || 148;
+  const baseV = parseValue(projection.base) || 138;
+  const pessV = parseValue(projection.pessimistic) || 125;
+  const maxV = Math.max(optV, baseV, pessV, 1);
+  const widthPct = (v: number) => `${Math.max(18, Math.round((v / maxV) * 100))}%`;
+
   return (
     <div className="glass-decision__fan">
       <div className="glass-decision__fan-header">
@@ -542,6 +555,7 @@ function ScenarioFan({
         <div className="glass-decision__fan-lines">
           <motion.div
             className="glass-decision__fan-line glass-decision__fan-line--optimistic"
+            style={{ width: widthPct(optV) }}
             initial={reduced ? undefined : { scaleX: 0 }}
             animate={reduced ? undefined : { scaleX: 1 }}
             transition={{ duration: 0.6, delay: 0.2 }}
@@ -550,6 +564,7 @@ function ScenarioFan({
           </motion.div>
 
           <motion.div
+            style={{ width: widthPct(baseV) }}
             className="glass-decision__fan-line glass-decision__fan-line--base"
             initial={reduced ? undefined : { scaleX: 0 }}
             animate={reduced ? undefined : { scaleX: 1 }}
@@ -559,6 +574,7 @@ function ScenarioFan({
           </motion.div>
 
           <motion.div
+            style={{ width: widthPct(pessV) }}
             className="glass-decision__fan-line glass-decision__fan-line--pessimistic"
             initial={reduced ? undefined : { scaleX: 0 }}
             animate={reduced ? undefined : { scaleX: 1 }}

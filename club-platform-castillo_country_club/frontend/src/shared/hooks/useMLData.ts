@@ -151,9 +151,13 @@ export function useMLData(options: UseMLDataOptions = {}) {
   }, [segmentationQuery.data]);
 
   const modelHealth: ModelHealthReport | null = useMemo(() => {
-    if (!modelHealthQuery.data?.health) return null;
+    // G62 — dialecto dual: backend manda `report`; el mock dev manda
+    // `model_health`. `.health` no lo emite nadie (contrato fantasma).
+    const mhRaw = modelHealthQuery.data as { health?: unknown; model_health?: unknown; report?: unknown } | undefined;
+    const payload = mhRaw?.health ?? mhRaw?.model_health ?? mhRaw?.report;
+    if (!payload) return null;
     return normalizeEnums(
-      modelHealthQuery.data.health, "ml_intelligence.get_model_health",
+      payload, "ml_intelligence.get_model_health",
     ) as ModelHealthReport;
   }, [modelHealthQuery.data]);
 

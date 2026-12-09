@@ -322,16 +322,52 @@ export function ExecutiveIntelligenceStrip({
   );
   const briefingText = useMemo(() => {
     if (!briefingQ.data) return null;
-    const d = briefingQ.data;
-    return d.briefing ?? d.data?.briefing ?? d.data?.summary ?? d.message ?? null;
+    const d = briefingQ.data as {
+      briefing?: string;
+      data?: {
+        briefing?: string;
+        summary?: string;
+        headline?: string;
+        key_metrics?: Array<{ label?: string; value?: string; change_pct?: number }>;
+        sections?: Array<{ title?: string; content?: string }>;
+      };
+      message?: string;
+    };
+    // G62 — el mock finance_board_briefing manda key_metrics + sections
+    // (sin briefing/summary): antes caía a `message` plano y "Ver
+    // briefing" no mostraba nada enriquecido. Ahora se compone el
+    // texto real del contrato: headline + métricas + secciones.
+    const direct = d.briefing ?? d.data?.briefing ?? d.data?.summary;
+    if (direct) return direct;
+    const dd = d.data;
+    if (dd && (dd.key_metrics?.length || dd.sections?.length)) {
+      const parts: string[] = [];
+      if (dd.headline) parts.push(dd.headline);
+      if (dd.key_metrics?.length) {
+        parts.push(
+          dd.key_metrics
+            .map((k) => `• ${k.label ?? "Métrica"}: ${k.value ?? "—"}${k.change_pct != null ? ` (${k.change_pct > 0 ? "+" : ""}${k.change_pct}%)` : ""}`)
+            .join("\n"),
+        );
+      }
+      if (dd.sections?.length) {
+        for (const s of dd.sections) {
+          parts.push(`${s.title ? `${s.title}: ` : ""}${s.content ?? ""}`);
+        }
+      }
+      return parts.join("\n\n");
+    }
+    return d.message ?? null;
   }, [briefingQ.data]);
 
   const handleBriefing = () => {
     if (briefingEnabled) {
       briefingQ.refetch();
       showToast({ type: "info", message: "Regenerando briefing..." });
+      setBriefingOpen(true); // G62 — regenerar también re-abre el visor
     } else {
       setBriefingEnabled(true);
+      setBriefingOpen(true); // G62 — al generar por primera vez, el briefing se ABRE solo: "genera pero no permite abrirlo" curado
     }
   };
 

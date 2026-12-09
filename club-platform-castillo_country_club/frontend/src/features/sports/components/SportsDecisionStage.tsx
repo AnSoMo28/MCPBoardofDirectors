@@ -334,14 +334,65 @@ function CompetitionContent({
   );
 }
 
+/** G62 — El Equipo con datos reales: las ligas del wire ya traen
+ *  teams/standings/coordinator; el EmptyState "Próximamente" era la
+ *  única superficie de un tab que sí tiene datos. */
 function TeamContent() {
+  const leaguesQ = useMCPQuery<{ status: string; leagues?: Array<{
+    id: string; name: string; sport: string; format: string;
+    teams: string[]; season: string; coordinator_member_id: string;
+    max_teams: number; current_round: number;
+    standings: Record<string, number>; status: string;
+  }> }>("sports_recreation", "manage_sport_leagues", { action: "list" });
+
+  if (leaguesQ.isLoading) {
+    return (
+      <div className="spt-stage__panel-content">
+        <p className="spt-team__loading">Cargando ligas y equipos…</p>
+      </div>
+    );
+  }
+
+  const leagues = leaguesQ.data?.leagues ?? [];
+
+  if (leagues.length === 0) {
+    return (
+      <div className="spt-stage__panel-content">
+        <EmptyState
+          icon={<Users size={24} aria-hidden="true" />}
+          title="El Equipo"
+          description="Aún no hay ligas activas. Crea una liga en la pestaña Competencia para ver equipos aquí."
+        />
+      </div>
+    );
+  }
+
   return (
-    <div className="spt-stage__panel-content">
-      <EmptyState
-        icon={<Users size={24} aria-hidden="true" />}
-        title="El Equipo"
-        description="Próximamente: grafo social de deportes, formación de equipos y parejas de dobles."
-      />
+    <div className="spt-stage__panel-content spt-team">
+      {leagues.map((lg) => (
+        <div key={lg.id} className="spt-team__card" data-testid="spt-team-card">
+          <div className="spt-team__card-header">
+            <h4 className="spt-team__card-name">{lg.name}</h4>
+            <span className="spt-team__card-meta">
+              {lg.sport} · {lg.season} · {lg.teams.length}/{lg.max_teams} equipos
+            </span>
+          </div>
+          <ul className="spt-team__list">
+            {lg.teams.map((t) => (
+              <li key={t} className="spt-team__item">
+                <Users size={12} aria-hidden="true" />
+                <span className="spt-team__item-name">{t}</span>
+                {lg.standings?.[t] != null && (
+                  <span className="spt-team__item-points">{lg.standings[t]} pts</span>
+                )}
+              </li>
+            ))}
+          </ul>
+          <p className="spt-team__card-footer">
+            Coordinador: {lg.coordinator_member_id} · Ronda {lg.current_round}
+          </p>
+        </div>
+      ))}
     </div>
   );
 }

@@ -111,7 +111,7 @@ import {
   createMockCommunicationsSentimentAnalyze,
   
   createMockFamilyDetail,
-  createMockFamilyList,
+  createMockFamilySearch,
   createMockFamilyCreate,
   createMockFamilyUpdate,
   createMockActivityHistory,
@@ -414,8 +414,8 @@ export const MOCK_REGISTRY: Record<string, Record<string, MockFactory>> = {
     report_facility_issue: () => createMockReportFacilityIssue(),
     get_maintenance_schedule: () => createMockGetMaintenanceSchedule(),
     // ── Reservation (2) ──
-    create_facility_reservation: () => createMockCreateFacilityReservation(),
-    get_facility_reservations: () => createMockGetFacilityReservations(),
+    create_facility_reservation: (params) => createMockCreateFacilityReservation(params),
+    get_facility_reservations: (params) => createMockGetFacilityReservations(params),
     // ── Intelligence (4) — on-demand (Rule #19) ──
     get_facility_analytics: () => createMockGetFacilityAnalytics(),
     get_amenity_utilization: () => createMockGetAmenityUtilization(),
@@ -618,8 +618,8 @@ export const MOCK_REGISTRY: Record<string, Record<string, MockFactory>> = {
   family_profile: {
     // ── CRUD (8) ──
     family_get_profile: (params) => createMockFamilyDetail(params),
-    family_search: () => createMockFamilyList(),
-    family_create_profile: () => createMockFamilyCreate(),
+    family_search: () => createMockFamilySearch(),
+    family_create_profile: (params) => createMockFamilyCreate(params),
     family_update_profile: (params) => createMockFamilyUpdateProfile(params),
     family_update_members: () => createMockFamilyUpdate(),
     family_get_activity_history: () => createMockActivityHistory(),
@@ -644,13 +644,14 @@ export const MOCK_REGISTRY: Record<string, Record<string, MockFactory>> = {
     // Existing (Fase 15 QA)
     list_events: (params) => createMockEventList(params),
     get_event: (params) => createMockEventGetDetail(params),
-    create_event: () => createMockEventCreate(),
+    create_event: (params) => createMockEventCreate(params),
     update_event_status: () => createMockEventUpdateStatusNew(),
     // G61·A2 — event_create: el hook del formulario ya llama este
     // nombre (igual que el backend real, HITL); el registry solo tenía
     // el nombre viejo create_event → sin mock el router caía al
     // backend y, sin backend, el botón "Crear evento" no hacía nada.
-    event_create: () => createMockEventCreate(),
+    // G62 — params al factory: la creación persiste en mock-store.
+    event_create: (params) => createMockEventCreate(params),
     // G61·A2 — update_event: el hook de edición llama este nombre y
     // NADIE lo tenía (ni mock ni backend). Mock de actualización HITL.
     update_event: () => createMockEventUpdateStatusNew(),

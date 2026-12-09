@@ -1086,22 +1086,28 @@ export function AgeGroupTrendsPanel({
             </div>
           </div>
           <svg
-            viewBox={`0 0 ${chartW} 30`}
+            viewBox={`0 0 ${chartW} 64`}
             className="ag-trends__ebb-svg"
             preserveAspectRatio="none"
           >
-            {ebbData.map((d, i) => {
+            {/* G62 — geometría real: barras de 8px de ancho en un viewBox
+                de 64 de alto (antes 1.2px sobre 30: invisibles). La
+                mitad superior = nuevos, la inferior = churn estimado,
+                baseline al centro. Se itera allMonths para cubrir también
+                los meses de predicción (antes quedaba vacío el 40%). */}
+            {allMonths.map((m, i) => {
+              const d = ebbData.find((e) => e.month === m.month);
               const x = padX + i * xStep;
-              const newH = (d.newEnrollments / maxNew) * 12;
-              const churnH = (d.churnEstimate / maxChurn) * 12;
+              const newH = d ? (d.newEnrollments / maxNew) * 22 : 0;
+              const churnH = d ? (d.churnEstimate / maxChurn) * 22 : 0;
 
               return (
-                <g key={d.month}>
+                <g key={m.month}>
                   {/* New enrollment bar */}
                   <rect
-                    x={x - 1.5}
-                    y={14 - newH}
-                    width={1.2}
+                    x={x - 4}
+                    y={30 - newH}
+                    width={8}
                     height={newH}
                     className="ag-trends__ebb-bar-new"
                     rx="0.3"
@@ -1109,32 +1115,34 @@ export function AgeGroupTrendsPanel({
                   {/* Churn bar */}
                   <rect
                     x={x + 0.5}
-                    y={14}
-                    width={1.2}
+                    y={34}
+                    width={7}
                     height={churnH}
                     className="ag-trends__ebb-bar-churn"
-                    rx="0.3"
+                    rx="1"
                   />
                   {/* Balance point */}
-                  <circle
-                    cx={x}
-                    cy={d.balance >= 0 ? 10 : 20}
-                    r={Math.min(
-                      1.5,
-                      Math.abs(d.balance) * 0.1 + 0.5,
-                    )}
-                    className="ag-trends__ebb-point"
-                    data-negative={d.balance < 0 || undefined}
-                  />
+                  {d && (
+                    <circle
+                      cx={x}
+                      cy={d.balance >= 0 ? 22 : 42}
+                      r={Math.min(
+                        3.5,
+                        Math.abs(d.balance) * 0.4 + 1.5,
+                      )}
+                      className="ag-trends__ebb-point"
+                      data-negative={d.balance < 0 || undefined}
+                    />
+                  )}
                 </g>
               );
             })}
             {/* Center line */}
             <line
               x1={padX}
-              y1={14}
-              x2={padX + (ebbData.length - 1) * xStep}
-              y2={14}
+              y1={32}
+              x2={padX + (allMonths.length - 1) * xStep}
+              y2={32}
               className="ag-trends__ebb-center-line"
             />
           </svg>

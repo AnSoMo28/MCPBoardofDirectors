@@ -17,6 +17,7 @@
 import { CHART_PALETTE } from "@/shared/lib/chartTheme";
 import { AnomalyDomain, AnomalySeverity, TrendDirection } from "@/features/dashboard/types";
 import { RiskLevel } from "@/features/recommendations/types";
+import { mockStore } from "./mock-store";
 import type {
   get_financial_summary_Contract,
   generate_ai_analysis_financial_Contract,
@@ -6807,7 +6808,12 @@ export function createMockNarrativeGenerate(
 export function createMockExportReport(
   params?: Record<string, unknown>,
 ): ExportReportResponse {
-  const format = (params?.format as string) ?? "pdf";
+  // G62 — el dashboard manda `export_format`; el factory solo leía
+  // `format` → los tres botones (PDF/Excel/CSV) generaban PDF siempre.
+  const format =
+    (params?.format as string) ??
+    (params?.export_format as string) ??
+    "pdf";
   const reportType = (params?.report_type as string) ?? "financial_summary";
   const audience = (params?.audience as string) ?? "internal";
   const ext = format === "excel" ? "xlsx" : format;
@@ -8811,9 +8817,27 @@ export function createMockEventList(
 ): EventListMockResponse {
   const status = params?.status as string | undefined;
 
+  // G62 — el listado también sirve lo creado vía mock-store (mismo
+  // criterio que el calendario: semilla + creaciones del propietario).
+  const storeEvents = mockStore.events.list().map((e) => ({
+    id: e.id,
+    title: e.title,
+    category: e.category,
+    status: e.status,
+    date_start: e.date_start,
+    date_end: e.date_end,
+    location: e.location,
+    current_attendance: e.current_attendance,
+    max_capacity: e.max_capacity,
+    pricing_model: e.pricing_model,
+    description: e.description ?? "",
+    facility_id: null,
+    tags: [],
+  }));
+  const combined = [...storeEvents, ...MOCK_EVENTS] as typeof MOCK_EVENTS;
   const filtered = status
-    ? MOCK_EVENTS.filter((e) => e.status === status)
-    : MOCK_EVENTS;
+    ? combined.filter((e) => e.status === status)
+    : combined;
 
   return {
     status: "success",
@@ -8831,6 +8855,46 @@ export function createMockEventDetail(
   params?: Record<string, unknown>,
 ): EventDetailMockResponse {
   const eventId = (params?.eventId as string) ?? "EVT-001";
+  // G62 — los eventos creados vía mock-store también tienen detalle.
+  const storeEntry = mockStore.events.get(eventId);
+  if (storeEntry) {
+    return {
+      status: "success",
+      message: `Detalle del evento: ${storeEntry.title}`,
+      data: {
+        id: storeEntry.id,
+        title: storeEntry.title,
+        description: storeEntry.description ?? "",
+        category: storeEntry.category as import("@/features/events/types").EventResponse["category"],
+        event_type: "open" as EventAccessType,
+        status: storeEntry.status as import("@/features/events/types").EventResponse["status"],
+        date_start: storeEntry.date_start,
+        date_end: storeEntry.date_end,
+        location: storeEntry.location,
+        facility_ids: [],
+        tags: [],
+        max_capacity: storeEntry.max_capacity,
+        current_attendance: storeEntry.current_attendance,
+        requires_rsvp: false,
+        pricing_model: storeEntry.pricing_model as import("@/features/events/types").EventResponse["pricing_model"],
+        price_per_person: 0,
+        is_members_only: false,
+        allow_guests: true,
+        max_guests_per_family: 2,
+        recurrence: "none",
+        dress_code: "",
+        age_groups: ["all"],
+        notes: "",
+        rsvps: [],
+        vendors: [],
+        waitlist_count: 0,
+        created_by: "Admin Dev",
+        created_at: storeEntry.created_at,
+        updated_at: storeEntry.created_at,
+        programs: [],
+      },
+    };
+  }
   const ev = MOCK_EVENTS.find((e) => e.id === eventId) ?? MOCK_EVENTS[0];
 
   return {
@@ -9035,23 +9099,128 @@ export function createMockFamilyList(): FamilyListResponse {
     limit: 20,
   };
 }
+
+/**
+ * G62 — listado combinado: semilla + familias creadas vía mock-store.
+ * `family_search` y cualquier listado futuro usan esta base para que
+ * "crear familia → aparece en la lista" funcione en modo mock.
+ */
+function combinedFamilyList(): FamilyListResponse {
+  const base = createMockFamilyList();
+  const created = mockStore.families.list().map((f) => ({
+    id: f.id,
+    familyName: f.familyName,
+    status: f.status as "active",
+    tier: f.tier as FamilyListResponse["families"][number]["tier"],
+    since: f.since,
+    primaryContact: {
+      id: f.primaryContact.id,
+      firstName: f.primaryContact.firstName,
+      lastName: f.primaryContact.lastName,
+      dateOfBirth: f.primaryContact.dateOfBirth,
+      email: f.primaryContact.email,
+      phone: f.primaryContact.phone,
+      role: "titular" as const,
+      engagementScore: f.primaryContact.engagementScore,
+      activities: f.primaryContact.activities,
+      status: "active" as const,
+      joinedAt: f.primaryContact.joinedAt,
+    },
+    members: f.members.map((m) => ({
+      id: m.id,
+      firstName: m.firstName,
+      lastName: m.lastName,
+      dateOfBirth: m.dateOfBirth,
+      email: m.email ?? "",
+      phone: m.phone ?? "",
+      role: m.role as FamilyMember["role"],
+      engagementScore: 50,
+      activities: [],
+      status: "active" as const,
+      joinedAt: f.since,
+    })),
+    memberCount: f.memberCount,
+    totalBalance: f.totalBalance,
+    engagementScore: f.engagementScore,
+    churnRisk: f.churnRisk,
+    lastActivity: f.lastActivity,
+  }));
+  return {
+    families: [...created, ...base.families],
+    total: created.length + base.total,
+    page: 1,
+    totalPages: 1,
+    limit: 20,
+  };
+}
+
+/** G62 — family_search (el tool que lee FamilyList): sirve semilla+store. */
+export function createMockFamilySearch(): FamilyListResponse {
+  return combinedFamilyList();
+}
 // ═══════════════════════════════════════════
 // Families — Additional Mocks (Fase 17)
 // ═══════════════════════════════════════════
 
-/** Mock: create_family — HITL response (pending approval) */
-export function createMockFamilyCreate(): FamilyCreateMockResponse {
-  return {
-    status: "pending_approval",
-    message: "Solicitud de creación recibida. Pendiente de aprobación.",
-    data: {
-      id: `fam-${String(Date.now()).slice(-6)}`,
-      name: "Nueva Familia",
-      tier: "plata",
-      status: "pending",
-      created_at: new Date().toISOString(),
+/** Mock: create_family — G62: persiste en mock-store y responde success
+ *  con el id real. En modo mock no hay bandeja de aprobaciones para
+ *  familias: alta directa, la familia aparece en listado y detalle. */
+export function createMockFamilyCreate(
+  params?: Record<string, unknown>,
+): FamilyCreateMockResponse {
+  const familyName =
+    (params?.familyName as string) ??
+    (params?.family_name as string) ??
+    "Nueva Familia";
+  const tier = (params?.tier as string) ?? "plata";
+  const membersRaw = (params?.members as Array<Record<string, unknown>>) ?? [];
+  const today = new Date().toISOString().split("T")[0];
+  const entry = mockStore.families.add({
+    familyName,
+    status: "active",
+    tier,
+    since: today,
+    memberCount: Math.max(membersRaw.length, 1),
+    totalBalance: 0,
+    engagementScore: 50,
+    churnRisk: "low",
+    lastActivity: today,
+    address: (params?.address as string) ?? "",
+    notes: (params?.notes as string) ?? "",
+    primaryContact: {
+      id: `m-titular-${Math.random().toString(36).slice(2, 8)}`,
+      firstName: (membersRaw[0]?.firstName as string) ?? "Titular",
+      lastName: (membersRaw[0]?.lastName as string) ?? familyName.split(" ").slice(-1)[0],
+      dateOfBirth: (membersRaw[0]?.dateOfBirth as string) ?? "1985-01-01",
+      email: (membersRaw[0]?.email as string) ?? "titular@castillo.cr",
+      phone: (membersRaw[0]?.phone as string) ?? "+506 8888-8888",
+      role: "titular",
+      engagementScore: 50,
+      activities: ["Actividades generales"],
+      status: "active",
+      joinedAt: today,
     },
-    request_id: `REQ-${String(Date.now()).slice(-6)}`,
+    members: membersRaw.map((m) => ({
+      id: `m-${Math.random().toString(36).slice(2, 8)}`,
+      firstName: (m.firstName as string) ?? "",
+      lastName: (m.lastName as string) ?? "",
+      dateOfBirth: (m.dateOfBirth as string) ?? "1990-01-01",
+      email: m.email as string | undefined,
+      phone: m.phone as string | undefined,
+      role: (m.role as string) ?? "dependiente",
+    })),
+  });
+  return {
+    status: "success",
+    message: `Familia "${entry.familyName}" creada correctamente.`,
+    data: {
+      id: entry.id,
+      name: entry.familyName,
+      tier: entry.tier,
+      status: "active",
+      created_at: entry.created_at,
+    },
+    request_id: `REQ-${entry.id}`,
   };
 }
 
@@ -9442,35 +9611,84 @@ export function createMockEventGetCalendar(
   for (let d = 1; d <= daysInMonth; d++) {
     dayMap.set(`${year}-${mm}-${String(d).padStart(2, "0")}`, []);
   }
-  for (const ev of briefEvents) {
+  // G62 — los eventos creados por el propietario (mock-store) se sirven
+  // JUNTO a la semilla: crear y verlo en el calendario, mismo refresh.
+  // El hook invalida las queries del agent `events` tras event_create,
+  // así que este factory se re-ejecuta y el evento aparece de una vez.
+  const storeEvents = mockStore.events.list().map((e) => ({
+    id: e.id,
+    title: e.title,
+    category: e.category,
+    status: e.status,
+    date_start: e.date_start,
+    date_end: e.date_end,
+    location: e.location,
+    current_attendance: e.current_attendance,
+    max_capacity: e.max_capacity,
+    pricing_model: e.pricing_model,
+  }));
+  const allEvents = [...briefEvents, ...storeEvents];
+  for (const ev of allEvents) {
     const evDate = ev.date_start.split("T")[0];
     if (dayMap.has(evDate)) dayMap.get(evDate)!.push(ev);
   }
 
-  const calendar = Array.from(dayMap.entries()).map(([date, dayEvents]) => ({
-    date,
-    events: dayEvents,
-    total_events: dayEvents.length,
-    has_conflicts: dayEvents.length >= 2,
-  }));
+  let conflictDays = 0;
+  const calendar = Array.from(dayMap.entries()).map(([date, dayEvents]) => {
+    const hasConflicts = dayEvents.length >= 2;
+    if (hasConflicts) conflictDays++;
+    return {
+      date,
+      events: dayEvents,
+      total_events: dayEvents.length,
+      has_conflicts: hasConflicts,
+    };
+  });
 
   return {
     status: "success",
-    message: `📅 Calendario: ${briefEvents.length} eventos en el mes. (1 día con conflictos).`,
+    message: `📅 Calendario: ${allEvents.length} eventos en el mes. (${conflictDays} día(s) con conflictos).`,
     data: calendar,
-    total_events: briefEvents.length,
-    conflict_days: 1,
+    total_events: allEvents.length,
+    conflict_days: conflictDays,
   };
 }
 
-/** Mock: event_create — mutation (HITL) */
-export function createMockEventCreate(): EventCreateMockResponse {
+/** Mock: event_create — mutation (HITL)
+ *  G62 — el ghosteo curado: la creación PERSISTE en el mock-store y el
+ *  calendario/listado la sirven en el mismo refresh. En modo mock no hay
+ *  bandeja de aprobaciones para eventos del propietario, así que el alta
+ *  es directa (status success) con el id real del store — el hook navega
+ *  al detalle del evento creado y este EXISTE. */
+export function createMockEventCreate(
+  params?: Record<string, unknown>,
+): EventCreateMockResponse & { event_id: string; data: { id: string; status: string } } {
+  const title = (params?.title as string) ?? "Nuevo Evento";
+  const dateStart =
+    (params?.date_start as string) ?? new Date().toISOString();
+  const dateEnd =
+    (params?.date_end as string) ??
+    new Date(new Date(dateStart).getTime() + 2 * 60 * 60 * 1000).toISOString();
+  const entry = mockStore.events.add({
+    title,
+    category: (params?.category as string) ?? "social",
+    status: "published",
+    date_start: dateStart,
+    date_end: dateEnd,
+    location: (params?.location as string) ?? "Por confirmar",
+    current_attendance: 0,
+    max_capacity: (params?.max_capacity as number) ?? 50,
+    pricing_model: (params?.pricing_model as string) ?? "free",
+    description: (params?.description as string) ?? "",
+  });
   return {
-    status: "pending_approval",
-    message: '🎉 Evento "Nuevo Evento" registrado. Está pendiente de aprobación por un administrador. Te avisamos en cuanto se confirme. 🔔',
-    request_id: "req_evt_" + Math.random().toString(36).slice(2, 10),
-    event_title: "Nuevo Evento",
-    event_date: new Date().toISOString(),
+    status: "success",
+    message: `🎉 Evento "${entry.title}" creado y visible en el calendario (${entry.date_start.split("T")[0]}).`,
+    event_id: entry.id,
+    event_title: entry.title,
+    event_date: entry.date_start,
+    request_id: `req_evt_${entry.id}`,
+    data: { id: entry.id, status: entry.status },
   };
 }
 
@@ -9744,6 +9962,48 @@ export function createMockEventGetDetail(
   params?: Record<string, unknown>,
 ): EventDetailMockResponse {
   const eventId = (params?.event_id as string) || "evt-a1b2c3d4";
+
+  // G62 — detalle de los eventos creados vía mock-store (tras crear,
+  // el hook navega a /admin/events/{id}: el detalle DEBE existir).
+  const storeEntry = mockStore.events.get(eventId);
+  if (storeEntry) {
+    return {
+      status: "success",
+      message: "Evento cargado correctamente.",
+      data: {
+        id: storeEntry.id,
+        title: storeEntry.title,
+        description: storeEntry.description ?? "",
+        category: storeEntry.category as import("@/features/events/types").EventResponse["category"],
+        event_type: "open" as EventAccessType,
+        status: storeEntry.status as import("@/features/events/types").EventResponse["status"],
+        date_start: storeEntry.date_start,
+        date_end: storeEntry.date_end,
+        location: storeEntry.location,
+        facility_ids: [],
+        age_groups: ["all"],
+        max_capacity: storeEntry.max_capacity,
+        current_attendance: storeEntry.current_attendance,
+        waitlist_count: 0,
+        pricing_model: storeEntry.pricing_model as import("@/features/events/types").EventResponse["pricing_model"],
+        price_per_person: 0,
+        is_members_only: false,
+        allow_guests: true,
+        max_guests_per_family: 2,
+        recurrence: "none",
+        requires_rsvp: false,
+        dress_code: "",
+        notes: "",
+        tags: [],
+        rsvps: [],
+        vendors: [],
+        created_by: "Admin Dev",
+        created_at: storeEntry.created_at,
+        updated_at: storeEntry.created_at,
+        programs: [],
+      },
+    };
+  }
 
   return {
     status: "success",
@@ -12898,16 +13158,20 @@ export function createMockManageCourtReservations(
   const action = (params?.action as string) ?? "create";
   const court = (params?.court_name as string) ?? "Cancha Tennis 1";
   const member = (params?.member_name as string) ?? "María Rodríguez";
+  const memberId = (params?.member_id as string) ?? "mbr-001";
 
   if (action === "cancel") {
+    mockStore.courtReservations.cancel(
+      (params?.reservation_id as string) ?? "",
+    );
     return {
       status: "success",
       message: `🎾 La reserva de ${court} ha sido cancelada exitosamente.`,
       reservation: {
-        id: "res_mock_001",
+        id: (params?.reservation_id as string) ?? "res_mock_001",
         court_name: court,
         sport: (params?.sport as string) ?? "tennis",
-        member_id: (params?.member_id as string) ?? "mbr-001",
+        member_id: memberId,
         member_name: member,
         date: futureDate(1),
         start_time: timeAt(16),
@@ -12920,22 +13184,38 @@ export function createMockManageCourtReservations(
     };
   }
 
+  // G62 — la reserva PERSISTE en mock-store: el calendario deportivo
+  // y el panel de la cancha la sirven en el mismo refresh (el hook
+  // invalida las queries del agent sports_recreation).
+  const entry = mockStore.courtReservations.add({
+    court_name: court,
+    sport: (params?.sport as string) ?? "tennis",
+    member_id: memberId,
+    member_name: member,
+    date: (params?.date as string) ?? futureDate(1),
+    start_time: (params?.start_time as string) ?? timeAt(16),
+    end_time: (params?.end_time as string) ?? timeAt(17),
+    status: "confirmed",
+    purpose: (params?.purpose as string) ?? "regular",
+    notes: (params?.notes as string) ?? null,
+  });
+
   return {
     status: "success",
-    message: `🎾 Cancha ${court} reservada para ${member} el ${futureDate(1)}.`,
+    message: `🎾 Cancha ${court} reservada para ${member} (${memberId}) el ${entry.date} ${entry.start_time}–${entry.end_time}. Reserva #${entry.id} confirmada.`,
     reservation: {
-      id: `res_mock_${Date.now().toString(36)}`,
-      court_name: court,
-      sport: (params?.sport as string) ?? "tennis",
-      member_id: (params?.member_id as string) ?? "mbr-001",
-      member_name: member,
-      date: (params?.date as string) ?? futureDate(1),
-      start_time: (params?.start_time as string) ?? timeAt(16),
-      end_time: (params?.end_time as string) ?? timeAt(17),
-      status: "confirmed",
-      purpose: (params?.purpose as string) ?? "regular",
-      notes: (params?.notes as string) ?? null,
-      created_at: new Date().toISOString(),
+      id: entry.id,
+      court_name: entry.court_name,
+      sport: entry.sport,
+      member_id: entry.member_id,
+      member_name: entry.member_name,
+      date: entry.date,
+      start_time: entry.start_time,
+      end_time: entry.end_time,
+      status: entry.status,
+      purpose: entry.purpose,
+      notes: entry.notes,
+      created_at: entry.created_at,
     },
   };
 }
@@ -13740,29 +14020,69 @@ export function createMockGetMaintenanceSchedule(): GetMaintenanceSchedule_Contr
   };
 }
 
-export function createMockCreateFacilityReservation(): CreateFacilityReservation_Contract {
+export function createMockCreateFacilityReservation(
+  params?: Record<string, unknown>,
+): CreateFacilityReservation_Contract {
+  // G62 — persiste en mock-store: el calendario de instalaciones la
+  // sirve tras el invalidate del hook (antes: success de papel).
+  const entry = mockStore.facilityReservations.add({
+    facility_id: (params?.facility_id as string) ?? "fac-003",
+    facility_name: (params?.facility_name as string) ?? "Salón El Dorado",
+    family_name: (params?.family_name as string) ?? "Familia Rodríguez",
+    member_id: params?.member_id as string | undefined,
+    date: (params?.date as string) ?? facilityDate(3),
+    start_time: (params?.start_time as string) ?? "18:00",
+    end_time: (params?.end_time as string) ?? "23:00",
+    guest_count: (params?.guest_count as number) ?? 30,
+    purpose: (params?.purpose as string) ?? "Evento familiar",
+    status: "confirmed",
+  });
   return {
-    status: "pending_approval",
-    request_id: `approval_${Date.now()}`,
-    message: "📅 Reserva creada. Esperando aprobación.",
+    status: "success",
+    request_id: `approval_${entry.id}`,
+    message: `📅 Reserva de ${entry.facility_name} confirmada para ${entry.family_name} el ${entry.date} ${entry.start_time}–${entry.end_time}. Visible en el calendario.`,
     details: {
-      facility_name: "Salón El Dorado",
-      family_name: "Familia Rodríguez",
-      date: facilityDate(3),
-      start_time: "18:00",
-      end_time: "23:00",
-      guest_count: 30,
-      purpose: "Evento familiar",
+      facility_name: entry.facility_name,
+      family_name: entry.family_name,
+      date: entry.date,
+      start_time: entry.start_time,
+      end_time: entry.end_time,
+      guest_count: entry.guest_count,
+      purpose: entry.purpose,
     },
   };
 }
 
-export function createMockGetFacilityReservations(): GetFacilityReservations_Contract {
+export function createMockGetFacilityReservations(
+  params?: Record<string, unknown>,
+): GetFacilityReservations_Contract {
+  // G62 — semilla + reservas creadas vía mock-store, filtradas por el
+  // rango [date_from, date_to] que pide el calendario.
+  const from = params?.date_from as string | undefined;
+  const to = params?.date_to as string | undefined;
+  const inRange = (d: string) =>
+    (!from || d >= from) && (!to || d <= to);
+  const storeRes = mockStore.facilityReservations
+    .list()
+    .filter((r) => inRange(r.date))
+    .map((r) => ({
+      id: r.id,
+      facility_id: r.facility_id,
+      facility_name: r.facility_name,
+      family_name: r.family_name,
+      date: r.date,
+      start_time: r.start_time,
+      end_time: r.end_time,
+      guest_count: r.guest_count,
+      purpose: r.purpose,
+      status: r.status,
+    })) as unknown as typeof MOCK_RESERVATIONS;
+  const combined = [...storeRes, ...MOCK_RESERVATIONS];
   return {
     status: "success",
-    message: `📅 ${MOCK_RESERVATIONS.length} reserva(s) encontrada(s).`,
-    reservations: MOCK_RESERVATIONS,
-    total: MOCK_RESERVATIONS.length,
+    message: `📅 ${combined.length} reserva(s) encontrada(s).`,
+    reservations: combined,
+    total: combined.length,
   };
 }
 

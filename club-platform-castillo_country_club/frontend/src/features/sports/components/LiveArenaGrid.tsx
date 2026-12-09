@@ -323,6 +323,12 @@ function CourtCard({
                 <span className="spt-arena__card-upcoming-title">
                   {item.title}
                 </span>
+                {"member_name" in item && (item as { member_name?: string; member_id?: string }).member_name ? (
+                  <span className="spt-arena__card-upcoming-member">
+                    {(item as { member_name?: string; member_id?: string }).member_name}
+                    {(item as { member_name?: string; member_id?: string }).member_id ? ` · ${(item as { member_name?: string; member_id?: string }).member_id}` : ""}
+                  </span>
+                ) : null}
               </div>
             ))}
           </>
@@ -331,22 +337,11 @@ function CourtCard({
         )}
       </div>
 
-      {/* ── Action (hover reveal) ── */}
-      <div className="spt-arena__card-actions" data-visible={hovered}>
-        {isAvailable ? (
-          <Button
-            variant="unstyled"
-            type="button"
-            className="spt-arena__card-action spt-arena__card-action--book"
-            onClick={(e) => {
-              e.stopPropagation();
-              onQuickBook?.(data.courtName);
-            }}
-          >
-            Reservar ahora
-            <ChevronRight className="spt-arena__card-action-icon" />
-          </Button>
-        ) : (
+      {/* ── Action (hover reveal) ──
+          G62 — AMBOS botones siempre (pedido del propietario): Ver
+          detalle (qué está reservado y por quién) + Reservar ahora
+          (en cancha ocupada abre el modal y elige el próximo slot). */}
+      <div className="spt-arena__card-actions spt-arena__card-actions--dual" data-visible={hovered}>
           <Button
             variant="unstyled"
             type="button"
@@ -359,7 +354,18 @@ function CourtCard({
             <Eye className="spt-arena__card-action-icon" />
             Ver detalle
           </Button>
-        )}
+          <Button
+            variant="unstyled"
+            type="button"
+            className="spt-arena__card-action spt-arena__card-action--book"
+            onClick={(e) => {
+              e.stopPropagation();
+              onQuickBook?.(data.courtName);
+            }}
+          >
+            Reservar ahora
+            <ChevronRight className="spt-arena__card-action-icon" />
+          </Button>
       </div>
     </article>
   );

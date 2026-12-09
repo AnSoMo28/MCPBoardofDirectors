@@ -168,17 +168,25 @@ export function useFamilyDetail(
   const [activeTab, setActiveTab] = useState<FamilyDetailTab>("overview");
 
   // ── Main MCP query ──
+  // G62 — dialecto dual: el backend real responde {family, ...} plano;
+  // el mock dev envuelve en {status, message, data: {family, ...}}.
+  // Antes el lector solo entendía el dialecto plano → con el mock,
+  // data.family era undefined → "Datos no disponibles" al seleccionar
+  // cualquier familia. Se desenvuelve UNA vez aquí; el resto del hook
+  // consume `data` como siempre.
   const {
-    data,
+    data: raw,
     isLoading,
     isError,
     error,
-  } = useMCPQuery<FamilyDetailResponse>(
+  } = useMCPQuery<FamilyDetailResponse & { data?: FamilyDetailResponse }>(
     "family_profile",
     "family_get_profile",
     { familyId: id },
     { enabled: !!id },
   );
+
+  const data: FamilyDetailResponse | undefined = raw?.data ?? raw;
 
   // ── Advisor Engine props (stable reference) ──
   const advisorProps = useMemo(
