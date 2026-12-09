@@ -14,6 +14,7 @@
 //   1. Delete the factory registration from mock-registry.ts
 //   2. Done. Frontend code unchanged.
 // ═══════════════════════════════════════════════════════════
+import type { EventCategory, MemberTier } from "@shared/types/domain-enums";
 import { CHART_PALETTE } from "@/shared/lib/chartTheme";
 import { AnomalyDomain, AnomalySeverity, TrendDirection } from "@/features/dashboard/types";
 import { RiskLevel } from "@/features/recommendations/types";
@@ -8865,9 +8866,9 @@ export function createMockEventDetail(
         id: storeEntry.id,
         title: storeEntry.title,
         description: storeEntry.description ?? "",
-        category: storeEntry.category as import("@/features/events/types").EventResponse["category"],
-        event_type: "open" as EventAccessType,
-        status: storeEntry.status as import("@/features/events/types").EventResponse["status"],
+        category: storeEntry.category,
+        event_type: "open",
+        status: storeEntry.status,
         date_start: storeEntry.date_start,
         date_end: storeEntry.date_end,
         location: storeEntry.location,
@@ -8876,7 +8877,7 @@ export function createMockEventDetail(
         max_capacity: storeEntry.max_capacity,
         current_attendance: storeEntry.current_attendance,
         requires_rsvp: false,
-        pricing_model: storeEntry.pricing_model as import("@/features/events/types").EventResponse["pricing_model"],
+        pricing_model: storeEntry.pricing_model,
         price_per_person: 0,
         is_members_only: false,
         allow_guests: true,
@@ -9110,8 +9111,8 @@ function combinedFamilyList(): FamilyListResponse {
   const created = mockStore.families.list().map((f) => ({
     id: f.id,
     familyName: f.familyName,
-    status: f.status as "active",
-    tier: f.tier as FamilyListResponse["families"][number]["tier"],
+    status: f.status,
+    tier: f.tier,
     since: f.since,
     primaryContact: {
       id: f.primaryContact.id,
@@ -9172,7 +9173,7 @@ export function createMockFamilyCreate(
     (params?.familyName as string) ??
     (params?.family_name as string) ??
     "Nueva Familia";
-  const tier = (params?.tier as string) ?? "plata";
+  const tier = (params?.tier as MemberTier | undefined) ?? "plata";
   const membersRaw = (params?.members as Array<Record<string, unknown>>) ?? [];
   const today = new Date().toISOString().split("T")[0];
   const entry = mockStore.families.add({
@@ -9671,14 +9672,14 @@ export function createMockEventCreate(
     new Date(new Date(dateStart).getTime() + 2 * 60 * 60 * 1000).toISOString();
   const entry = mockStore.events.add({
     title,
-    category: (params?.category as string) ?? "social",
+    category: (params?.category as EventCategory | undefined) ?? "social",
     status: "published",
     date_start: dateStart,
     date_end: dateEnd,
     location: (params?.location as string) ?? "Por confirmar",
     current_attendance: 0,
     max_capacity: (params?.max_capacity as number) ?? 50,
-    pricing_model: (params?.pricing_model as string) ?? "free",
+    pricing_model: (params?.pricing_model as "free" | "subsidized" | "paid" | "premium" | undefined) ?? "free",
     description: (params?.description as string) ?? "",
   });
   return {
@@ -9974,9 +9975,9 @@ export function createMockEventGetDetail(
         id: storeEntry.id,
         title: storeEntry.title,
         description: storeEntry.description ?? "",
-        category: storeEntry.category as import("@/features/events/types").EventResponse["category"],
-        event_type: "open" as EventAccessType,
-        status: storeEntry.status as import("@/features/events/types").EventResponse["status"],
+        category: storeEntry.category,
+        event_type: "open",
+        status: storeEntry.status,
         date_start: storeEntry.date_start,
         date_end: storeEntry.date_end,
         location: storeEntry.location,
@@ -9985,7 +9986,7 @@ export function createMockEventGetDetail(
         max_capacity: storeEntry.max_capacity,
         current_attendance: storeEntry.current_attendance,
         waitlist_count: 0,
-        pricing_model: storeEntry.pricing_model as import("@/features/events/types").EventResponse["pricing_model"],
+        pricing_model: storeEntry.pricing_model,
         price_per_person: 0,
         is_members_only: false,
         allow_guests: true,

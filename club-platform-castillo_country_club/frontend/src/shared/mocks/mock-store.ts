@@ -21,18 +21,27 @@
 //     (loadMockRegistry gatea import.meta.env.DEV).
 // ═══════════════════════════════════════════════════════════
 
+import type {
+  EventCategory,
+  EventStatus,
+  FamilyStatus,
+  MemberTier,
+} from "@shared/types/domain-enums";
+
 /** Entrada mínima de evento creado vía mock (calendario + detalle). */
 export interface MockStoreEvent {
   readonly id: string;
   readonly title: string;
-  readonly category: string;
-  readonly status: "draft" | "published";
+  readonly category: EventCategory;
+  readonly status: EventStatus;
   readonly date_start: string; // ISO;
   readonly date_end: string; // ISO;
   readonly location: string;
   readonly current_attendance: number;
   readonly max_capacity: number;
-  readonly pricing_model: string;
+  /* Espejo del union EventPricingModel de features/events/types.ts
+   * (shared no puede importar de features; mantener sincronizado). */
+  readonly pricing_model: "free" | "subsidized" | "paid" | "premium";
   readonly description?: string;
   readonly created_at: string;
 }
@@ -41,8 +50,8 @@ export interface MockStoreEvent {
 export interface MockStoreFamily {
   readonly id: string;
   readonly familyName: string;
-  readonly status: "active";
-  readonly tier: string;
+  readonly status: FamilyStatus;
+  readonly tier: MemberTier;
   readonly since: string;
   readonly memberCount: number;
   readonly totalBalance: number;
