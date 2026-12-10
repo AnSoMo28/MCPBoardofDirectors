@@ -496,7 +496,11 @@ export function EventCalendar() {
             <ScoreGauge
               score={healthScore}
               maxScore={100}
-              size={40}
+              /* G63·fixR2b — el propietario: "no es que hagas el 100
+                 más pequeño, hazlo MÁS GRANDE": el anillo sube de 40
+                 a 64px y el número escala con él (0.38×size = 24px). */
+              size={64}
+              strokeWidth={6}
               label="Salud eventos (0-100)"
               data-testid="ev-cal-health"
             />

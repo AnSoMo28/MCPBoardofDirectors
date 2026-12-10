@@ -4,11 +4,39 @@
  * @depends globals.css (tokens, keyframes: welcome-shimmer-sweep)
  */
 
+/* ═════════════════════════════════════════
+   G63 · fixR1 — LA CEGUERA DEL BLUR (9ª ronda)
+   Reproducido en vivo (medido contra 7afa298):
+   el overlay desenfocaba TODA la página (blur 8px, negro 0.6) y el
+   panel semitransparente (0.94 + blur propio 16px) se fundía con esa
+   masa difusa → el MENSAJE no destacaba: "no se ve el mensaje de
+   bienvenida es un error enorme". El primitivo global queda intacto
+   (otros modales lo usan para ENFOCAR un diálogo corto); el welcome
+   es una PÁGINA de lectura con tips navegables — necesita fondo
+   legible, no bokeh. Cura scoped a este namespace:
+   overlay = oscurecido suave SIN desenfoque; panel = opaco al 100%.
+   ═════════════════════════════════════════ */
+.welcome-modal-overlay {
+  position: fixed; inset: 0; z-index: 110;
+  display: flex; align-items: center; justify-content: center;
+  padding: 16px;
+  background: color-mix(in srgb, var(--color-abyss, #080B12) 72%, transparent);
+  /* G63·fixR1: SIN backdrop-filter — el contenido detrás se oscurece,
+     no se desintegra. La legibilidad del panel viene de su propio
+     fondo opaco, no de difuminar lo que hay detrás. */
+}
+.welcome-modal-overlay__backdrop {
+  position: fixed; inset: 0;
+  background: color-mix(in srgb, var(--color-abyss, #080B12) 72%, transparent);
+}
+
 /* ── Modal panel ── */
 /* G58·fixR4 — medido en vivo: el panel medía 558px en un viewport
    de 577 (el botón "Entendido" rozaba el fold; en pantallas más
    cortas quedaba FUERA). Ahora: máx 85vh, columna flex, el cuerpo
-   scrollea interno y el footer con el botón queda FIJO abajo. */
+   scrollea interno y el footer con el botón queda FIJO abajo.
+   G63·fixR1: fondo OPACO (antes rgba 0.94 + blur 16px que se fundía
+   con el overlay difuso). */
 .glass-welcome-modal {
   position: relative;
   width: 100%;
@@ -19,9 +47,11 @@
   border-radius: var(--radius-lg, 12px);
   overflow: hidden;
   z-index: 1;
-  background: rgba(18, 24, 38, 0.94);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
+  background: var(--color-surface-0, #0C1018);
+  /* G63·fixR1: opaco y SIN backdrop-filter — el texto del mensaje
+     descansa sobre un fondo sólido y nítido. surface-0 es el ÚNICO
+     token sólido de la escala (surface-1/2 son glass translúcidos
+     por contrato de globals.css §1). */
   /* G62 — contraste sobre el overlay blur: borde dorado y elevación
      desde LOS TOKENS (cero literal): --color-gold-400 para el aro,
      --shadow-overlay para la elevación del modal, glow dorado vía
@@ -258,7 +288,10 @@
    ═══════════════════════════════════════ */
 
 .light .glass-welcome-modal {
-  background: rgba(255, 255, 255, 0.95);
+  /* G63·fixR1 — modo claro: superficie sólida clara (silver-100 es el
+     blanco de la casa en tokens; un panel translúcido re-introduciría
+     el mismo defecto de legibilidad en clave clara). */
+  background: var(--color-silver-100, #F0F2F5);
   border-color: rgba(0, 0, 0, 0.08);
   box-shadow:
     0 32px 64px rgba(0, 0, 0, 0.12),

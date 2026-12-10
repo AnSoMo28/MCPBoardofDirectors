@@ -47,6 +47,7 @@
 // §0 IMPORTS
 // ═══════════════════════════════════════════════════════════
 
+import { useMemo } from "react";
 import { CheckCircle2, AlertTriangle } from "lucide-react";
 
 // Shared — UI
@@ -58,6 +59,9 @@ import { cn } from "@/shared/lib/utils";
 
 // Shared — Types
 import type { EventCategory } from "@/shared/types/domain-enums";
+
+// Shared — Hooks
+import { useMCPQuery } from "@/shared/hooks/useMCPQuery";
 
 // Feature — Types & Config
 import type {
@@ -98,6 +102,33 @@ interface AccessTypeOption {
   readonly description: string;
 }
 
+/** Respuesta de manage_facilities (lista) — dialecto tolerante. */
+interface FacilitiesListResponse {
+  readonly facilities?: readonly unknown[];
+  readonly data?: { readonly facilities?: readonly unknown[] };
+}
+
+/* ═══════════════════════════════════════════════════════════
+   §2b CATÁLOGOS CERRADOS (G63·fixR2)
+   El propietario: "en etiquetas debería ser una lista, no tipar
+   cualquier cosa por temas de orden; en código de vestimenta misma
+   historia debe ser una lista". Catálogos del dominio — ninguna
+   entrada libre.
+   ═══════════════════════════════════════════════════════════ */
+
+/** Etiquetas permitidas (vocabulary del club — ordenadas). */
+const TAG_CATALOG: readonly string[] = [
+  "torneo", "familia", "gala", "infantil", "cultural", "gastronómico",
+  "bienestar", "deporte", "música", "temporada", "benefico", "corporativo",
+  "capacitación", "social", "tradicional",
+];
+
+/** Códigos de vestimenta del club (orden social → deportivo). */
+const DRESS_CODE_CATALOG: readonly string[] = [
+  "Formal", "Gala", "Casual elegante", "Smart casual",
+  "Casual", "Deportivo", "Piscina / traje de baño",
+];
+
 // ═══════════════════════════════════════════════════════════
 // §2 CONSTANTS
 // ═══════════════════════════════════════════════════════════
@@ -120,6 +151,21 @@ export function StepInfo({ form, errors, onChange }: StepProps) {
     EventCategory,
     (typeof EVENT_CATEGORY_CONFIG)[EventCategory],
   ][];
+
+  /* G63·fixR2 — las etiquetas viven en form.tags como CSV pero se
+     editan como catálogo cerrado: toggle por chip, sincronizado con
+     el estado del form (un solo source of truth). */
+  const selectedTags = useMemo(
+    () => form.tags.split(",").map((t) => t.trim()).filter(Boolean),
+    [form.tags],
+  );
+  const toggleTag = (tag: string): void => {
+    const has = selectedTags.includes(tag);
+    const next = has
+      ? selectedTags.filter((t) => t !== tag)
+      : [...selectedTags, tag];
+    onChange("tags", next.join(", "));
+  };
 
   return (
     <div className="efs" data-testid="efs-step-info">
@@ -190,16 +236,29 @@ export function StepInfo({ form, errors, onChange }: StepProps) {
         />
       </FormField>
 
-      {/* Tags */}
-      <FormField label="Etiquetas" hint="Separadas por coma">
-        <input
-          type="text"
-          value={form.tags}
-          onChange={(e) => onChange("tags", e.target.value)}
-          placeholder="tennis, verano, torneo, familia"
-          className={inputClass}
-          data-testid="efs-input-tags"
-        />
+      {/* Tags — G63·fixR2: catálogo cerrado (chips seleccionables).
+          El propietario: "en etiquetas debería ser una lista, no tipar
+          cualquier cosa por temas de orden". */}
+      <FormField label="Etiquetas" hint="Seleccioná una o varias del catálogo del club">
+        <div className="efs-tags" role="group" aria-label="Etiquetas del evento" data-testid="efs-tags">
+          {TAG_CATALOG.map((tag) => {
+            const selected = selectedTags.includes(tag);
+            return (
+              <Button
+                variant="unstyled"
+                key={tag}
+                type="button"
+                onClick={() => toggleTag(tag)}
+                className={cn("efs-tag", selected && "efs-tag--active")}
+                aria-pressed={selected}
+                aria-label={`Etiqueta ${tag}${selected ? " (seleccionada)" : ""}`}
+              >
+                {selected && <CheckCircle2 size={12} className="efs-tag__check" aria-hidden="true" />}
+                {tag}
+              </Button>
+            );
+          })}
+        </div>
       </FormField>
     </div>
   );
@@ -207,8 +266,53 @@ export function StepInfo({ form, errors, onChange }: StepProps) {
 
 // ── §3.1 StepSchedule ────────────────────────────────────
 // Date/time inputs + location.
+// G63·fixR2 — la ubicación ya NO es texto libre: el propietario
+// pedía "conectado a las instalaciones existentes del club y
+// desplegar una lista, no dejarlo para agregar lo que sea".
+// Ahora es un <select> poblado por el agent `facilities`
+// (manage_facilities action=list — las 6 instalaciones reales del
+// club en modo mock; las reales del backend en modo prod), con
+// dialecto tolerante en la frontera (facilities | data.facilities).
+
+/** Entrada mínima de instalación que alimenta el select. */
+interface FacilityOption {
+  readonly id: string;
+  readonly name: string;
+}
+
+/** Desenrolla la lista de instalaciones del contrato (tolerante). */
+function toFacilityOptions(raw: unknown): readonly FacilityOption[] {
+  if (Array.isArray(raw)) {
+    return raw
+      .map((f) => f as { id?: unknown; name?: unknown })
+      .filter((f) => typeof f.name === "string")
+      .map((f) => ({
+        id: typeof f.id === "string" ? f.id : String(f.name),
+        name: f.name as string,
+      }));
+  }
+  return [];
+}
 
 export function StepSchedule({ form, errors, onChange }: StepProps) {
+  // G63·fixR2 — instalaciones reales del club para el select de
+  // ubicación. Agent canónico de instalaciones: facility_management
+  // (mismo SERVER que consume la página de instalaciones — el alias
+  // "facilities" del registry solo tiene get_facility).
+  const facilitiesQ = useMCPQuery<FacilitiesListResponse>(
+    "facility_management",
+    "manage_facilities",
+    { action: "list" },
+    { staleTime: 300_000 },
+  );
+  const facilities = useMemo<readonly FacilityOption[]>(
+    () =>
+      toFacilityOptions(
+        facilitiesQ.data?.facilities ?? facilitiesQ.data?.data?.facilities,
+      ),
+    [facilitiesQ.data],
+  );
+
   return (
     <div className="efs" data-testid="efs-step-schedule">
       <div className="efs-field-grid">
@@ -251,14 +355,24 @@ export function StepSchedule({ form, errors, onChange }: StepProps) {
       </div>
 
       <FormField label="Ubicación / Instalación" required error={errors.location}>
-        <input
-          type="text"
+        <select
           value={form.location}
           onChange={(e) => onChange("location", e.target.value)}
-          placeholder="Ej: Cancha de Tennis Principal, Salón de Eventos"
-          className={cn(inputClass, errors.location && "efs-field--error")}
+          className={cn(selectClass, errors.location && "efs-field--error")}
           data-testid="efs-input-location"
-        />
+        >
+          <option value="" disabled>
+            Seleccioná la instalación del club…
+          </option>
+          {facilities.map((f) => (
+            <option key={f.id} value={f.name}>
+              {f.name}
+            </option>
+          ))}
+        </select>
+        <p className="efs-field-hint">
+          Solo instalaciones registradas del club — no se admiten ubicaciones libres.
+        </p>
       </FormField>
     </div>
   );
@@ -398,15 +512,18 @@ export function StepCapacity({ form, errors, onChange }: StepProps) {
           </select>
         </FormField>
 
-        <FormField label="Código de vestimenta" hint="Opcional">
-          <input
-            type="text"
+        <FormField label="Código de vestimenta" hint="Opcional — catálogo del club">
+          <select
             value={form.dress_code}
             onChange={(e) => onChange("dress_code", e.target.value)}
-            placeholder="Ej: Deportivo, Formal, Casual elegante"
-            className={inputClass}
+            className={selectClass}
             data-testid="efs-input-dress-code"
-          />
+          >
+            <option value="">Sin código de vestimenta</option>
+            {DRESS_CODE_CATALOG.map((dc) => (
+              <option key={dc} value={dc}>{dc}</option>
+            ))}
+          </select>
         </FormField>
       </div>
 

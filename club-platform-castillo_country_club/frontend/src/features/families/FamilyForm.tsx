@@ -63,6 +63,25 @@ const ROLE_OPTIONS: ReadonlyArray<{ readonly value: MemberRole; readonly label: 
   { value: "invitado_permanente", label: "Invitado permanente", group: "Otros" },
 ];
 
+/* ═══════════════════════════════════════════════════════════
+   G63·fixR4 — El prefijo «Familia» es de la casa.
+   El input edita SOLO los apellidos; el valor guardado en el form
+   siempre lleva el prefijo. Helper único para mostrar/limpiar.
+   ═══════════════════════════════════════════════════════════ */
+const FAMILY_PREFIX = "Familia";
+
+/** Quita el prefijo de la casa para mostrar en el input (solo apellidos).
+ *  G63·fixR4 — SIN trim final: el espacio que el usuario está tipeando
+ *  entre apellidos debe sobrevivir el ciclo onChange→display (si se
+ *  trimea, el segundo apellido se vuelve inescribible). */
+function stripFamilyPrefix(raw: string): string {
+  const trimmed = raw.replace(/^\s+/, "");
+  if (trimmed.toLowerCase().startsWith(FAMILY_PREFIX.toLowerCase())) {
+    return raw.replace(/^\s*[Ff]amilia\s*/, "");
+  }
+  return trimmed;
+}
+
 /** Tier context descriptions for selection grid. */
 const TIER_CONTEXT: Record<MemberTier, string> = {
   platino: "Máximo beneficio. Ejecutivo dedicado. Acceso ilimitado.",
@@ -156,15 +175,29 @@ function StepBasicInfo({
 }) {
   return (
     <div className="fm-familyForm__step" data-step-panel>
-      <FormField label="Nombre de la familia" required error={errors.familyName}>
-        <input
-          type="text"
-          value={form.familyName}
-          onChange={(e) => onChange("familyName", e.target.value)}
-          placeholder="Ej: Familia Rodríguez Mora"
-          className="fm-familyForm__input"
-          data-error={!!errors.familyName || undefined}
-        />
+      {/* G63·fixR4 — EL PREFIJO ES DE LA CASA, NO DEL USUARIO.
+          El propietario: "cuando yo ingreso una familia nueva puedo
+          poner enriquez perez y así se registra sin el 'Familia', lo
+          cual lleva a un error de tipado — esa palabra debería estar
+          fija y dejar el espacio para colocar los apellidos".
+          El input guarda SOLO apellidos; el store/factory SIEMPRE
+          registra "Familia {apellidos}". */}
+      <FormField label="Apellidos de la familia" required error={errors.familyName} hint="Se registrará como «Familia + apellidos» — el prefijo es fijo">
+        <div className="fm-familyForm__name-group">
+          <span className="fm-familyForm__name-prefix" aria-hidden="true">
+            Familia
+          </span>
+          <input
+            type="text"
+            value={stripFamilyPrefix(form.familyName)}
+            onChange={(e) => onChange("familyName", `Familia ${e.target.value}`.replace(/\s+/g, " ").trimStart())}
+            placeholder="Rodríguez Mora"
+            className="fm-familyForm__input fm-familyForm__input--name"
+            data-error={!!errors.familyName || undefined}
+            aria-label="Apellidos de la familia (el prefijo Familia es fijo)"
+            data-testid="fm-input-family-surname"
+          />
+        </div>
       </FormField>
 
       <FormField label="Nivel de membresía" required>

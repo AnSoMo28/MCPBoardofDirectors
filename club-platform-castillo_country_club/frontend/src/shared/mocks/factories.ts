@@ -9588,12 +9588,22 @@ export function createMockFamilySetPreferences(): FamilyPreferencesMockResponse 
 // ── Events Module (Fase 18) ──
 // ═══════════════════════════════════════════════════════════
 
-/** Mock: event_get_calendar — datos (AUTO) */
+/** Mock: event_get_calendar — datos (AUTO)
+ *  G63·fixR2c — ahora respeta el MES DEL QUERY (params.month |
+ *  date_from): el hook pide el mes visible del calendario; antes el
+ *  factory se anclaba al reloj y los eventos "cambiaban de mes" al
+ *  navegar. La semilla se fabrica EN el mes pedido. */
 export function createMockEventGetCalendar(
+  params?: Record<string, unknown>,
 ) {
+  const queryMonth = (params?.month as string | undefined)
+    ?? (params?.date_from as string | undefined);
   const now = new Date();
-  const year = now.getFullYear();
-  const month = now.getMonth();
+  // G63·fixR2c — "2026-12" (month) o "2026-12-01" (date_from): ambos
+  // apuntan al año-mes que el hook está mostrando.
+  const mo = queryMonth?.match(/^(\d{4})-(\d{2})/);
+  const year = mo ? parseInt(mo[1], 10) : now.getFullYear();
+  const month = mo ? parseInt(mo[2], 10) - 1 : now.getMonth();
   const mm = String(month + 1).padStart(2, "0");
 
   const briefEvents = [

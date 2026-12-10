@@ -656,7 +656,9 @@ export const MOCK_REGISTRY: Record<string, Record<string, MockFactory>> = {
     // NADIE lo tenía (ni mock ni backend). Mock de actualización HITL.
     update_event: () => createMockEventUpdateStatusNew(),
     // NEW — Backend tools (Fase 18)
-    event_get_calendar: () => createMockEventGetCalendar(),
+    // G63·fixR2c — params al factory: el calendario se fabrica en el
+    // mes del query (month|date_from), no en el del reloj.
+    event_get_calendar: (params) => createMockEventGetCalendar(params),
     event_build_program: () => createMockEventBuildProgram(),
     event_manage_rsvps: (params) => createMockEventManageRsvps(params),
     event_coordinate_vendors: (params) => createMockEventCoordinateVendors(params),

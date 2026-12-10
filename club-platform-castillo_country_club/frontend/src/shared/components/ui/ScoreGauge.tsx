@@ -236,7 +236,12 @@ export function ScoreGauge({
         <div className="ui-gauge__value">
           <span
             className="ui-gauge__number"
-            style={{ fontSize: `${Math.max(10, Math.round(size * 0.225))}px` }}
+            /* G63·fixR2b — el propietario: "en el icono de salud… hazlo
+               más grande". El número ahora llena el anillo con jerarquía
+               real: ~38% del size (antes 22.5% — en el gauge de 40px de
+               la salud de eventos era 10px, ilegible). clamp para no
+               romper el anillo en tamaños chicos (3+ dígitos). */
+            style={{ fontSize: `${Math.max(11, Math.round(size * 0.38))}px` }}
           >
             {displayScore}
           </span>

@@ -393,18 +393,36 @@ export function useEventCalendar(
 
   const calendarData: readonly CalendarDay[] = useMemo(() => {
     const raw = calendarQuery.data?.data;
-    if (!raw || typeof raw !== "object") return [];
+    if (!raw) return [];
 
-    // Backend may return { calendar: [...] } or { data: [...] }
-    // depending on the MCP response envelope.
-    if ("calendar" in raw && Array.isArray(raw.calendar)) {
-      return raw.calendar;
+    // G63·fixR2c — el dialecto TRILINGÜE del calendario (la misma ley
+    // de los contratos bilingües de G62, ahora en la frontera de este
+    // query; reproducido en vivo contra 7afa298: el evento creado
+    // persistía en el store, el factory lo servía en el día correcto
+    // — y ESTE memo devolvía [] porque solo hablaba un idioma):
+    //   1. data.calendar:[…]  — backend real
+    //   2. data:[…]           — mock factory (array directo de días)
+    //   3. data.data.calendar  — envelope de contratos más viejos
+    if (typeof raw === "object" && !Array.isArray(raw)) {
+      const obj = raw as {
+        readonly calendar?: unknown;
+        readonly data?: { readonly calendar?: unknown };
+      };
+      if (Array.isArray(obj.calendar)) {
+        return obj.calendar as readonly CalendarDay[];
+      }
+      if (Array.isArray(obj.data?.calendar)) {
+        return obj.data.calendar as readonly CalendarDay[];
+      }
+    }
+    if (Array.isArray(raw)) {
+      return raw as readonly CalendarDay[];
     }
 
     if (import.meta.env.DEV) {
       console.warn(
         "[EventCalendar] Unexpected MCP response shape:",
-        "Expected { calendar: [...] } in data.",
+        "Expected { calendar: [...] } or [days] in data.",
         "Received:", raw,
       );
     }

@@ -310,14 +310,18 @@ export function WelcomeModal() {
   return (
     <AnimatePresence>
       {isOpen && (
-        <div className="fixed inset-0 z-[110] flex items-center justify-center p-4">
-          {/* ═══ Backdrop ═══ */}
+        <div className="welcome-modal-overlay">
+          {/* ═══ Backdrop ═══
+              G63·fixR1 — SIN blur: el primitivo glass-modal-overlay
+              (globals.css §Glass Modal) desenfocaba toda la página y
+              el mensaje nacía ilegible. El welcome es una página de
+              lectura, no un diálogo efímero: se oscurece, no se difumina. */}
           <motion.div
             variants={backdropVariants}
             initial="hidden"
             animate="visible"
             exit="exit"
-            className="glass-modal-overlay"
+            className="welcome-modal-overlay__backdrop"
             onClick={handleDismiss}
             aria-hidden="true"
           />

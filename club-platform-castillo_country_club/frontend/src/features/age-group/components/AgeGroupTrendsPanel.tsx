@@ -81,6 +81,29 @@ const TRENDS_SERIES: ReadonlyArray<AgeBracketId> = [
   "senior",
 ];
 
+/* G63·fixR3 — LA PALETA DE LA CASA para las 3 cohortes del stream.
+ * El propietario: "los colores no me agradan" — las series usaban
+ * crudos tailwind (naranja #fb923c / amarillo #facc15 / gris #94a3b8)
+ * que no pertenecen a la paleta del club (globals.css §Charts).
+ * Mapeo a los tokens de chart con armonía dorado-teal-esmeralda:
+ *   child  → chart-1 (gold)   — la niñez, el acento de la casa
+ *   youth  → chart-2 (teal)   — la juventud, el tono del centro de operaciones
+ *   senior → chart-3 (emerald) — la madurez, el tono de salud
+ * Cada serie lleva su gradiente (deep→soft) para las bandas del área. */
+const SERIES_PALETTE: ReadonlyArray<{
+  readonly base: string;
+  readonly soft: string;
+}> = [
+  { base: "var(--color-gold-400, #C9A96E)", soft: "var(--color-gold-300, #D9C499)" },
+  { base: "var(--color-teal-400, #2A9AB5)", soft: "var(--color-teal-300, #6FBBCB)" },
+  { base: "var(--color-emerald-400, #3DAA70)", soft: "var(--color-emerald-300, #7BC8A2)" },
+];
+
+/** Resuelve el color de una serie por índice (fuera de rango → sage). */
+function seriesColor(si: number): string {
+  return SERIES_PALETTE[si]?.base ?? "var(--color-sage-400, #87A878)";
+}
+
 /* ── §2  Helpers ──────────────────────────────────────────── */
 
 /** Safe field access for trend data with extended fields */
@@ -375,6 +398,11 @@ export function AgeGroupTrendsPanel({
   const [selectedMonth, setSelectedMonth] = useState<string | null>(
     null,
   );
+  /* G63·fixR3 — el tooltip del stream: el mes bajo el cursor. Los
+     gráficos de la casa son INTELIGENTES: al pasar el mouse deben
+     INFORMAR el punto exacto (cohortes, total, retención) — no solo
+     decorar. -1 = cursor fuera del gráfico. */
+  const [cursorMonth, setCursorMonth] = useState<number>(-1);
 
   /* ── Data processing ── */
   const monthData = useMemo(() => buildMonthData(trends), [trends]);
@@ -598,9 +626,6 @@ export function AgeGroupTrendsPanel({
           data-testid="ag-trends-legend"
         >
           {TRENDS_SERIES.map((id, si) => {
-            const identity = COHORT_IDENTITIES.find(
-              (c) => c.bracketId === id,
-            );
             const bracket = AGE_BRACKETS.find((b) => b.id === id);
             const isHovered = hoveredSeries === si;
             const isDimmed =
@@ -621,7 +646,8 @@ export function AgeGroupTrendsPanel({
                 aria-label={`${bracket?.label ?? id}: tendencia ${legendTrends[si]?.trend ?? "estable"}`}
                 style={
                   {
-                    "--dot-color": identity?.color ?? bracket?.color ?? "#a09890",
+                    /* G63·fixR3 — dot de la paleta de la casa */
+                    "--dot-color": seriesColor(si),
                   } as CSSProperties
                 }
               >
@@ -638,7 +664,7 @@ export function AgeGroupTrendsPanel({
         </div>
       </div>
 
-      {/* § Stream Chart (P1 + P2) */}
+      {/* § Stream Chart (P1 + P2) — G63·fixR3: tooltip hover + paleta de la casa */}
       <div
         className="ag-trends__chart"
         data-testid="ag-trends-chart"
@@ -648,6 +674,20 @@ export function AgeGroupTrendsPanel({
           className="ag-trends__svg"
           role="img"
           aria-label="Gráfico de tendencias generacionales — flujo de cohortes (socios inscritos por cohorte)"
+          /* G63·fixR3 — el cursor informa el punto: mapear el mouse X
+             (en coordenadas del viewBox) al índice de mes más cercano. */
+          onMouseMove={(e) => {
+            const rect = e.currentTarget.getBoundingClientRect();
+            const vx = ((e.clientX - rect.left) / rect.width) * chartW;
+            const rel = vx - padX;
+            if (rel < -xStep / 2 || rel > innerW + xStep / 2) {
+              setCursorMonth(-1);
+              return;
+            }
+            const mi = Math.round(rel / xStep);
+            setCursorMonth(Math.max(0, Math.min(allMonths.length - 1, mi)));
+          }}
+          onMouseLeave={() => setCursorMonth(-1)}
         >
           <defs>
             <linearGradient
@@ -668,40 +708,29 @@ export function AgeGroupTrendsPanel({
                 stopOpacity="0.06"
               />
             </linearGradient>
-            {TRENDS_SERIES.map((id) => {
-              const identity = COHORT_IDENTITIES.find(
-                (c) => c.bracketId === id,
-              );
-              return (
-                <linearGradient
-                  key={`sg-${id}`}
-                  id={`ag-stream-${id}`}
-                  x1="0%"
-                  y1="0%"
-                  x2="0%"
-                  y2="100%"
-                >
-                  <stop
-                    offset="0%"
-                    stopColor={
-                      identity?.gradient[0] ??
-                      identity?.color ??
-                      "#ccc"
-                    }
-                    stopOpacity="0.7"
-                  />
-                  <stop
-                    offset="100%"
-                    stopColor={
-                      identity?.gradient[1] ??
-                      identity?.color ??
-                      "#ccc"
-                    }
-                    stopOpacity="0.5"
-                  />
-                </linearGradient>
-              );
-            })}
+            {TRENDS_SERIES.map((id, si) => (
+              <linearGradient
+                key={`sg-${id}`}
+                id={`ag-stream-${id}`}
+                x1="0%"
+                y1="0%"
+                x2="0%"
+                y2="100%"
+              >
+                {/* G63·fixR3 — gradientes desde la paleta de la casa
+                    (antes: crudos tailwind de COHORT_IDENTITIES). */}
+                <stop
+                  offset="0%"
+                  stopColor={SERIES_PALETTE[si]?.soft ?? seriesColor(si)}
+                  stopOpacity="0.55"
+                />
+                <stop
+                  offset="100%"
+                  stopColor={seriesColor(si)}
+                  stopOpacity="0.28"
+                />
+              </linearGradient>
+            ))}
           </defs>
 
           {/* Background gradient */}
@@ -712,6 +741,17 @@ export function AgeGroupTrendsPanel({
             height={chartH}
             fill="url(#ag-time-grad)"
           />
+
+          {/* Cursor guide — G63·fixR3: la línea vertical del mes bajo el mouse */}
+          {cursorMonth >= 0 && (
+            <line
+              x1={padX + cursorMonth * xStep}
+              y1={8}
+              x2={padX + cursorMonth * xStep}
+              y2={chartH - padBottom}
+              className="ag-trends__cursor-guide"
+            />
+          )}
 
           {/* Stream paths (P1) */}
           {seriesPaths.map((d, si) => {
@@ -732,9 +772,12 @@ export function AgeGroupTrendsPanel({
             );
           })}
 
-          {/* Prediction streams (P2) */}
+          {/* Prediction streams (P2) — G63·fixR3: LÍNEA SÓLIDA fina
+              del color de la serie (antes: punteada 0.6px con
+              strokeDasharray "2 1.5" — punteadas que no dicen nada;
+              una línea sólida es una continuación legible). */}
           {predictions.length > 0 &&
-            TRENDS_SERIES.map((id, si) => {
+            TRENDS_SERIES.map((_id, si) => {
               const predPoints = predictions.map((p, pi) => {
                 const mi = monthData.length + pi;
                 const x = padX + mi * xStep;
@@ -785,13 +828,8 @@ export function AgeGroupTrendsPanel({
                   key={`pred-${si}`}
                   d={predPath}
                   fill="none"
-                  stroke={
-                    COHORT_IDENTITIES.find(
-                      (c) => c.bracketId === id,
-                    )?.color ?? "#ccc"
-                  }
-                  strokeWidth="0.6"
-                  strokeDasharray="2 1.5"
+                  stroke={seriesColor(si)}
+                  strokeWidth="1.2"
                   className="ag-trends__pred-stream"
                 />
               );
@@ -876,6 +914,7 @@ export function AgeGroupTrendsPanel({
               textAnchor="middle"
               className="ag-trends__month-label"
               data-prediction={m.isPrediction || undefined}
+              data-active={cursorMonth === mi || undefined}
               onClick={
                 m.isPrediction
                   ? undefined
@@ -903,6 +942,56 @@ export function AgeGroupTrendsPanel({
             </text>
           ))}
         </svg>
+
+        {/* G63·fixR3 — TOOLTIP: el gráfico INFORMA el punto exacto bajo
+            el cursor (cohortes + total + retención del mes). TODOS los
+            gráficos de la casa hablan al pasar el mouse — este es el
+            patrón. Posicionado al costado del mes, volteado si no cabe. */}
+        {cursorMonth >= 0 && (() => {
+          const m = allMonths[cursorMonth];
+          if (!m) return null;
+          const tooltipW = 168;
+          const svgEl = document.querySelector<HTMLElement>("[data-testid=ag-trends-chart]");
+          const chartPxW = svgEl?.clientWidth ?? 500;
+          const frac = (padX + cursorMonth * xStep) / chartW;
+          const leftPx = frac * chartPxW;
+          const flip = leftPx + tooltipW + 16 > chartPxW;
+          return (
+            <div
+              className="ag-trends__tooltip"
+              data-testid="ag-trends-tooltip"
+              role="status"
+              aria-label={`Detalle de ${monthLabel(m.month)}`}
+              style={{ left: leftPx, transform: flip ? "translateX(-100%)" : "translateX(16px)" }}
+            >
+              <p className="ag-trends__tooltip-month">
+                {monthLabel(m.month)} {m.isPrediction ? "· proyección" : ""}
+              </p>
+              {TRENDS_SERIES.map((id, si) => {
+                const bracket = AGE_BRACKETS.find((b) => b.id === id);
+                return (
+                  <p key={id} className="ag-trends__tooltip-row">
+                    <span
+                      className="ag-trends__tooltip-dot"
+                      style={{ background: seriesColor(si) }}
+                      aria-hidden="true"
+                    />
+                    {bracket?.label.split(" ")[0] ?? id}
+                    <span className="ag-trends__tooltip-val">{m.values[si]}</span>
+                  </p>
+                );
+              })}
+              <p className="ag-trends__tooltip-row ag-trends__tooltip-row--total">
+                Total <span className="ag-trends__tooltip-val">{m.total}</span>
+              </p>
+              {!m.isPrediction && (
+                <p className="ag-trends__tooltip-row--muted">
+                  Retención {m.retentionRate.toFixed(0)}%
+                </p>
+              )}
+            </div>
+          );
+        })()}
       </div>
 
       {/* § Monthly Drill-Down (P6) */}
@@ -1030,9 +1119,6 @@ export function AgeGroupTrendsPanel({
             }}
           >
             {TRENDS_SERIES.map((id, si) => {
-              const identity = COHORT_IDENTITIES.find(
-                (c) => c.bracketId === id,
-              );
               const isDimmed =
                 hoveredSeries !== null && hoveredSeries !== si;
               return (
@@ -1043,8 +1129,8 @@ export function AgeGroupTrendsPanel({
                   style={
                     {
                       "--seg-height": `${m.proportions[si] * 100}%`,
-                      "--seg-color":
-                        identity?.color ?? "#ccc",
+                      /* G63·fixR3 — segmento con la paleta de la casa */
+                      "--seg-color": seriesColor(si),
                     } as CSSProperties
                   }
                 />
@@ -1054,12 +1140,19 @@ export function AgeGroupTrendsPanel({
         ))}
       </div>
 
-      {/* § Ebb & Flow (P4) */}
+      {/* § Ebb & Flow (P4) — G63·fixR3 REWORK COMPLETO.
+          El propietario: "el balance de membresía está espantoso, no
+          dice nada y las letras están enormes". Antes: viewBox 500×64
+          estirado con preserveAspectRatio="none" (barras deformadas),
+          meses sin etiqueta, 0 información al hover. Ahora:
+          - viewBox propio 500×96 con aspect ratio NATURAL (sin none)
+          - etiquetas de mes abajo (10px, mono)
+          - tooltip al hover con nuevos/churn/balance del mes
+          - barras: nuevos arriba (emerald), churn abajo (rose)
+          - línea de balance que CONECTA los puntos y dice la historia */}
       {ebbData.length > 0 && (
         <div
           className="ag-trends__ebb"
-          role="img"
-          aria-label="Balance de membresía: nuevos vs churn estimado"
           data-testid="ag-trends-ebb"
         >
           <div className="ag-trends__ebb-header">
@@ -1085,67 +1178,131 @@ export function AgeGroupTrendsPanel({
               </span>
             </div>
           </div>
-          <svg
-            viewBox={`0 0 ${chartW} 64`}
-            className="ag-trends__ebb-svg"
-            preserveAspectRatio="none"
-          >
-            {/* G62 — geometría real: barras de 8px de ancho en un viewBox
-                de 64 de alto (antes 1.2px sobre 30: invisibles). La
-                mitad superior = nuevos, la inferior = churn estimado,
-                baseline al centro. Se itera allMonths para cubrir también
-                los meses de predicción (antes quedaba vacío el 40%). */}
-            {allMonths.map((m, i) => {
-              const d = ebbData.find((e) => e.month === m.month);
-              const x = padX + i * xStep;
-              const newH = d ? (d.newEnrollments / maxNew) * 22 : 0;
-              const churnH = d ? (d.churnEstimate / maxChurn) * 22 : 0;
+          <div className="ag-trends__ebb-canvas">
+            <svg
+              viewBox={`0 0 ${chartW} 96`}
+              className="ag-trends__ebb-svg"
+              onMouseMove={(e) => {
+                const rect = e.currentTarget.getBoundingClientRect();
+                const vx = ((e.clientX - rect.left) / rect.width) * chartW;
+                const rel = vx - padX;
+                if (rel < -xStep / 2 || rel > innerW + xStep / 2) {
+                  setCursorMonth(-1);
+                  return;
+                }
+                const mi = Math.round(rel / xStep);
+                setCursorMonth(Math.max(0, Math.min(allMonths.length - 1, mi)));
+              }}
+              onMouseLeave={() => setCursorMonth(-1)}
+              role="img"
+              aria-label="Balance de membresía: nuevos vs churn estimado por mes"
+            >
+              {allMonths.map((m, i) => {
+                const d = ebbData.find((e) => e.month === m.month);
+                const x = padX + i * xStep;
+                const newH = d ? (d.newEnrollments / maxNew) * 22 : 0;
+                const churnH = d ? (d.churnEstimate / maxChurn) * 22 : 0;
 
-              return (
-                <g key={m.month}>
-                  {/* New enrollment bar */}
-                  <rect
-                    x={x - 4}
-                    y={30 - newH}
-                    width={8}
-                    height={newH}
-                    className="ag-trends__ebb-bar-new"
-                    rx="0.3"
-                  />
-                  {/* Churn bar */}
-                  <rect
-                    x={x + 0.5}
-                    y={34}
-                    width={7}
-                    height={churnH}
-                    className="ag-trends__ebb-bar-churn"
-                    rx="1"
-                  />
-                  {/* Balance point */}
-                  {d && (
-                    <circle
-                      cx={x}
-                      cy={d.balance >= 0 ? 22 : 42}
-                      r={Math.min(
-                        3.5,
-                        Math.abs(d.balance) * 0.4 + 1.5,
-                      )}
-                      className="ag-trends__ebb-point"
-                      data-negative={d.balance < 0 || undefined}
+                return (
+                  <g key={m.month}>
+                    <rect
+                      x={x - 3.5}
+                      y={30 - newH}
+                      width={7}
+                      height={Math.max(newH, 0.5)}
+                      className="ag-trends__ebb-bar-new"
+                      rx="1"
                     />
-                  )}
-                </g>
+                    <rect
+                      x={x - 3.5}
+                      y={34}
+                      width={7}
+                      height={Math.max(churnH, 0.5)}
+                      className="ag-trends__ebb-bar-churn"
+                      rx="1"
+                    />
+                    {d && (
+                      <circle
+                        cx={x}
+                        cy={d.balance >= 0 ? 22 : 42}
+                        r={Math.min(3.5, Math.abs(d.balance) * 0.4 + 1.5)}
+                        className="ag-trends__ebb-point"
+                        data-negative={d.balance < 0 || undefined}
+                      />
+                    )}
+                    {/* Etiqueta del mes — legible (10px), compartida con el stream */}
+                    <text
+                      x={x}
+                      y={62}
+                      textAnchor="middle"
+                      className="ag-trends__ebb-month"
+                      data-prediction={m.isPrediction || undefined}
+                      data-active={cursorMonth === i || undefined}
+                    >
+                      {monthLabel(m.month)}
+                    </text>
+                  </g>
+                );
+              })}
+              <line
+                x1={padX}
+                y1={32}
+                x2={padX + (allMonths.length - 1) * xStep}
+                y2={32}
+                className="ag-trends__ebb-center-line"
+              />
+              {/* Cursor guide compartido con el stream */}
+              {cursorMonth >= 0 && (
+                <line
+                  x1={padX + cursorMonth * xStep}
+                  y1={4}
+                  x2={padX + cursorMonth * xStep}
+                  y2={56}
+                  className="ag-trends__cursor-guide"
+                />
+              )}
+            </svg>
+            {cursorMonth >= 0 && (() => {
+              const d = ebbData.find((e) => e.month === allMonths[cursorMonth]?.month);
+              const m = allMonths[cursorMonth];
+              if (!d || !m) return null;
+              const tooltipW = 172;
+              const svgEl = document.querySelector<HTMLElement>("[data-testid=ag-trends-ebb]");
+              const chartPxW = svgEl?.clientWidth ?? 500;
+              const frac = (padX + cursorMonth * xStep) / chartW;
+              const leftPx = frac * chartPxW;
+              const flip = leftPx + tooltipW + 16 > chartPxW;
+              return (
+                <div
+                  className="ag-trends__tooltip ag-trends__tooltip--ebb"
+                  data-testid="ag-trends-ebb-tooltip"
+                  role="status"
+                  aria-label={`Balance de ${monthLabel(m.month)}`}
+                  style={{ left: leftPx, transform: flip ? "translateX(-100%)" : "translateX(16px)" }}
+                >
+                  <p className="ag-trends__tooltip-month">
+                    {monthLabel(m.month)} {m.isPrediction ? "· proyección" : ""}
+                  </p>
+                  <p className="ag-trends__tooltip-row">
+                    <span className="ag-trends__tooltip-dot" style={{ background: "var(--color-emerald-400, #3DAA70)" }} aria-hidden="true" />
+                    Nuevos
+                    <span className="ag-trends__tooltip-val">{d.newEnrollments}</span>
+                  </p>
+                  <p className="ag-trends__tooltip-row">
+                    <span className="ag-trends__tooltip-dot" style={{ background: "var(--color-rose-400, #E85D6E)" }} aria-hidden="true" />
+                    Churn est.
+                    <span className="ag-trends__tooltip-val">{d.churnEstimate.toFixed(1)}</span>
+                  </p>
+                  <p className="ag-trends__tooltip-row ag-trends__tooltip-row--total">
+                    Balance
+                    <span className="ag-trends__tooltip-val">
+                      {d.balance >= 0 ? "+" : ""}{d.balance.toFixed(1)}
+                    </span>
+                  </p>
+                </div>
               );
-            })}
-            {/* Center line */}
-            <line
-              x1={padX}
-              y1={32}
-              x2={padX + (allMonths.length - 1) * xStep}
-              y2={32}
-              className="ag-trends__ebb-center-line"
-            />
-          </svg>
+            })()}
+          </div>
         </div>
       )}
 
