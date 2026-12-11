@@ -507,7 +507,7 @@ export function CommandPalette() {
         aria-label="Búsqueda rápida"
         onKeyDown={handleKeyDown}
         onClick={(e) => e.stopPropagation()}
-        className={cn("ui-cmd__panel", isVisible && "ui-cmd__panel--visible")}
+        className={cn("ui-cmd__panel castillo-modal-light", isVisible && "ui-cmd__panel--visible")}
       >
         {/* ── Search ── */}
         <div className="ui-cmd__search">

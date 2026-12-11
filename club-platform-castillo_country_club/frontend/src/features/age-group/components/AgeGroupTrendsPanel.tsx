@@ -829,7 +829,7 @@ export function AgeGroupTrendsPanel({
                   d={predPath}
                   fill="none"
                   stroke={seriesColor(si)}
-                  strokeWidth="1.2"
+                  strokeWidth="0.9" /* G66·D5 — línea más delgada */
                   className="ag-trends__pred-stream"
                 />
               );
@@ -1205,10 +1205,10 @@ export function AgeGroupTrendsPanel({
 
                 return (
                   <g key={m.month}>
-                    {/* G64·fixA3 — barras 14u de ancho (7 a escala natural era
-                        un lápiz); el ebb vive a escala 1:1 desde el CSS. */}
+                    {/* G64·fixA3 — barras 14u; G66·D5 — 10u más delgadas y
+                        finas (líneas más delgadas, petición del propietario). */}
                     <rect
-                      x={x - 7}
+                      x={x - 5}
                       y={30 - newH}
                       width={14}
                       height={Math.max(newH, 0.5)}
@@ -1216,7 +1216,7 @@ export function AgeGroupTrendsPanel({
                       rx="2"
                     />
                     <rect
-                      x={x - 7}
+                      x={x - 5}
                       y={34}
                       width={14}
                       height={Math.max(churnH, 0.5)}
@@ -1227,7 +1227,7 @@ export function AgeGroupTrendsPanel({
                       <circle
                         cx={x}
                         cy={d.balance >= 0 ? 22 : 42}
-                        r={Math.min(4, Math.abs(d.balance) * 0.4 + 2)}
+                        r={Math.min(3, Math.abs(d.balance) * 0.3 + 1.5)} /* G66·D5 — punto más fino */
                         className="ag-trends__ebb-point"
                         data-negative={d.balance < 0 || undefined}
                       />

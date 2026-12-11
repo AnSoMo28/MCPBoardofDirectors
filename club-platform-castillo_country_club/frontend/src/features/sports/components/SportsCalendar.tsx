@@ -308,7 +308,7 @@ function DayColumnView({ day, ambientMode }: { day: DayColumn; ambientMode?: Spo
           onKeyDown={(e) => { if (e.key === "Escape") closeDay(); }}
         >
           <div className="spt-cal__day-modal-backdrop" onClick={closeDay} aria-hidden />
-          <div className="spt-cal__day-modal" data-is-today={day.isToday ? "true" : undefined}>
+          <div className="spt-cal__day-modal castillo-modal-light" data-is-today={day.isToday ? "true" : undefined}>
             {/* Header */}
             <div className="spt-cal__day-modal-header">
               <div className="spt-cal__day-modal-title">

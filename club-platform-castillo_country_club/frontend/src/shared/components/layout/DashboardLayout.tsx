@@ -14,6 +14,9 @@ import { KeyboardHelpModal } from "./KeyboardHelpModal";
 import { useAuthStore } from "@/stores/auth.store";
 import { Sidebar } from "./Sidebar";
 import { Header } from "./Header";
+// G66·D7 — flecha de retorno inmediato en TODAS las páginas (el layout
+// las sirve a todas; el login no scrollea y no la necesita).
+import { BackToTop } from "./BackToTop";
 import { MobileNav } from "./MobileNav";
 import { WelcomeModal } from "./WelcomeModal";
 import { TopLoadingBar } from "./TopLoadingBar";
@@ -185,6 +188,10 @@ export function DashboardLayout() {
               </AnimatePresence>
             </div>
           </main>
+
+          {/* G66·D7 — flecha de retorno: de ABAJO a ARRIBA, inmediata.
+              Aparece tras 640px; click → scrollTo top. */}
+          <BackToTop />
         </div>
       </div>
 

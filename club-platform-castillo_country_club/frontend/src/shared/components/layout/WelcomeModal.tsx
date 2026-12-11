@@ -332,7 +332,7 @@ export function WelcomeModal() {
             initial={reduced ? undefined : "hidden"}
             animate={reduced ? undefined : "visible"}
             exit={reduced ? undefined : "exit"}
-            className="glass-welcome-modal"
+            className="glass-welcome-modal castillo-modal-line"
             role="dialog"
             aria-modal="true"
             aria-label="Bienvenida"

@@ -325,7 +325,7 @@ export function AdvisorActionModal({
         aria-label={`Confirmar: ${action.label}`}
         data-approval={action.approval_level}
         className={cn(
-          "ui-aam__panel",
+          "ui-aam__panel castillo-modal-light",
           isVisible && "ui-aam__panel--visible",
           approvalCfg.panelClass,
         )}

@@ -234,7 +234,9 @@ function CapacityRing({
   readonly fillRate: number;
   readonly retentionRate: number;
 }) {
-  const r = 22;
+  /* G66·D6 — ring más grande: viewBox 60→100, radio 22→32, stroke 4→5.
+     La proporción número/ring queda validada (22px sobre 80px pintados). */
+  const r = 32;
   const circ = 2 * Math.PI * r;
   const fillOffset = circ * (1 - fillRate / 100);
 
@@ -245,15 +247,15 @@ function CapacityRing({
 
   return (
     <svg
-      viewBox="0 0 60 60"
-      className="ag-programs__cap-ring"
+      viewBox="0 0 100 100"
+      className="ag-programs__cap-ring" /* G66·D6 — viewBox 60→100 */
       role="img"
       aria-label={`Capacidad: ${fillRate.toFixed(0)}%`}
     >
       {/* Track */}
       <circle
-        cx="30"
-        cy="30"
+        cx="50"
+        cy="50"
         r={r}
         fill="none"
         stroke="rgba(255,255,255,0.05)"
@@ -261,8 +263,8 @@ function CapacityRing({
       />
       {/* Fill — uses --badge-color inherited from card */}
       <circle
-        cx="30"
-        cy="30"
+        cx="50"
+        cy="50"
         r={r}
         fill="none"
         stroke="var(--badge-color, #7a7570)"
@@ -288,8 +290,8 @@ function CapacityRing({
       )}
       {/* Center percentage */}
       <text
-        x="30"
-        y="28"
+        x="50"
+        y="42"
         textAnchor="middle"
         dominantBaseline="central"
         className="ag-programs__cap-ring-pct"
@@ -297,8 +299,8 @@ function CapacityRing({
         {fillRate.toFixed(0)}
       </text>
       <text
-        x="30"
-        y="38"
+        x="50"
+        y="68"
         textAnchor="middle"
         className="ag-programs__cap-ring-label"
       >

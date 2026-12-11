@@ -332,7 +332,7 @@ export function PlanStepApprovalModal({
           aria-label={`Aprobar paso: ${step.label}`}
           onClick={(e) => e.stopPropagation()}
           className={cn(
-            "ui-approval__panel",
+            "ui-approval__panel", "castillo-modal-light",
             isVisible && "ui-approval__panel--visible",
             step.approvalLevel === "hitl" && "ui-approval__panel--hitl",
             step.approvalLevel === "semi" && "ui-approval__panel--semi",

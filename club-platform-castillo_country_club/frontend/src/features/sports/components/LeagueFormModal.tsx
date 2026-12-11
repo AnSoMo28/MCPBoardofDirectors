@@ -321,7 +321,7 @@ export function LeagueFormModal({
       />
 
       {/* Modal */}
-      <div className="spt-lf__modal" data-submitting={isSubmitting ? "true" : undefined}>
+      <div className="spt-lf__modal castillo-modal-light" data-submitting={isSubmitting ? "true" : undefined}>
         {/* Header */}
         <div className="spt-lf__header">
           <div>

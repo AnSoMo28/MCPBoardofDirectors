@@ -266,7 +266,7 @@ export function KeyboardHelpModal({ isOpen, onClose }: KeyboardHelpModalProps) {
             initial={reduced ? undefined : "hidden"}
             animate={reduced ? undefined : "visible"}
             exit={reduced ? undefined : "exit"}
-            className="glass-kbd-modal"
+            className="glass-kbd-modal castillo-modal-light"
             role="dialog"
             aria-modal="true"
             aria-label="Atajos de teclado"

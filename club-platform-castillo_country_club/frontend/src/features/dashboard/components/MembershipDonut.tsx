@@ -128,7 +128,12 @@ export function MembershipDonut({ data }: MembershipDonutProps) {
 
   return (
     <motion.div {...(m ?? {})}>
-      <Card tilt className="membership-donut p-6">
+      <Card
+        /* G66·D4 — tilt FUERA del donut: el parallax rotaba la card bajo el
+           cursor y el tooltip de recharts (que sigue al mouse) quedaba
+           difuso detrás del efecto. Blur solo al fondo; la info, nítida. */
+        className="membership-donut p-6"
+      >
         <h3 className="text-lg font-semibold text-[var(--color-silver-100)] font-[family-name:var(--font-display)] mb-6">
           Membresías por nivel
         </h3>

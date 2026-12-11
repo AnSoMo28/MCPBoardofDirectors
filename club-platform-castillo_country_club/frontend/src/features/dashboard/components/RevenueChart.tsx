@@ -129,6 +129,11 @@ function SourcesTooltip({
 export function RevenueChart({ data }: RevenueChartProps) {
   const prefersReduced = useReducedMotion();
   const { isMobile } = useBreakpoint();
+  /* G66·D3 — estándar de la casa (referencia TopActivities): hover por
+     DATO — la barra hovered se queda nítida, el resto dim+blur, y un chip
+     en capa limpia flota sobre la barra hovered con la info completa. */
+  const [hoveredBar, setHoveredBar] = useState<number | null>(null);
+  const chartBoxRef = useRef<HTMLDivElement>(null);
 
   const total = useMemo(
     () => data.reduce((s, d) => s + d.amount, 0),
@@ -178,7 +183,11 @@ export function RevenueChart({ data }: RevenueChartProps) {
           </div>
         </div>
 
-        <div className={cn(isMobile ? "h-48" : "h-72")}>
+        <div
+          ref={chartBoxRef}
+          className={cn("relative", isMobile ? "h-48" : "h-72")}
+          onMouseLeave={() => setHoveredBar(null)}
+        >
           <ResponsiveContainer width="100%" height="100%">
             <BarChart
               data={chartData}
@@ -227,15 +236,48 @@ export function RevenueChart({ data }: RevenueChartProps) {
                 animationDuration={800}
                 animationEasing="ease-out"
               >
-                {chartData.map((_, i) => (
+                {chartData.map((_d, i) => (
                   <Cell
                     key={i}
                     fill={BAR_COLORS[i % BAR_COLORS.length]}
+                    /* G66·D3 — hover por DATO: la celda hovered enfoca, el
+                       resto dim+blur; el chip en capa limpia trae la info. */
+                    className={
+                      hoveredBar !== null && hoveredBar !== i
+                        ? "revenue-chart__bar-dimmed"
+                        : undefined
+                    }
+                    onMouseEnter={() => setHoveredBar(i)}
                   />
                 ))}
               </Bar>
             </BarChart>
           </ResponsiveContainer>
+
+          {/* G66·D3 — chip en capa limpia SOBRE la barra hovered (el estándar
+              de actividades populares aplicado a fuente de ingresos). */}
+          {hoveredBar !== null && chartData[hoveredBar] && (() => {
+            const d = chartData[hoveredBar];
+            const box = chartBoxRef.current;
+            if (!box) return null;
+            // recharts vertical layout: y de la barra ≈ proporcional al índice
+            const rowH = box.clientHeight / chartData.length;
+            const topPx = Math.min(Math.max(hoveredBar * rowH + rowH / 2 - 16, 0), box.clientHeight - 36);
+            return (
+              <div
+                className="revenue-chart__hover-chip"
+                role="status"
+                style={{
+                  top: topPx,
+                  right: 48,
+                  "--chip-bar-color": BAR_COLORS[hoveredBar % BAR_COLORS.length],
+                } as React.CSSProperties}
+              >
+                <span className="revenue-chart__hover-chip-name">{d.source}</span>
+                <span className="revenue-chart__hover-chip-val">{formatCurrency(d.amount)}</span>
+              </div>
+            );
+          })()}
         </div>
       </Card>
     </motion.div>

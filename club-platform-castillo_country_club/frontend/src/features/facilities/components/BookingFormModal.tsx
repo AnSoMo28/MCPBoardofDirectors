@@ -562,7 +562,7 @@ export function BookingFormModal({
       {/* Dialog */}
       <div
         ref={dialogRef}
-        className="fac-book-modal__dialog"
+        className="fac-book-modal__dialog castillo-modal-light"
         role="dialog"
         aria-modal="true"
         aria-label="Nueva Reserva"

@@ -290,7 +290,7 @@ export function ClassFormModal({
       />
 
       {/* Modal */}
-      <div className="spt-cls-form__modal" data-submitting={isSubmitting ? "true" : undefined}>
+      <div className="spt-cls-form__modal castillo-modal-light" data-submitting={isSubmitting ? "true" : undefined}>
         {/* Header */}
         <div className="spt-cls-form__header">
           <div>

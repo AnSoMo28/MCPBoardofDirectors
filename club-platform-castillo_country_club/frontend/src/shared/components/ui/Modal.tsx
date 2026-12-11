@@ -183,7 +183,7 @@ export function Modal({
       <div
         ref={panelRef}
         className={cn(
-          "ui-modal__panel",
+          "ui-modal__panel", "castillo-modal-light",
           `ui-modal__panel--${size}`,
           isVisible && "ui-modal__panel--visible",
         )}

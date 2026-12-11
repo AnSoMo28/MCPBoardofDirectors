@@ -396,7 +396,7 @@ export function CoachingFormModal({
       />
 
       {/* Modal */}
-      <div className="spt-coach-f__modal" data-submitting={isSubmitting ? "true" : undefined}>
+      <div className="spt-coach-f__modal castillo-modal-light" data-submitting={isSubmitting ? "true" : undefined}>
         {/* Header */}
         <div className="spt-coach-f__header">
           <div>

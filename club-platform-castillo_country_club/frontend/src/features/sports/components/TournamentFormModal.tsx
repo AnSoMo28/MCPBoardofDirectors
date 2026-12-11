@@ -353,7 +353,7 @@ export function TournamentFormModal({
 
       {/* Modal */}
       <div
-        className="spt-trnf__modal"
+        className="spt-trnf__modal castillo-modal-light"
         data-submitting={isSubmitting ? "true" : undefined}
       >
         {/* Header */}

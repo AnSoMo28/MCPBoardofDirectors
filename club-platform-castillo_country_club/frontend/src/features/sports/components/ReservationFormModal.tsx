@@ -494,7 +494,7 @@ export function ReservationFormModal({
 
       {/* Modal */}
       <div
-        className="spt-rsv__modal"
+        className="spt-rsv__modal castillo-modal-light"
         data-submitting={isSubmitting ? "true" : undefined}
       >
         {/* Header */}
