@@ -202,14 +202,33 @@ function CalendarItemCard({
 function DayColumnView({ day }: { day: DayColumn }) {
   const weather = getWeatherForDate(day.date);
   const weatherLabel = getWeatherLabel(day.date);
+  /* G64·fixA5b — click en el encabezado del día expande la lista COMPLETA:
+     el cap de 400px solo mostraba los primeros ítems; con 20 actividades el
+     día se lee entero (scroll interno) y [data-expanded] quita el tope. */
+  const [expanded, setExpanded] = useState(false);
 
   return (
     <div
       className="spt-cal__day"
       data-is-today={day.isToday ? "true" : undefined}
+      data-expanded={expanded || undefined}
     >
-      {/* Day header */}
-      <div className="spt-cal__day-header" data-is-today={day.isToday ? "true" : undefined}>
+      {/* Day header — G64·fixA5b: clickable, expande el día completo */}
+      <div
+        className="spt-cal__day-header"
+        data-is-today={day.isToday ? "true" : undefined}
+        onClick={() => setExpanded((v) => !v)}
+        role="button"
+        tabIndex={0}
+        aria-expanded={expanded}
+        aria-label={`Expandir actividades de ${day.dayName} ${day.dayNum}`}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" || e.key === " ") {
+            e.preventDefault();
+            setExpanded((v) => !v);
+          }
+        }}
+      >
         <div className="spt-cal__day-header-row">
           <div className="spt-cal__day-header-left">
             <span className="spt-cal__day-name" data-is-today={day.isToday ? "true" : undefined}>
@@ -244,7 +263,8 @@ function DayColumnView({ day }: { day: DayColumn }) {
         )}
       </div>
 
-      {/* Items */}
+      {/* Items — G64·fixA5b: el contador del header ya dice N actividades;
+          la flecha indica que el día se expande al click. */}
       <div className="spt-cal__day-body">
         {day.items.length > 0 ? (
           day.items.map((item) => (

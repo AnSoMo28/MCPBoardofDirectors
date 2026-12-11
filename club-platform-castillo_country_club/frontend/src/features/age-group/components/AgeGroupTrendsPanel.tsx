@@ -1205,27 +1205,29 @@ export function AgeGroupTrendsPanel({
 
                 return (
                   <g key={m.month}>
+                    {/* G64·fixA3 — barras 14u de ancho (7 a escala natural era
+                        un lápiz); el ebb vive a escala 1:1 desde el CSS. */}
                     <rect
-                      x={x - 3.5}
+                      x={x - 7}
                       y={30 - newH}
-                      width={7}
+                      width={14}
                       height={Math.max(newH, 0.5)}
                       className="ag-trends__ebb-bar-new"
-                      rx="1"
+                      rx="2"
                     />
                     <rect
-                      x={x - 3.5}
+                      x={x - 7}
                       y={34}
-                      width={7}
+                      width={14}
                       height={Math.max(churnH, 0.5)}
                       className="ag-trends__ebb-bar-churn"
-                      rx="1"
+                      rx="2"
                     />
                     {d && (
                       <circle
                         cx={x}
                         cy={d.balance >= 0 ? 22 : 42}
-                        r={Math.min(3.5, Math.abs(d.balance) * 0.4 + 1.5)}
+                        r={Math.min(4, Math.abs(d.balance) * 0.4 + 2)}
                         className="ag-trends__ebb-point"
                         data-negative={d.balance < 0 || undefined}
                       />

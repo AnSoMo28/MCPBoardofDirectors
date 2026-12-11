@@ -21,6 +21,7 @@ import {
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { Button } from "@/shared/components/ui";
+import { ThinkingOrbInline } from "@/shared/components/ui/ThinkingOrbInline";
 import { useReducedMotion } from "@/shared/hooks/useReducedMotion";
 import { cn } from "@/shared/lib/utils";
 import type {
@@ -333,16 +334,22 @@ export default function GlobalAdvisorBanner({
           )}
 
           {onGeneratePlan && (
-            <Button
-              variant="primary"
-              size="sm"
-              onClick={(e) => { e.stopPropagation(); onGeneratePlan(); }}
-              disabled={isPlanLoading}
-              icon={isPlanLoading ? <LoaderCircle className="w-3.5 h-3.5 animate-spin" /> : <Sparkles className="w-3.5 h-3.5" />}
-              className="min-h-[36px] text-[11px]"
-            >
-              {isPlanLoading ? "Generando..." : "Plan AI"}
-            </Button>
+            <>
+              {/* G64·fixA1c — orb junto al botón mientras el plan se genera */}
+              {isPlanLoading && (
+                <ThinkingOrbInline state="tejiendo" size={20} className="gab__plan-orb" />
+              )}
+              <Button
+                variant="primary"
+                size="sm"
+                onClick={(e) => { e.stopPropagation(); onGeneratePlan(); }}
+                disabled={isPlanLoading}
+                icon={isPlanLoading ? <LoaderCircle className="w-3.5 h-3.5 animate-spin" /> : <Sparkles className="w-3.5 h-3.5" />}
+                className="min-h-[36px] text-[11px]"
+              >
+                {isPlanLoading ? "Generando..." : "Plan AI"}
+              </Button>
+            </>
           )}
           {onAskAdvisor && (
             <Button

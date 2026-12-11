@@ -15,6 +15,7 @@
  *          → v3.4.0 G8 BACKEND REGISTRY (absorción P2-C3 · gate B0 VERDE)
  *          → v3.5.0 M-01-T1 REGISTRY (G10 · 7 módulos alto uso · J-09 507→180)
  *          → v3.8.0 G9 BACKEND RE-SYNC (207 tools @ 504b53d · verifyBuildCss)
+ *          → v3.9.0 G64 DÉCIMA RONDA (proyección legible · wiring ACCIONES · familia store-first · thinking orbs web · arena/calendario completos)
  *          (see §14-§15 AUDIT LEDGERS).
  *
  * v3.1.0 reconciles this file against the tool that enforces it:

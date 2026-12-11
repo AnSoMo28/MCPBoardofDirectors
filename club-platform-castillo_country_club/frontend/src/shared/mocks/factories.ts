@@ -8380,7 +8380,34 @@ export function createMockFamilyDetail(
   params?: Record<string, unknown>,
 ): FamilyDetailMockResponse {
   const familyId = (params?.familyId as string) ?? "fam-001";
-  const p = FAMILY_PROFILES[familyId] ?? FAMILY_PROFILES["fam-001"];
+  // G64·fixA2 — store-first: las familias creadas en runtime (family_create_profile
+  // persiste en mock-store) NO están en FAMILY_PROFILES (diccionario estático de las
+  // 8 semilla) → el detalle de una familia recién creada caía al fallback fam-001 y
+  // "abría el panel de otra familia". Ahora el store manda; el diccionario queda
+  // como fallback para las 8 semilla.
+  const stored = mockStore.families.get(familyId);
+  const p: typeof FAMILY_PROFILES[string] = stored
+    ? {
+        name: stored.familyName,
+        tier: stored.tier,
+        status: stored.status,
+        churnRisk: stored.churnRisk,
+        engagement: stored.engagementScore,
+        balance: stored.totalBalance,
+        memberCount: stored.memberCount,
+        since: stored.since,
+        address: stored.address ?? "",
+        notes: stored.notes ?? "",
+        contactId: stored.primaryContact.id,
+        contactFirst: stored.primaryContact.firstName,
+        contactLast: stored.primaryContact.lastName,
+        contactDob: stored.primaryContact.dateOfBirth,
+        contactEmail: stored.primaryContact.email,
+        contactPhone: stored.primaryContact.phone,
+        lastActivity: stored.lastActivity,
+        lastActivityDesc: "Registrada recientemente",
+      }
+    : (FAMILY_PROFILES[familyId] ?? FAMILY_PROFILES["fam-001"]);
 
   const primaryContact = {
     id: p.contactId,

@@ -170,6 +170,10 @@ export type { AdvisorReactionCardProps } from "./AdvisorReactionCard";
 export { PlanStepApprovalModal } from "./PlanStepApprovalModal";
 export type { PlanStepApprovalModalProps } from "./PlanStepApprovalModal";
 
+// G64·fixA1c — thinking orbs (libraries.dev/orbs, paquete web thinking-orbs@0.3.2)
+export { ThinkingOrbInline } from "./ThinkingOrbInline";
+export type { ThinkingOrbInlineProps, HouseOrbState } from "./ThinkingOrbInline";
+
 // ═══════════════════════════════════════════════════════════
 // §8 UTILITIES
 // Class name constants for styling shared form elements.

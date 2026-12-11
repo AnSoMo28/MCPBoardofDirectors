@@ -241,7 +241,16 @@ export function useFamilyForm(): UseFamilyFormReturn {
         return;
       }
       showToast({ type: "success", message: "Familia creada correctamente" });
-      navigate(`/admin/families/${payload?.id ?? ""}`);
+      // G64·fixA2 — id vacío navegaba a /admin/families/ (el router matchea
+      // ":id" con la primera familia de la lista → panel de OTRA familia).
+      // Sin id no se adivina: caer a la lista (donde la nueva YA aparece
+      // primero gracias al store) en vez de abrir un panel equivocado.
+      const newId = payload?.id;
+      if (newId) {
+        navigate(`/admin/families/${newId}`);
+      } else {
+        navigate("/admin/families");
+      }
     },
     onError: (err: Error) => {
       showToast({

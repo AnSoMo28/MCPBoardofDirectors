@@ -20,6 +20,7 @@ import {
 import { PageContainer } from "@/shared/components/layout/PageContainer";
 import { ErrorBoundary } from "@/shared/components/error/ErrorBoundary";
 import { Button, Skeleton } from "@/shared/components/ui";
+import { ThinkingOrbInline } from "@/shared/components/ui/ThinkingOrbInline";
 import { useReducedMotion } from "@/shared/hooks/useReducedMotion";
 import { timeAgo } from "@/shared/lib/utils";
 import { SystemHealthDashboard } from "@/shared/components/ai/SystemHealthDashboard";
@@ -317,6 +318,11 @@ export function AISystemPage() {
               {h.proposalStats.implemented} implementada
               {h.proposalStats.implemented !== 1 ? "s" : ""}
             </span>
+            {/* G64·fixA1c — thinking orb mientras corre el análisis (el spinner
+                del botón solo decía "esperá"; la orb VIVE donde esperás). */}
+            {h.evolution.state.isAnalyzing && (
+              <ThinkingOrbInline state="analizando" size={20} className="glass-ai__analyzing-orb" />
+            )}
             <Button
               variant="ghost"
               size="sm"

@@ -319,6 +319,102 @@ export default function ExecutiveDashboard() {
 
   // ── Advisor Action Bridge (F21) ──
   const [actionStates, setActionStates] = useState<Record<string, AdvisorActionState>>({});
+  // G64·fixA1b — los chips de "Acciones" del AIDecisionPanel (suggested_actions)
+  // eran clicks muertos: el panel acepta onActionClick pero nadie lo pasaba.
+  // Ahora cada action_type mapea a una tool REAL del registry y pasa por el
+  // MISMO flujo de confirmación HITL del banner (modal → execute → reaction).
+  const [suggestedInsight, setSuggestedInsight] = useState<GlobalAdvisorInsight | null>(null);
+
+  const SUGGESTED_ACTION_TOOLS: Record<
+    string,
+    { server: string; tool: string; params: Record<string, unknown>; approval: "auto" | "semi" | "hitl"; confirm: string }
+  > = {
+    // "Revisar contratos F&B" — escaneo real de oportunidades financieras
+    review: {
+      server: "finance",
+      tool: "finance_opportunities_scan",
+      params: {},
+      approval: "semi",
+      confirm: "Se ejecutará un escaneo de oportunidades financieras para revisar los contratos de proveedores.",
+    },
+    // "Llamadas a familias at-risk" — análisis real de retención + familias top
+    contact: {
+      server: "member_engagement",
+      tool: "members_churn_prevention",
+      params: {},
+      approval: "semi",
+      confirm: "Se generará el análisis de retención con las familias en riesgo y su LTV para la campaña de llamadas.",
+    },
+    // "Reunión comité" — brief real de junta para la reunión
+    meeting: {
+      server: "finance",
+      tool: "finance_board_briefing",
+      params: {},
+      approval: "hitl",
+      confirm: "Se generará el brief de junta con los puntos de la reunión del comité.",
+    },
+    // "Reporte de cobranza" — reporte financiero real del período
+    report: {
+      server: "finance",
+      tool: "finance_report_generate",
+      params: { period: "Q1", report_type: "collection" },
+      approval: "semi",
+      confirm: "Se generará el reporte de cobranza del trimestre con las cuentas 30+ días.",
+    },
+  };
+
+  const handleSuggestedAction = (action: {
+    label: string;
+    action_type: "contact" | "meeting" | "review" | "report";
+    target?: string;
+    priority: "high" | "medium" | "low";
+  }) => {
+    const mapping = SUGGESTED_ACTION_TOOLS[action.action_type];
+    if (!mapping) {
+      showToast({ type: "error", message: `Acción sin wiring: ${action.label}` });
+      return;
+    }
+    const insight: GlobalAdvisorInsight = {
+      id: `suggested_${action.action_type}_${Date.now()}`,
+      impact: action.priority === "high" ? "high" : "medium",
+      title: action.label,
+      reasoning: action.target ? `Objetivo: ${action.target}` : "Acción sugerida por el análisis ejecutivo",
+      confidence: 80,
+      layer: "execution",
+      domain: "global",
+      action: {
+        type: "mutate",
+        server: mapping.server,
+        tool: mapping.tool,
+        params: mapping.params,
+        approval_level: mapping.approval,
+        label: action.label,
+        confirm_message: mapping.confirm,
+        estimated_impact: action.target,
+      },
+    };
+    if (mapping.approval !== "auto") {
+      setSuggestedInsight(insight);
+      return;
+    }
+    void handleSuggestedExecute(insight);
+  };
+
+  const handleSuggestedExecute = async (insight: GlobalAdvisorInsight) => {
+    const a = insight.action!;
+    const id = insight.id;
+    setActionStates((prev) => ({ ...prev, [id]: "loading" }));
+    try {
+      await callMCPTool(a.server, a.tool, a.params);
+      setActionStates((prev) => ({ ...prev, [id]: "done" }));
+      setReactions((prev) => [...prev, generateReactionInsight(a, id)]);
+      showToast({ type: "success", message: `Acción ejecutada: ${a.label}` });
+      queryClient.invalidateQueries();
+    } catch {
+      setActionStates((prev) => ({ ...prev, [id]: "error" }));
+      showToast({ type: "error", message: `Error al ejecutar: ${a.label}` });
+    }
+  };
   const [modalInsight, setModalInsight] = useState<GlobalAdvisorInsight | null>(null);
   const [isPlanLoading, setIsPlanLoading] = useState(false);
   const [briefResult, setBriefResult] = useState<import("@/shared/mocks/contracts").AdvisorBoardBriefResponse["brief"] | null>(null);
@@ -710,6 +806,23 @@ export default function ExecutiveDashboard() {
                 executionState={actionStates[modalInsight.id] ?? "idle"}
               />
             )}
+
+            {/* G64·fixA1b — los chips de "Acciones" del panel de decisión pasan
+                por el MISMO modal HITL: confirmación → execute → reaction. */}
+            {suggestedInsight?.action && (
+              <AdvisorActionModal
+                isOpen={!!suggestedInsight}
+                onClose={() => setSuggestedInsight(null)}
+                onConfirm={() => {
+                  void handleSuggestedExecute(suggestedInsight);
+                  setSuggestedInsight(null);
+                }}
+                action={suggestedInsight.action}
+                insightTitle={suggestedInsight.title}
+                insightReasoning={suggestedInsight.reasoning}
+                executionState={actionStates[suggestedInsight.id] ?? "idle"}
+              />
+            )}
           </motion.div>
         )}
 
@@ -736,7 +849,13 @@ export default function ExecutiveDashboard() {
           {...(fadeUp ?? {})}
           transition={{ ...fadeUp?.transition, delay: 0.10 }}
         >
-          <AIDecisionPanel scope="executive" period={period} />
+          {/* G64·fixA1b — onActionClick cableado: los chips de Acciones ejecutan
+              tools reales del registry vía handleSuggestedAction (antes muertos). */}
+          <AIDecisionPanel
+            scope="executive"
+            period={period}
+            onActionClick={handleSuggestedAction}
+          />
         </motion.div>
 
         {/* KPI cards — YoY context (disabled until backend provides) */}

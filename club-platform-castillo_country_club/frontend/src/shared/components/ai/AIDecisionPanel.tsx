@@ -18,6 +18,7 @@ import { cn } from "@/shared/lib/utils";
 import type { AiExecutiveReport } from "@/shared/mocks/contracts";
 import './AIDecisionPanel.css';
 import { Button } from "@/shared/components/ui/Button";
+import { ThinkingOrbInline } from "@/shared/components/ui/ThinkingOrbInline";
 
 /* ──────────────────────────────────────
    Types
@@ -122,7 +123,6 @@ function GenerationCeremony({ reduced }: { reduced: boolean }) {
   }, [reduced]);
 
   const current = CEREMONY_PHASES[phase];
-  const PhaseIcon = current.icon;
 
   return (
     <motion.div
@@ -131,16 +131,15 @@ function GenerationCeremony({ reduced }: { reduced: boolean }) {
       animate={reduced ? undefined : { opacity: 1 }}
     >
       <div className="glass-decision__ceremony-content">
-        <motion.div
-          key={phase}
-          initial={reduced ? undefined : { opacity: 0, scale: 0.8 }}
-          animate={reduced ? undefined : { opacity: 1, scale: 1 }}
-          transition={{ duration: 0.3 }}
-          className="glass-decision__ceremony-icon"
-        >
-          <PhaseIcon size={20} style={{ color: current.color }} />
-          <span className="glass-decision__ceremony-ring" style={{ borderColor: current.color }} />
-        </motion.div>
+        {/* G64·fixA1c — thinking orb (libraries.dev/orbs · thinking-orbs@0.3.2):
+            el propietario vio "un cuadro grande vacío" durante la espera.
+            La orb vive DONDE esperás, con las fases como texto informativo. */}
+        <ThinkingOrbInline
+          state={phase === 0 ? "buscando" : phase === 1 ? "tejiendo" : "componiendo"}
+          size={64}
+          paused={reduced}
+          className="glass-decision__ceremony-orb"
+        />
 
         <div className="glass-decision__ceremony-text">
           <motion.p

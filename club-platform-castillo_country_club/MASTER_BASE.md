@@ -3,7 +3,20 @@
 ### Level 6+ Agency · Apple/Xiaomi Production Grade
 ### Version: 9.63
 
-#### G63 · Novena ronda — el welcome sin blur, el calendario trilingüe y los catálogos cerrados (v9.63)
+#### G64 · Décima ronda — proyección legible, acciones con wiring, la familia nueva abre SU panel, la orb de pensamiento y la arena completa (v9.64)
+
+## CHANGELOG fix G64 (v9.63 → v9.64) — LA DÉCIMA RONDA: LA PROYECCIÓN LEGIBLE, LAS ACCIONES CON WIRING, LA FAMILIA QUE ABRE SU PROPIO PANEL Y LA ORB DE PENSAMIENTO
+
+- **fixA1a Proyección/Regresión multivariada**: líneas 2px→6px, gap 4px→24px, chart 80px→176px, las etiquetas de escenario viven DENTRO del cuadro (antes colgaban +247px fuera) con truncado elipsis. Medido en vivo pre-cura: h=2px, vGaps 4px, overhang +247/+166/+63px.
+- **fixA1b ACCIONES con wiring real**: los 4 chips del AIDecisionPanel eran clicks muertos (onActionClick nunca se pasaba). Ahora cada action_type mapea a una tool REAL del registry (review→finance_opportunities_scan, contact→member_engagement.members_churn_prevention, meeting→finance_board_briefing, report→finance_report_generate) vía el MISMO modal HITL del banner: confirmación → execute → reaction.
+- **fixA1c thinking orbs**: libraries.dev/orbs verificado (H-12) — el paquete WEB thinking-orbs@0.3.2 (MIT, 0 deps, peer react>=18); el snippet React Native del propietario NO aplica a este frontend web. Integrado como dependencia npm real + envoltura de la casa (ThinkingOrbInline: theme dark pineado, estados en español, aria-label) en GenerationCeremony (el "cuadro grande vacío" durante la espera), en el Re-analizar del Sistema AI y en el Plan AI del banner.
+- **fixA2 Familias**: el detalle de una familia recién creada caía al diccionario estático (fam-001: "abre el panel de otra"). Cura: createMockFamilyDetail consulta mockStore.families.get(id) PRIMERO (store-first), fallback al diccionario para las 8 semilla. El navigate post-create ya no adivina con id vacío (caía a la lista).
+- **fixA3 Age-group**: el SVG del stream vivía estirado ×3.2 (viewBox 500 sobre ~1400px): letras de 9px se pintaban a 31px, gridlines 1px a 3.2px, el stream parecía delgado. Cura: ancho NATURAL del viewBox (500px, escala 1:1, centrado), ejes 10px, gridline fina 2 3, ebb mismo tratamiento + barras 7u→14u y punto balance mayor.
+- **fixA4 SELECT instalaciones**: las option nativas heredaban silver-200 y en Windows (dropdown blanco del SO) quedaban invisibles. Regla explícita por token: option abyss sobre silver-100, checked con acento gold — sin fallbacks literales (H-15).
+- **fixA5a La Arena**: el hover abría max-height:50px pero los 2 botones ocupan ~76px → el segundo quedaba recortado. max-height:120px + gap entre botones. Verificado en vivo: ambos visibles.
+- **fixA5b Calendario deportivo**: click en el encabezado del día expande la lista COMPLETA (data-expanded quita el tope de 400px; antes solo se veían los primeros items y con 20 actividades el resto quedaba oculto). Verificado: expanded=true, max-height:none.
+
+#### G63 · Novena ronda — el welcome sin blur, el calendario trilingüe y los catálogos cerrados (v9.64)
 - **fixR1 (welcome)**: overlay sin backdrop-filter (oscurece, no difumina) + panel opaco surface-0 — el mensaje de bienvenida nace legible.
 - **fixR2c (calendario)**: dialecto trilingüe en la frontera del query (data.calendar | data:[días] | data.data.calendar) + factory respeta el mes del query — el evento creado APARECE en el calendario (fantasma de la 8ª resucitado, cazado en vivo).
 - **fixR2 (forms)**: ubicación=select de instalaciones reales (facility_management), etiquetas=chips de catálogo, vestimenta=select — cero texto libre.
