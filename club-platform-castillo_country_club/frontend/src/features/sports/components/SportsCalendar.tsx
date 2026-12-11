@@ -38,6 +38,7 @@
 // ═══════════════════════════════════════════════════════════
 
 import { useState, useMemo } from "react";
+import { Button } from "@/shared/components/ui/Button";
 import { Cloud, Sun, CloudRain, AlertTriangle } from "lucide-react";
 import type { SportsDashboardMode, SportType } from "../types";
 import { CALENDAR_ITEM_TYPE_CONFIG, CR_WEATHER_RISK, SPORT_CONFIG } from "../types";
@@ -277,13 +278,14 @@ function DayColumnView({ day, ambientMode }: { day: DayColumn; ambientMode?: Spo
               <CalendarItemCard key={item.id} item={item} />
             ))}
             {day.items.length > 3 && (
-              <button
+              <Button
+                variant="unstyled"
                 type="button"
                 className="spt-cal__day-more"
                 onClick={(e) => { e.stopPropagation(); setDayOpen(true); }}
               >
                 +{day.items.length - 3} más…
-              </button>
+              </Button>
             )}
           </>
         ) : (
@@ -337,14 +339,15 @@ function DayColumnView({ day, ambientMode }: { day: DayColumn; ambientMode?: Spo
                   {weatherLabel}
                 </span>
               </div>
-              <button
+              <Button
+                variant="unstyled"
                 type="button"
                 className="spt-cal__day-modal-close"
                 onClick={closeDay}
                 aria-label="Cerrar detalle del día"
               >
                 ✕
-              </button>
+              </Button>
             </div>
 
             {/* Body: TODAS las actividades del día, con scroll */}
