@@ -111,13 +111,13 @@ interface CommAnalyticsMCPResponse {
 interface SportsHealthMCPResponse {
   status: string;
   message: string;
-  health_summary: { score: number; trend?: string };
+  health_summary: { health_score: number; level?: string; trend?: string };
 }
 
 interface AgeGroupHealthMCPResponse {
   status: string;
   message: string;
-  health_score: { score: number; trend?: string };
+  health_score: { score: number; level?: string; trend?: string };
 }
 
 interface DataQualityMCPResponse {
@@ -158,17 +158,17 @@ export function usePulseVitals(options: {
 
   const sportsQ = useMCPQuery<SportsHealthMCPResponse>(
     "sports_recreation", "get_sports_health_summary", {},
-    { staleTime: 300_000, enabled: expandVitals },
+    { staleTime: 300_000 },
   );
 
   const ageGroupQ = useMCPQuery<AgeGroupHealthMCPResponse>(
     "age_group", "get_activity_health_score", {},
-    { staleTime: 300_000, enabled: expandVitals },
+    { staleTime: 300_000 },
   );
 
   const mlQ = useMCPQuery<DataQualityMCPResponse>(
     "ml_intelligence", "get_data_quality_report", {},
-    { staleTime: 300_000, enabled: expandVitals },
+    { staleTime: 300_000 },
   );
 
   // ── Computed scores ─────────────────────────────────────
@@ -221,9 +221,9 @@ export function usePulseVitals(options: {
 
   const commScore = commQ.data?.analytics?.delivery_rate_pct ?? null;
 
-  // ── Extract on-demand scores ────────────────────────────
+  // ── Former on-demand, now auto (G65: sin paso intermedio) ──
 
-  const sportsScore = sportsQ.data?.health_summary?.score ?? null;
+  const sportsScore = sportsQ.data?.health_summary?.health_score ?? null;
   const sportsTrend = mapTrend(sportsQ.data?.health_summary?.trend);
 
   const ageGroupScore = ageGroupQ.data?.health_score?.score ?? null;
@@ -314,14 +314,12 @@ export function usePulseVitals(options: {
         score: sportsScore,
         color: getScoreColor(sportsScore),
         trend: sportsTrend,
-        isLoading: expandVitals && sportsQ.isLoading,
-        isOnDemand: true,
-        isReady: expandVitals,
+        isLoading: sportsQ.isLoading,
+        isOnDemand: false,
+        isReady: true,
         detail: sportsQ.data?.health_summary
-          ? `Score ${sportsScore}/100`
-          : expandVitals
-            ? "Cargando..."
-            : "Expandir para ver",
+          ? `Score ${sportsScore}/100 — ${sportsQ.data.health_summary.level ?? "—"}`
+          : "Cargando...",
       },
       {
         id: "family",
@@ -329,14 +327,12 @@ export function usePulseVitals(options: {
         score: ageGroupScore,
         color: getScoreColor(ageGroupScore),
         trend: ageGroupTrend,
-        isLoading: expandVitals && ageGroupQ.isLoading,
-        isOnDemand: true,
-        isReady: expandVitals,
+        isLoading: ageGroupQ.isLoading,
+        isOnDemand: false,
+        isReady: true,
         detail: ageGroupQ.data?.health_score
-          ? `Score ${ageGroupScore}/100`
-          : expandVitals
-            ? "Cargando..."
-            : "Expandir para ver",
+          ? `Score ${ageGroupScore}/100 — ${ageGroupQ.data.health_score.level ?? "—"}`
+          : "Cargando...",
       },
       {
         id: "ml",
@@ -344,14 +340,12 @@ export function usePulseVitals(options: {
         score: mlScore,
         color: getScoreColor(mlScore),
         trend: null,
-        isLoading: expandVitals && mlQ.isLoading,
-        isOnDemand: true,
-        isReady: expandVitals,
+        isLoading: mlQ.isLoading,
+        isOnDemand: false,
+        isReady: true,
         detail: mlQ.data?.quality_report
           ? `Calidad: ${mlScore}/100`
-          : expandVitals
-            ? "Cargando..."
-            : "Expandir para ver",
+          : "Cargando...",
       },
       {
         id: "recommendations",
@@ -373,7 +367,7 @@ export function usePulseVitals(options: {
       satisfactionScore, satisfactionTrend, satisfactionQ.isLoading, satisfactionQ.data,
       guestScore, guestTrend, guestQ.isLoading, guestQ.data,
       commScore, commQ.isLoading, commQ.data,
-      sportsScore, sportsTrend, expandVitals, sportsQ.isLoading, sportsQ.data,
+      sportsScore, sportsTrend, sportsQ.isLoading, sportsQ.data,
       ageGroupScore, ageGroupTrend, ageGroupQ.isLoading, ageGroupQ.data,
       mlScore, mlQ.isLoading, mlQ.data,
       recommendationsScore, advisorInsights,
@@ -396,7 +390,7 @@ export function usePulseVitals(options: {
     (v) => v.score !== null && v.score < 50,
   ).length;
 
-  const hasOnDemandVitals = vitals.some((v) => v.isOnDemand);
+  const hasOnDemandVitals = vitals.some((v) => v.isOnDemand); // G65: siempre false — todas auto
 
   const warningCount = vitals.filter(
     (v) => v.score !== null && v.score >= 50 && v.score < 65,

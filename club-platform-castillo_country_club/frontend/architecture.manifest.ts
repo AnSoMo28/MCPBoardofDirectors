@@ -16,6 +16,7 @@
  *          → v3.5.0 M-01-T1 REGISTRY (G10 · 7 módulos alto uso · J-09 507→180)
  *          → v3.8.0 G9 BACKEND RE-SYNC (207 tools @ 504b53d · verifyBuildCss)
  *          → v3.9.0 G64 DÉCIMA RONDA (proyección legible · wiring ACCIONES · familia store-first · thinking orbs web · arena/calendario completos)
+ *          → v3.9.1 G65 UNDÉCIMA RONDA (pulso completo · hover por línea · orb primera carga · tendencias fluidas · calendario en flotante)
  *          (see §14-§15 AUDIT LEDGERS).
  *
  * v3.1.0 reconciles this file against the tool that enforces it:

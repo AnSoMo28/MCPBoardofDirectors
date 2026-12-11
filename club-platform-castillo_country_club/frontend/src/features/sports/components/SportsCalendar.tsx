@@ -199,33 +199,38 @@ function CalendarItemCard({
 
 // ── §3.2 DayColumnView ───────────────────────────────────
 
-function DayColumnView({ day }: { day: DayColumn }) {
+function DayColumnView({ day, ambientMode }: { day: DayColumn; ambientMode?: SportsDashboardMode }) {
   const weather = getWeatherForDate(day.date);
   const weatherLabel = getWeatherLabel(day.date);
-  /* G64·fixA5b — click en el encabezado del día expande la lista COMPLETA:
-     el cap de 400px solo mostraba los primeros ítems; con 20 actividades el
-     día se lee entero (scroll interno) y [data-expanded] quita el tope. */
-  const [expanded, setExpanded] = useState(false);
+  /* G65·fix3 — casillas VIVAS: el click en el día abre un FLOTANTE (modal)
+     con TODAS las actividades deportivas de ese día ("para tener control
+     sobre las mismas"). Reemplaza al expand inline de G64·fixA5b (que solo
+     quitaba el tope de altura dentro de la propia columna). */
+  const [dayOpen, setDayOpen] = useState(false);
+
+  const closeDay = () => setDayOpen(false);
 
   return (
     <div
       className="spt-cal__day"
       data-is-today={day.isToday ? "true" : undefined}
-      data-expanded={expanded || undefined}
+      data-open={dayOpen || undefined}
     >
-      {/* Day header — G64·fixA5b: clickable, expande el día completo */}
+      {/* Day header — G65·fix3: clickable, abre el flotante del día */}
       <div
         className="spt-cal__day-header"
         data-is-today={day.isToday ? "true" : undefined}
-        onClick={() => setExpanded((v) => !v)}
+        data-has-items={day.items.length > 0 ? "true" : undefined}
+        onClick={() => setDayOpen(true)}
         role="button"
         tabIndex={0}
-        aria-expanded={expanded}
-        aria-label={`Expandir actividades de ${day.dayName} ${day.dayNum}`}
+        aria-haspopup="dialog"
+        aria-expanded={dayOpen}
+        aria-label={`Ver actividades de ${day.dayName} ${day.dayNum}: ${day.items.length} actividad${day.items.length !== 1 ? "es" : ""}`}
         onKeyDown={(e) => {
           if (e.key === "Enter" || e.key === " ") {
             e.preventDefault();
-            setExpanded((v) => !v);
+            setDayOpen(true);
           }
         }}
       >
@@ -263,19 +268,100 @@ function DayColumnView({ day }: { day: DayColumn }) {
         )}
       </div>
 
-      {/* Items — G64·fixA5b: el contador del header ya dice N actividades;
-          la flecha indica que el día se expande al click. */}
+      {/* Items — G65·fix3: en la casilla vive un RESUMEN (hasta 3 ítems +
+          indicador "+N"); el detalle COMPLETO del día vive en el flotante. */}
       <div className="spt-cal__day-body">
         {day.items.length > 0 ? (
-          day.items.map((item) => (
-            <CalendarItemCard key={item.id} item={item} />
-          ))
+          <>
+            {day.items.slice(0, 3).map((item) => (
+              <CalendarItemCard key={item.id} item={item} />
+            ))}
+            {day.items.length > 3 && (
+              <button
+                type="button"
+                className="spt-cal__day-more"
+                onClick={(e) => { e.stopPropagation(); setDayOpen(true); }}
+              >
+                +{day.items.length - 3} más…
+              </button>
+            )}
+          </>
         ) : (
           <div className="spt-cal__day-empty">
             <p className="spt-cal__day-empty-text">Sin actividades</p>
           </div>
         )}
       </div>
+
+      {/* G65·fix3 — FLOTANTE del día: TODAS las actividades + control.
+          Patrón spt-rsv__overlay (ReservationFormModal): backdrop clickable,
+          Escape cierra, anim de entrada. Render condicionado barato. */}
+      {dayOpen && (
+        <div
+          className="spt-cal__day-modal-overlay"
+          data-mode={ambientMode}
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Actividades de ${day.dayName} ${day.dayNum} de ${day.monthName}`}
+          onKeyDown={(e) => { if (e.key === "Escape") closeDay(); }}
+        >
+          <div className="spt-cal__day-modal-backdrop" onClick={closeDay} aria-hidden />
+          <div className="spt-cal__day-modal" data-is-today={day.isToday ? "true" : undefined}>
+            {/* Header */}
+            <div className="spt-cal__day-modal-header">
+              <div className="spt-cal__day-modal-title">
+                <span className="spt-cal__day-modal-day">{day.dayName}</span>
+                <span className="spt-cal__day-modal-num">{day.dayNum}</span>
+                <span className="spt-cal__day-modal-month">{day.monthName}</span>
+                {day.isToday && <span className="spt-cal__day-modal-today">HOY</span>}
+              </div>
+              <div className="spt-cal__day-modal-meta">
+                {day.items.length > 0 ? (
+                  <span className="spt-cal__day-modal-count">
+                    {day.items.length} actividad{day.items.length !== 1 ? "es" : ""}
+                  </span>
+                ) : null}
+                {day.conflictItems.length > 0 && (
+                  <span className="spt-cal__day-modal-conflicts">
+                    {day.conflictItems.length} conflicto{day.conflictItems.length !== 1 ? "s" : ""}
+                  </span>
+                )}
+                <span
+                  className="spt-cal__day-modal-weather"
+                  data-weather={weather ?? undefined}
+                  title={`Riesgo climático: ${weatherLabel} (${weather ?? "N/A"})`}
+                >
+                  {weather === "low" && <Sun className="spt-cal__icon-sm" />}
+                  {weather === "medium" && <Cloud className="spt-cal__icon-sm" />}
+                  {weather === "high" && <CloudRain className="spt-cal__icon-sm" />}
+                  {weatherLabel}
+                </span>
+              </div>
+              <button
+                type="button"
+                className="spt-cal__day-modal-close"
+                onClick={closeDay}
+                aria-label="Cerrar detalle del día"
+              >
+                ✕
+              </button>
+            </div>
+
+            {/* Body: TODAS las actividades del día, con scroll */}
+            <div className="spt-cal__day-modal-body">
+              {day.items.length > 0 ? (
+                day.items.map((item) => (
+                  <CalendarItemCard key={item.id} item={item} />
+                ))
+              ) : (
+                <div className="spt-cal__day-empty">
+                  <p className="spt-cal__day-empty-text">Sin actividades deportivas este día</p>
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
@@ -476,7 +562,7 @@ export function SportsCalendar({
       <div className="spt-cal__grid-wrapper">
         <div className="spt-cal__grid">
           {dayColumns.map((day) => (
-            <DayColumnView key={day.date} day={day} />
+            <DayColumnView key={day.date} day={day} ambientMode={ambientMode} />
           ))}
         </div>
       </div>

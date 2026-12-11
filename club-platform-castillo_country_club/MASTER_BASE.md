@@ -1,7 +1,20 @@
 # MASTER_BASE.md — Session Startup & Work Protocol
 ## Castillo Country Club · Intelligence Platform 2027
 ### Level 6+ Agency · Apple/Xiaomi Production Grade
-### Version: 9.63
+### Version: 9.65
+
+#### G65 · Undécima ronda — el pulso completo, la proyección que informa por línea, la orb en la primera carga, las tendencias que llenan su caja y el calendario vivo en flotante (v9.65)
+
+## CHANGELOG fix G65 (v9.64 → v9.65) — LA UNDÉCIMA RONDA: 8 CURAS DE UX SOBRE LO QUE EL PROPIETARIO USÓ
+
+- **fix1a/1b (Pulso)**: el botón "Dominios adicionales" era un paso intermedio que ocultaba Deportes/Familias/Datos ML tras un click — ELIMINADO: las 3 queries pasan a auto-carga y el grid muestra los 10 dominios al entrar. Y el wiring de deportes leía health_summary.score (campo que NINGUNA fuente emite): ahora health_summary.health_score (el campo real de ambos dialectos) → el score de deportes VIVE: "Score 78.4/100 — B+" verificado en vivo.
+- **fix1c/1d (Proyección/AIDecisionPanel)**: hover por línea con la info SOBRE la línea (antes colgaba debajo de cada línea como etiqueta estática): chip flotante en capa limpia (z-5, sin blur) centrado en el eje de la línea hovered (medido: ambos centros y=289), las otras 2 líneas se difuminan (blur 1.2px) y la hovered gana drop-shadow. "Tenés que tener más cuidado al detalle" — el detalle medido.
+- **fix1e (Acciones)**: la command bar usaba un fondo color-mix ad-hoc + shimmer propio que no calzaba con la plataforma. Ahora la MISMA receta de .glass-card (gradiente 135°, backdrop blur 12px, bordes dorados) + hover con aura — cero efecto ad-hoc.
+- **fix1f (blur global)**: regla de la casa aplicada a los dos gráficos vivos: el blur va SOLO al gráfico (las líneas/rows que NO están hovered, blur 1.1-1.2px) y la info saliente vive en capa limpia (chip filter:none medido). El error reportado (blur también en la info) queda muerto en ambos.
+- **fix1g (Actividades populares)**: era un gráfico plano sin vida — ahora el tratamiento de la casa: hover por fila (la fila hovered enciende con glow del color de SU barra + inset ring, las otras 3 se difuminan) y chip flotante SOBRE la barra (medido: chip_bottom=bar_top=230) con nombre · participantes · % del máximo · cambio.
+- **fix1h (Predictivo ML)**: "no me entero si es error o está cargando; cierro y abro por 2ª vez y aparece" — dos raíces: (a) el feed montaba "no disponible" DURANTE la carga (parecía error), (b) el mock resuelve en microtask → la carga dura 0 frames. Cura: durante la carga SOLO la orb (feed gated) + tiempo mínimo de orb 650ms (anti-flash): la orb "analizando" se VE desde la primera apertura (timeline medido: orbe@0ms→título visible@956ms→apagada@1554ms con feed montado).
+- **fix2 (Grupos etarios — 5º intento)**: la sobre-corrección G64 (500px fijos a escala 1:1) dejó el dibujo chico en una caja grande. Cura de verdad: el SVG escala FLUIDO al ancho del panel (width:100% + height:auto — el viewBox preserva 5:2, escala UNIFORME: ni el ×3.2 de G61 ni el 500px fijo de G64) y la caja compacta (padding 20px→12px, gap 16px→12px). Medido: el dibujo llena el 100% del panel (1068px vs 500 fijos).
+- **fix3 (Calendario deportivo)**: casillas VIVAS — click en un día → FLOTANTE (role=dialog, patrón ReservationFormModal: backdrop clickable, ✕, anim de entrada) con TODAS las actividades de ese día + contador + conflictos + clima. El expand inline de G64 (solo quitaba el tope) jubilado. En la casilla vive un resumen (3 ítems + "+N más" que abre el mismo flotante). Verificado: click Vie 11 Dic → modal "3 actividades" con 3 items.
 
 #### G64 · Décima ronda — proyección legible, acciones con wiring, la familia nueva abre SU panel, la orb de pensamiento y la arena completa (v9.64)
 

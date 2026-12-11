@@ -63,6 +63,7 @@ import GlobalAdvisorBanner from "./components/GlobalAdvisorBanner";
 import { PredictiveIntelligenceFeed } from "@/shared/components/ml/PredictiveIntelligenceFeed";
 
 import { AdvisorActionModal } from "@/shared/components/ui/AdvisorActionModal";
+import { ThinkingOrbInline } from "@/shared/components/ui/ThinkingOrbInline";
 
 import type {
   KPIData,
@@ -207,6 +208,31 @@ export default function ExecutiveDashboard() {
     {},
     { enabled: showPredictive, staleTime: 120_000 },
   );
+
+  /* G65·fixH — ¿alguna query de ML cargando? (en la PRIMERA apertura de la
+     sección, TODAS isLoading → orbe + fase textual, no un Skeleton mudo). */
+  const anyMLLoading =
+    revenueForecastQ.isLoading || churnMLQ.isLoading || anomalyMLQ.isLoading || dataQualityQ.isLoading;
+
+  /* G65·fixH — tiempo mínimo de orbe: el mock resuelve en microtask → la
+     carga dura 0 frames y la orbe JAMÁS era visible ("no me entero si es
+     error o está cargando"). Un mínimo de 650ms garantiza que la orbe
+     "pensando" se VEA en la primera apertura (el backend real, con latencia,
+     la mostrará naturalmente); 2ª apertura (cache): datos al instante. */
+  const [orbShownAt, setOrbShownAt] = useState<number | null>(null);
+  useEffect(() => {
+    if (anyMLLoading && orbShownAt === null) setOrbShownAt(performance.now());
+    if (!anyMLLoading && orbShownAt !== null) {
+      const elapsed = performance.now() - orbShownAt;
+      if (elapsed < 650) {
+        const wait = 650 - elapsed;
+        const t = window.setTimeout(() => setOrbShownAt(null), wait);
+        return () => window.clearTimeout(t);
+      }
+      setOrbShownAt(null);
+    }
+  }, [anyMLLoading, orbShownAt]);
+  const orbVisible = orbShownAt !== null;
 
   /* ── Layer 2: Client-side advisor recommendations ────── */
   const recommendations = useMemo<AdvisorRecommendation[]>(
@@ -1031,8 +1057,23 @@ export default function ExecutiveDashboard() {
                     Ocultar
                   </Button>
                 </div>
-                {revenueForecastQ.isLoading && <Skeleton className="h-48 rounded-[var(--radius-lg)]" />}
-                {(revenueForecastQ.isError || anomalyMLQ.isError) && (
+                {/* G65·fixH — el orbe del paquete durante la carga: antes un
+                    Skeleton mudo ("no me entero si es error o está cargando");
+                    ahora la orbe pensante + fase textual visible desde la
+                    PRIMERA carga. Las queries de esta sección son on-demand
+                    (enabled: showPredictive) → su isLoading es la PRIMERA vez. */}
+                {orbVisible && (
+                  <div className="exec-predictive-loading" role="status" aria-label="Cargando inteligencia predictiva">
+                    <ThinkingOrbInline state="analizando" size={32} paused={reduced} />
+                    <div className="exec-predictive-loading__text">
+                      <p className="exec-predictive-loading__title">Analizando datos del club…</p>
+                      <p className="exec-predictive-loading__meta">
+                        Revenue forecast · churn ML · anomalías · calidad de datos
+                      </p>
+                    </div>
+                  </div>
+                )}
+                {(revenueForecastQ.isError || anomalyMLQ.isError) && !orbVisible && (
                   <SectionError
                     title="Error al cargar datos predictivos"
                     description="No se pudieron obtener los reportes de ML."
@@ -1044,13 +1085,19 @@ export default function ExecutiveDashboard() {
                     }}
                   />
                 )}
-                <PredictiveIntelligenceFeed
-                  revenueForecast={revenueForecastQ.data?.forecast ?? revenueForecastQ.data?.revenue_forecast ?? null}
-                  churnReport={churnMLQ.data?.report ?? churnMLQ.data?.churn_report ?? null}
-                  anomalyReport={anomalyMLQ.data?.report ?? anomalyMLQ.data?.anomaly_report ?? null}
-                  dataQuality={dataQualityQ.data?.report ?? dataQualityQ.data?.quality_report ?? null}
-                  onNavigateToML={() => navigate("/admin/ml")}
-                />
+                {/* G65·fixH — durante la carga SOLO el orbe (arriba); el feed
+                    se monta al terminar. Antes: "Inteligencia predictiva no
+                    disponible" aparecía DURANTE la carga y parecía un error
+                    ("no me entero si es error o está cargando"). */}
+                {!orbVisible && (
+                  <PredictiveIntelligenceFeed
+                    revenueForecast={revenueForecastQ.data?.forecast ?? revenueForecastQ.data?.revenue_forecast ?? null}
+                    churnReport={churnMLQ.data?.report ?? churnMLQ.data?.churn_report ?? null}
+                    anomalyReport={anomalyMLQ.data?.report ?? anomalyMLQ.data?.anomaly_report ?? null}
+                    dataQuality={dataQualityQ.data?.report ?? dataQualityQ.data?.quality_report ?? null}
+                    onNavigateToML={() => navigate("/admin/ml")}
+                  />
+                )}
               </div>
             ) : (
               <motion.div

@@ -539,8 +539,45 @@ function ScenarioFan({
   const maxV = Math.max(optV, baseV, pessV, 1);
   const widthPct = (v: number) => `${Math.max(18, Math.round((v / maxV) * 100))}%`;
 
+  /* G65·fixC — hover por línea: el propietario pidió (a) hover que
+     informe por línea y (b) la info SOBRE la línea, no debajo. El chip
+     flotante vive FUERA del subárbol atenuado (info limpia), las otras
+     líneas se difuminan y se ENFOCA la hovered (blur SOLO al gráfico). */
+  const [hoveredLine, setHoveredLine] = useState<"optimistic" | "base" | "pessimistic" | null>(null);
+  const hoverLabel = (v: number) => `${v.toFixed(0)} de ${maxV.toFixed(0)} — ${Math.round((v / maxV) * 100)}% del máximo`;
+  const LINES = [
+    {
+      key: "optimistic" as const,
+      text: projection.optimistic,
+      value: optV,
+      cls: "glass-decision__fan-line--optimistic",
+      colorVar: "var(--color-emerald-400)",
+      chip: "Optimista",
+    },
+    {
+      key: "base" as const,
+      text: projection.base,
+      value: baseV,
+      cls: "glass-decision__fan-line--base",
+      colorVar: "var(--color-gold-400)",
+      chip: "Base",
+    },
+    {
+      key: "pessimistic" as const,
+      text: projection.pessimistic,
+      value: pessV,
+      cls: "glass-decision__fan-line--pessimistic",
+      colorVar: "var(--color-rose-400)",
+      chip: "Pesimista",
+    },
+  ];
+
   return (
-    <div className="glass-decision__fan">
+    <div
+      className="glass-decision__fan"
+      data-hovered={hoveredLine ?? undefined}
+      onMouseLeave={() => setHoveredLine(null)}
+    >
       <div className="glass-decision__fan-header">
         <span className="glass-decision__fan-method">{projection.method}</span>
         <span className="glass-decision__fan-conf">{confPct}% confianza</span>
@@ -550,38 +587,45 @@ function ScenarioFan({
         {/* Now marker */}
         <span className="glass-decision__fan-now">Ahora</span>
 
-        {/* Fan lines */}
+        {/* Fan lines — hover informa por línea (G65·fixC) */}
         <div className="glass-decision__fan-lines">
-          <motion.div
-            className="glass-decision__fan-line glass-decision__fan-line--optimistic"
-            style={{ width: widthPct(optV) }}
-            initial={reduced ? undefined : { scaleX: 0 }}
-            animate={reduced ? undefined : { scaleX: 1 }}
-            transition={{ duration: 0.6, delay: 0.2 }}
-          >
-            <span className="glass-decision__fan-label">{projection.optimistic}</span>
-          </motion.div>
-
-          <motion.div
-            style={{ width: widthPct(baseV) }}
-            className="glass-decision__fan-line glass-decision__fan-line--base"
-            initial={reduced ? undefined : { scaleX: 0 }}
-            animate={reduced ? undefined : { scaleX: 1 }}
-            transition={{ duration: 0.6, delay: 0.35 }}
-          >
-            <span className="glass-decision__fan-label">{projection.base}</span>
-          </motion.div>
-
-          <motion.div
-            style={{ width: widthPct(pessV) }}
-            className="glass-decision__fan-line glass-decision__fan-line--pessimistic"
-            initial={reduced ? undefined : { scaleX: 0 }}
-            animate={reduced ? undefined : { scaleX: 1 }}
-            transition={{ duration: 0.6, delay: 0.5 }}
-          >
-            <span className="glass-decision__fan-label">{projection.pessimistic}</span>
-          </motion.div>
+          {LINES.map((line, i) => (
+            <motion.div
+              key={line.key}
+              className={cn("glass-decision__fan-line", line.cls)}
+              data-dimmed={hoveredLine !== null && hoveredLine !== line.key ? "true" : undefined}
+              data-focused={hoveredLine === line.key ? "true" : undefined}
+              style={{ width: widthPct(line.value) }}
+              initial={reduced ? undefined : { scaleX: 0 }}
+              animate={reduced ? undefined : { scaleX: 1 }}
+              transition={{ duration: 0.6, delay: 0.2 + i * 0.15 }}
+              onMouseEnter={() => setHoveredLine(line.key)}
+            >
+              {/* G65·fixC — la etiqueta estática vive DEBAJO de la línea como
+                  leyenda de reposo; al hover, el chip flotante (capa limpia)
+                  la reemplaza con la info COMPLETA sobre la línea. */}
+              <span className="glass-decision__fan-label">{line.text}</span>
+            </motion.div>
+          ))}
         </div>
+
+        {/* G65·fixC — CAPA LIMPIA (fuera del blur del gráfico): chip flotante
+            SOBRE la línea hovered con la info de esa línea. */}
+        {LINES.map((line) =>
+          hoveredLine === line.key ? (
+            <div
+              key={`chip-${line.key}`}
+              className="glass-decision__fan-line-chip"
+              data-line={line.key}
+              role="status"
+            >
+              <span className="glass-decision__fan-line-chip-dot" style={{ background: line.colorVar }} />
+              <span className="glass-decision__fan-line-chip-title">{line.chip}</span>
+              <span className="glass-decision__fan-line-chip-value">{line.text}</span>
+              <span className="glass-decision__fan-line-chip-meta">{hoverLabel(line.value)}</span>
+            </div>
+          ) : null,
+        )}
 
         {/* Fan area */}
         <motion.div
@@ -594,14 +638,10 @@ function ScenarioFan({
 
       {/* Legend */}
       <div className="glass-decision__fan-legend">
-        {[
-          { label: "Optimista", color: "var(--color-emerald-400)" },
-          { label: "Base", color: "var(--color-gold-400)" },
-          { label: "Pesimista", color: "var(--color-rose-400)" },
-        ].map((s) => (
-          <span key={s.label} className="glass-decision__fan-legend-item">
-            <span className="glass-decision__fan-legend-dot" style={{ background: s.color }} />
-            {s.label}
+        {LINES.map((s) => (
+          <span key={s.key} className="glass-decision__fan-legend-item">
+            <span className="glass-decision__fan-legend-dot" style={{ background: s.colorVar }} />
+            {s.chip}
           </span>
         ))}
       </div>

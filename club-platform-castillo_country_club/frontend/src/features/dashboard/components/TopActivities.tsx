@@ -8,7 +8,7 @@
 // + Change badge pill (semantic color)
 // ═══════════════════════════════════════════════════════════
 
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { formatNumber, cn } from "@/shared/lib/utils";
 import { useReducedMotion } from "@/shared/hooks/useReducedMotion";
 import { motion } from "framer-motion";
@@ -48,6 +48,11 @@ export function TopActivities({ data }: TopActivitiesProps) {
   const prefersReduced = useReducedMotion();
   const maxParticipants = useMemo(() => Math.max(...data.map((d) => d.participants), 1), [data]);
 
+  /* G65·fixG — hover vivo por fila: dim+blur del RESTO (la lectura queda
+     limpia en una fila a la vez) y chip flotante SOBRE la barra hovered.
+     El chip vive fuera del subárbol difuminado → info SIEMPRE nítida. */
+  const [hoveredIdx, setHoveredIdx] = useState<number | null>(null);
+
   const m = (delay = 0) =>
     prefersReduced
       ? {}
@@ -72,16 +77,31 @@ export function TopActivities({ data }: TopActivitiesProps) {
         </h3>
       </div>
 
-      <div className="space-y-4" role="list" aria-label="Actividades más populares">
+      <div
+        className="top-activities__list"
+        role="list"
+        aria-label="Actividades más populares"
+        onMouseLeave={() => setHoveredIdx(null)}
+      >
         {data.map((activity, index) => {
           const pct = (activity.participants / maxParticipants) * 100;
           const isTop3 = index < 3;
           const barColor = isTop3 ? PODIUM_COLORS[index] : DEFAULT_BAR;
           const changePositive = activity.change > 0;
           const changeNegative = activity.change < 0;
+          const isHovered = hoveredIdx === index;
 
           return (
-            <motion.div key={activity.name} {...itemM(index)} role="listitem">
+            <motion.div
+              key={activity.name}
+              {...itemM(index)}
+              role="listitem"
+              className="top-activities__item"
+              data-hovered={isHovered ? "true" : undefined}
+              data-dimmed={hoveredIdx !== null && !isHovered ? "true" : undefined}
+              onMouseEnter={() => setHoveredIdx(index)}
+              style={{ "--item-bar-color": barColor } as React.CSSProperties}
+            >
               <div className="flex items-center justify-between mb-2">
                 <div className="flex items-center gap-2.5">
                   {/* ── Rank badge: podium glow + bounce ── */}
@@ -176,6 +196,28 @@ export function TopActivities({ data }: TopActivitiesProps) {
                   )}
                 </motion.div>
               </div>
+
+              {/* G65·fixG — chip flotante SOBRE la barra hovered (capa limpia:
+                  no hereda el dim del resto). Info: nombre · participantes ·
+                  participación del máximo · cambio. */}
+              {isHovered && (
+                <div className="top-activities__hover-chip" role="status">
+                  <span className="top-activities__hover-chip-dot" style={{ background: barColor }} />
+                  <span className="top-activities__hover-chip-name">{activity.name}</span>
+                  <span className="top-activities__hover-chip-num">
+                    {formatNumber(activity.participants)} · {Math.round(pct)}% del máximo
+                  </span>
+                  <span
+                    className={cn(
+                      "top-activities__hover-chip-change",
+                      changePositive && "top-activities__hover-chip-change--up",
+                      changeNegative && "top-activities__hover-chip-change--down",
+                    )}
+                  >
+                    {changePositive ? "+" : ""}{activity.change.toFixed(1)}%
+                  </span>
+                </div>
+              )}
             </motion.div>
           );
         })}

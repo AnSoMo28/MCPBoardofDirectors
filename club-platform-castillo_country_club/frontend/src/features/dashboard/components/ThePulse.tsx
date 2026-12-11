@@ -22,7 +22,7 @@ import { cn } from "@/shared/lib/utils";
 import {
   DollarSign, CalendarDays, SmilePlus, UserPlus, Mail,
   Dumbbell, Users, Brain, ClipboardList, Heart,
-  ChevronDown, ChevronUp, Activity,
+  Activity,
   TrendingUp, TrendingDown, Minus, Link2,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
@@ -412,9 +412,12 @@ interface ThePulseProps {
   warningCount?: number;
   loadedCount: number;
   totalCount: number;
-  expandVitals: boolean;
-  onToggleExpand: () => void;
-  hasOnDemandVitals: boolean;
+  /** G65 — ya no hay dominios on-demand: todos cargan al entrar (el
+   *  "Dominios adicionales" era un paso intermedio que el propietario pidió
+   *  quitar). Se conservan opcionales para compat de llamadas existentes. */
+  expandVitals?: boolean;
+  onToggleExpand?: () => void;
+  hasOnDemandVitals?: boolean;
   radarRings?: RadarRingData[];
 }
 
@@ -426,21 +429,18 @@ export function ThePulse({
   warningCount = 0,
   loadedCount,
   totalCount,
-  expandVitals,
-  onToggleExpand,
-  hasOnDemandVitals,
   radarRings,
 }: ThePulseProps) {
   const reduced = useReducedMotion();
   const { isMobile } = useBreakpoint();
 
   const autoVitals = useMemo(() => vitals.filter((v) => !v.isOnDemand), [vitals]);
-  const onDemandVitals = useMemo(() => vitals.filter((v) => v.isOnDemand), [vitals]);
   const globalVital = useMemo(() => vitals.find((v) => v.id === "global"), [vitals]);
 
-  const displayVitals = expandVitals
-    ? vitals
-    : [...autoVitals.filter((v) => v.id !== "global"), ...(globalVital ? [globalVital] : [])];
+  const displayVitals = useMemo(
+    () => [...autoVitals, ...(globalVital ? [globalVital] : [])],
+    [autoVitals, globalVital],
+  );
 
   /* ════════════════════════════════════════════════════════
      EXPANDED MODE
@@ -505,7 +505,9 @@ export function ThePulse({
             )}
           </div>
 
-          {/* ── Auto Vitals Grid ── */}
+          {/* ── Auto Vitals Grid — G65: TODOS los dominios visibles al entrar.
+              El botón "Dominios adicionales" (expand on-demand) se retiró:
+              era un paso intermedio que ocultaba 3 dominios tras un click. ── */}
           <div>
             <h3 className="text-[12px] font-semibold text-[var(--color-silver-400)] font-[family-name:var(--font-ui)] uppercase tracking-wider mb-3">
               Dominios activos
@@ -518,7 +520,7 @@ export function ThePulse({
               )}
               style={isMobile ? { scrollbarWidth: "thin", scrollbarColor: "var(--color-surface-3) transparent" } : undefined}
             >
-              {autoVitals.map((vital, i) => (
+              {displayVitals.map((vital, i) => (
                 <VitalCard
                   key={vital.id}
                   vital={vital}
@@ -529,57 +531,6 @@ export function ThePulse({
               ))}
             </div>
           </div>
-
-          {/* ── On-Demand Toggle — glass separator ── */}
-          {hasOnDemandVitals && (
-            <>
-              <Button
-                variant="unstyled"
-                type="button"
-                onClick={onToggleExpand}
-                className="glass-pulse-separator group"
-              >
-                <span className="glass-pulse-separator__line" />
-                <span className="text-[13px] font-medium text-[var(--color-silver-400)] font-[family-name:var(--font-ui)] group-hover:text-[var(--color-silver-200)] transition-colors flex items-center gap-1.5 whitespace-nowrap px-4">
-                  Dominios adicionales
-                  <span className="text-[var(--color-silver-600)]">&middot;</span>
-                  {expandVitals ? "Contraer" : `${onDemandVitals.length} más`}
-                  {expandVitals ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
-                </span>
-                <span className="glass-pulse-separator__line" />
-              </Button>
-
-              {expandVitals && (
-                <motion.div
-                  initial={reduced ? false : { opacity: 0, height: 0 }}
-                  animate={{ opacity: 1, height: "auto" }}
-                  transition={{ duration: 0.3 }}
-                  className={cn(
-                    isMobile ? "flex gap-3 overflow-x-auto pb-2" : "grid grid-cols-5 gap-3",
-                  )}
-                >
-                  {onDemandVitals.map((vital, i) => (
-                    <VitalCard
-                      key={vital.id}
-                      vital={vital}
-                      index={autoVitals.length + i}
-                      isGlobal={false}
-                      cardMode={isMobile ? "strip" : "grid"}
-                    />
-                  ))}
-                  {globalVital && (
-                    <VitalCard
-                      key={globalVital.id}
-                      vital={globalVital}
-                      index={autoVitals.length + onDemandVitals.length}
-                      isGlobal
-                      cardMode={isMobile ? "strip" : "grid"}
-                    />
-                  )}
-                </motion.div>
-              )}
-            </>
-          )}
         </motion.section>
       </>
     );
@@ -618,28 +569,20 @@ export function ThePulse({
             <span className="text-[10px] text-[var(--color-silver-500)] font-[family-name:var(--font-mono)]">
               {loadedCount}/{totalCount}
             </span>
-            {criticalCount > 0 && (
-              <span
-                className={cn(
-                  "px-1.5 py-0.5 rounded-full bg-[color-mix(in srgb,var(--color-rose-400)15%,transparent)]",
-                  "text-[9px] font-bold text-[var(--color-rose-400)] font-[family-name:var(--font-mono)]",
-                  !reduced && "glass-pulse-badge--critical",
-                )}
-              >
-                {criticalCount} crítico{criticalCount > 1 ? "s" : ""}
-              </span>
-            )}
-          </div>
-          {hasOnDemandVitals && (
-            <Button variant="ghost" size="sm" onClick={onToggleExpand} className="text-[10px] gap-1 h-6 px-2">
-              {expandVitals ? (
-                <>Contraer <ChevronUp size={12} /></>
-              ) : (
-                <>{onDemandVitals.length} más <ChevronDown size={12} /></>
+          {criticalCount > 0 && (
+            <span
+              className={cn(
+                "px-1.5 py-0.5 rounded-full bg-[color-mix(in srgb,var(--color-rose-400)15%,transparent)]",
+                "text-[9px] font-bold text-[var(--color-rose-400)] font-[family-name:var(--font-mono)]",
+                !reduced && "glass-pulse-badge--critical",
               )}
-            </Button>
+            >
+              {criticalCount} crítico{criticalCount > 1 ? "s" : ""}
+            </span>
           )}
         </div>
+        {/* G65 — botón "N más" retirado: todos los dominios ya son visibles */}
+      </div>
 
         {/* Vitals strip */}
         <div
