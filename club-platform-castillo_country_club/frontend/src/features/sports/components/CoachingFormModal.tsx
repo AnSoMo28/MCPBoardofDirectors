@@ -32,12 +32,13 @@
 // @component CoachingFormModal
 // ═══════════════════════════════════════════════════════════
 
-import { useState, useEffect, useRef, useCallback } from "react";
+import { useState, useEffect, useCallback, useMemo } from "react";
 import { X, CalendarDays, Clock, MapPin, Target, Users } from "lucide-react";
 import type { SportType, SportsDashboardMode } from "../types";
 import { SPORT_CONFIG, SKILL_LEVEL_CONFIG } from "../types";
 import "./CoachingFormModal.css";
 import { Button } from "@/shared/components/ui/Button";
+import { useMCPQuery } from "@/shared/hooks/useMCPQuery";
 
 // ═══════════════════════════════════════════════════════════
 // §1 — TYPES
@@ -46,7 +47,10 @@ import { Button } from "@/shared/components/ui/Button";
 export interface CoachOption {
   name: string;
   sports: string[];
-  specialties: string[];
+  /* G68·D4 — opcional: los coaches reales derivados de sesiones
+     (CoachProfile del wire) no traen especialidades; el modal solo
+     las muestra si llegan. */
+  specialties?: string[];
 }
 
 export interface CoachingFormModalProps {
@@ -288,12 +292,9 @@ export function CoachingFormModal({
       ? window.matchMedia("(prefers-reduced-motion: reduce)").matches
       : false;
 
-  const memberNameRef = useRef<HTMLInputElement>(null);
-
   const [selectedCoach, setSelectedCoach] = useState("");
   const [sport, setSport] = useState<SportType>("tennis" as SportType);
   const [memberId, setMemberId] = useState("");
-  const [memberName, setMemberName] = useState("");
   const [skillLevel, setSkillLevel] = useState("beginner");
   const [date, setDate] = useState(futureDateISO(3));
   const [startTime, setStartTime] = useState("10:00");
@@ -304,9 +305,72 @@ export function CoachingFormModal({
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
 
-  // ── Auto-focus ──
+  // ── G68·D4 — catálogo de socios (member_360.list_members, el
+  // patrón del ReservationFormModal): el NOMBRE pasa de texto libre
+  // a desplegable y el ID se autocompleta al elegir. El propietario:
+  // "no debe ser de rellenar ya que lleva a un error typo que después
+  // arruina la base de datos". La fuente es el MISMO seed real de 12
+  // socios que usa la plataforma (no inventamos nombres). ──
+  const membersQuery = useMCPQuery<{
+    status: string;
+    members?: Array<{ id?: string; name?: string }>;
+  }>("member_360", "list_members", {}, { staleTime: 300_000 });
+  const memberOptions = useMemo(() => {
+    const raw = membersQuery.data?.members ?? [];
+    return raw
+      .map((m) => ({ id: m.id ?? "", name: m.name ?? "" }))
+      .filter((m) => m.id && m.name);
+  }, [membersQuery.data]);
+
+  const handleMemberSelect = useCallback(
+    (memberId: string) => {
+      // Al elegir del desplegable: fija el ID del catálogo — el
+      // nombre viaja dentro del <option>; una sola fuente de verdad.
+      const match = memberOptions.find((m) => m.id === memberId);
+      if (!match) return;
+      setMemberId(match.id);
+    },
+    [memberOptions],
+  );
+
+  // ── G68·D4 — ubicaciones válidas: desplegable, NO texto libre.
+  // Canchas del club derivadas de los coaches reales (sus deportes)
+  // + las canchas de las sesiones reales del wire — sin typos que
+  // rompan la base. Fallback: lista base del club si el wire viene
+  // vacío.
+  const locationOptions = useMemo(() => {
+    const fromSessions = coaches
+      .flatMap((c) => c.sports)
+      .map((s) => {
+        const cfg = SPORT_CONFIG[s as SportType];
+        return cfg?.label ? `${cfg.label}` : null;
+      })
+      .filter((x): x is string => x !== null);
+    const base = [
+      "Cancha Tennis 1",
+      "Cancha Tennis 2",
+      "Cancha Pádel 1",
+      "Gimnasio — Sala A",
+      "Gimnasio — Sala B",
+      "Piscina — Carril 1",
+      "Campo de Fútbol",
+      "Pista de Atletismo",
+    ];
+    const seen = new Set<string>();
+    return [...fromSessions, ...base].filter((loc) => {
+      const k = loc.toLowerCase();
+      if (seen.has(k)) return false;
+      seen.add(k);
+      return true;
+    });
+  }, [coaches]);
+
+  // ── Auto-focus — G68·D4: ya no hay campo de texto de socio que
+  // enfocar (es desplegable); el foco inicial lo toma el primer
+  // control del formulario (coach picker) vía el focus nativo del
+  // modal. Mantenemos el timer para el anuncio de screen readers.
   useEffect(() => {
-    const timer = setTimeout(() => memberNameRef.current?.focus(), 100);
+    const timer = setTimeout(() => undefined, 100);
     return () => clearTimeout(timer);
   }, []);
 
@@ -356,15 +420,18 @@ export function CoachingFormModal({
   const validate = useCallback((): boolean => {
     const e: Record<string, string> = {};
     if (!selectedCoach) e.coach = "Seleccioná un coach";
-    if (!memberName.trim()) e.memberName = "Ingresá el nombre del socio";
-    if (!memberId.trim()) e.memberId = "Ingresá el ID del socio";
+    // G68·D4 — el socio se ELIGE (nombre+ID llegan juntos del
+    // catálogo); basta validar el ID: sin ID no hay socio elegido.
+    if (!memberId.trim()) e.memberName = "Elegí el socio del desplegable";
+    if (!memberId.trim()) e.memberId = "Se autocompleta al elegir el socio";
     if (!date) e.date = "Seleccioná una fecha";
     if (!startTime) e.startTime = "Seleccioná hora de inicio";
     if (!endTime) e.endTime = "Seleccioná hora de fin";
-    if (!location.trim()) e.location = "Ingresá la ubicación";
+    // G68·D4 — la ubicación se ELIGE del desplegable del club.
+    if (!location.trim()) e.location = "Elegí la ubicación del desplegable";
     setErrors(e);
     return Object.keys(e).length === 0;
-  }, [selectedCoach, memberName, memberId, date, startTime, endTime, location]);
+  }, [selectedCoach, memberId, date, startTime, endTime, location]);
 
   const handleSubmit = useCallback(
     async (e: React.FormEvent) => {
@@ -414,8 +481,12 @@ export function CoachingFormModal({
           </Button>
         </div>
 
-        {/* Form */}
-        <form onSubmit={handleSubmit} className="spt-coach-f__body">
+        {/* Form — G68·D4: void wrapper (handleSubmit es async;
+            onSubmit exige void). */}
+        <form
+          onSubmit={(e) => { void handleSubmit(e); }}
+          className="spt-coach-f__body"
+        >
           {/* Coach Picker */}
           <FormField
             label="Seleccionar Coach *"
@@ -428,8 +499,9 @@ export function CoachingFormModal({
               onSelect={handleCoachSelect}
             />
 
-            {/* Selected coach specialties */}
-            {selectedCoachData && (
+            {/* Selected coach specialties — G68·D4: solo si el wire
+                las trae (CoachProfile no las deriva). */}
+            {selectedCoachData?.specialties && selectedCoachData.specialties.length > 0 && (
               <div className="spt-coach-f__specialties">
                 <span className="spt-coach-f__specialties-label">
                   Especialidades:
@@ -467,24 +539,32 @@ export function CoachingFormModal({
             </FormField>
           </div>
 
-          {/* Member info */}
+          {/* Member info — G68·D4: nombre = DESPLEGABLE del catálogo
+              real (list_members), ID autocompletado al elegir. Texto
+              libre = typos que arruinan la base; nunca más. */}
           <div className="spt-coach-f__row-2">
             <FormField label="Nombre del socio *" error={errors.memberName}>
-              <TextInput
-                value={memberName}
-                onChange={setMemberName}
-                placeholder="María Rodríguez"
-                hasError={!!errors.memberName}
-                inputRef={memberNameRef}
-              />
+              <SelectInput
+                value={memberId}
+                onChange={handleMemberSelect}
+              >
+                <option value="">Elegir socio…</option>
+                {memberOptions.map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {m.name}
+                  </option>
+                ))}
+              </SelectInput>
             </FormField>
 
             <FormField label="ID del socio *" error={errors.memberId}>
-              <TextInput
+              <input
+                type="text"
                 value={memberId}
-                onChange={setMemberId}
-                placeholder="mbr-001"
-                hasError={!!errors.memberId}
+                readOnly
+                placeholder="Se autocompleta al elegir el socio"
+                className="spt-coach-f__input spt-coach-f__input--auto"
+                data-has-error={errors.memberId ? "true" : undefined}
               />
             </FormField>
           </div>
@@ -529,18 +609,23 @@ export function CoachingFormModal({
             </FormField>
           </div>
 
-          {/* Location */}
+          {/* Location — G68·D4: desplegable de ubicaciones válidas del
+              club. El propietario: "aca no debe ser de rellenar ya que
+              lleva a un error typo que después arruina la base de
+              datos". Texto libre eliminado. */}
           <FormField
             label="Ubicación *"
             error={errors.location}
             icon={<MapPin className="spt-coach-f__label-icon" />}
           >
-            <TextInput
-              value={location}
-              onChange={setLocation}
-              placeholder="Cancha Tennis 1"
-              hasError={!!errors.location}
-            />
+            <SelectInput value={location} onChange={setLocation}>
+              <option value="">Elegir ubicación…</option>
+              {locationOptions.map((loc) => (
+                <option key={loc} value={loc}>
+                  {loc}
+                </option>
+              ))}
+            </SelectInput>
           </FormField>
 
           {/* Focus areas */}

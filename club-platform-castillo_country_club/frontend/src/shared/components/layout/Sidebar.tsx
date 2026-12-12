@@ -26,7 +26,7 @@ import {
   MessageSquare, Heart, FileText, ClipboardCheck, Settings,
   LogOut, ChevronLeft, ChevronRight, Sun, Moon, X, Home,
   UserCheck, Shield, TrendingUp, BookOpen, Camera, Brain,
-  Activity, Sparkles,
+  Activity, Sparkles, ScrollText,
 } from "lucide-react";
 import type { ReactNode } from "react";
 import MarbleCanvas from "./MarbleCanvas";
@@ -61,6 +61,8 @@ const NAV_ITEMS: NavItem[] = [
   { label: "Documentos", path: "/admin/documents", icon: <FileText size={15} strokeWidth={1.2} />, roles: ["ADMIN"] },
   { label: "Conocimiento", path: "/admin/documents/knowledge", icon: <BookOpen size={15} strokeWidth={1.2} />, roles: ["ADMIN", "STAFF", "JUNTA"] },
   { label: "Aprobaciones", path: "/admin/approvals", icon: <ClipboardCheck size={15} strokeWidth={1.2} />, roles: ["ADMIN"] },
+  // G68·D1 — la línea de ejecución de toda la plataforma.
+  { label: "Bitácora", path: "/admin/bitacora", icon: <ScrollText size={15} strokeWidth={1.2} />, roles: ["ADMIN"] },
   {
     label: "Sistema AI",
     path: "/admin/ai-system",

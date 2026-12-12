@@ -214,12 +214,13 @@ export function CulturalMutationTracker({
         </div>
       </header>
 
-      {/* SVG Timeline */}
+      {/* SVG Timeline — G68·D5: sin width/height fijos. El viewBox
+          manda y el CSS (width:100%; height:auto) lo hace fluido:
+          en un panel angosto se encoge, en uno ancho crece. Nunca
+          más un rectángulo de 560px enterrado bajo el grafo vecino. */}
       <svg
         className="cultural-mutation-tracker__svg"
         viewBox={`0 0 ${width} ${height}`}
-        width={width}
-        height={height}
         role="img"
         aria-label={`${mutations.length} mutaciones de gusto detectadas`}
       >

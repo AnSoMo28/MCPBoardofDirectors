@@ -138,12 +138,11 @@ export function CulturalJourneyComposer({ journey, width = 640, height = 280, an
         </div>
       </header>
 
-      {/* SVG Timeline */}
+      {/* SVG Timeline — G68·D5: sin width/height fijos (fluido por
+          CSS). El journey ya no se mete debajo del panel vecino. */}
       <svg
         className="cultural-journey-composer__svg"
         viewBox={`0 0 ${width} ${height}`}
-        width={width}
-        height={height}
         role="img"
         aria-label={`Journey cultural con ${phases.length} fases`}
       >
@@ -177,7 +176,7 @@ export function CulturalJourneyComposer({ journey, width = 640, height = 280, an
               onClick={() => onPhaseClick?.(index)}
               style={{
                 animationDelay: animate ? `${index * 150}ms` : '0ms',
-              } as React.CSSProperties}
+              }}
             >
               {/* Phase segment (rounded rect) */}
               <rect
@@ -351,14 +350,24 @@ export function CulturalJourneyComposer({ journey, width = 640, height = 280, an
                 y2={TIMELINE_Y - PHASE_HEIGHT / 2}
               />
 
-              {/* Label */}
+              {/* Label — G68·D5: sin substring(0,20) que cortaba
+                  "Asistió a Festival d…". El título completo, y si es
+                  largo se ancla al borde que le quede espacio: el
+                  primer momento se alinea a la izquierda del SVG,
+                  el último a la derecha — nunca se sale del panel. */}
               <text
                 className="cultural-journey-composer__moment-label"
                 x={momentX}
                 y={momentY - KEY_MOMENT_SIZE - 5}
-                textAnchor="middle"
+                textAnchor={
+                  mIdx === 0
+                    ? "start"
+                    : mIdx === journey.keyMoments.length - 1
+                      ? "end"
+                      : "middle"
+                }
               >
-                {moment.description?.substring(0, 20) ?? moment.significance}
+                {moment.description ?? moment.significance}
               </text>
             </g>
           );

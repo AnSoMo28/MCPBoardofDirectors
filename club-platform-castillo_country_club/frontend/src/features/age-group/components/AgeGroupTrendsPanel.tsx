@@ -1232,6 +1232,33 @@ export function AgeGroupTrendsPanel({
                         data-negative={d.balance < 0 || undefined}
                       />
                     )}
+                    {/* G68·D3 — el propietario: "cambiar el tamaño de
+                        los NÚMEROS que aparecen" + "contable y medible":
+                        el balance dice su número sobre el punto — sin
+                        hover, la cifra vive en el gráfico. Font 9px mono. */}
+                    {d && (
+                      <text
+                        x={x}
+                        y={d.balance >= 0 ? 18 : 48}
+                        textAnchor="middle"
+                        className="ag-trends__ebb-value"
+                        data-negative={d.balance < 0 || undefined}
+                      >
+                        {d.balance >= 0 ? "+" : ""}{d.balance.toFixed(1)}
+                      </text>
+                    )}
+                    {/* G68·D3 — cifra de nuevos sobre la barra superior
+                        (la métrica de entrada, contable a primera vista). */}
+                    {d && (
+                      <text
+                        x={x}
+                        y={30 - newH - 2}
+                        textAnchor="middle"
+                        className="ag-trends__ebb-new-count"
+                      >
+                        {d.newEnrollments}
+                      </text>
+                    )}
                     {/* Etiqueta del mes — legible (10px), compartida con el stream */}
                     <text
                       x={x}

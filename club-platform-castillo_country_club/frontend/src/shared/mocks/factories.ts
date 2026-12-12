@@ -15758,25 +15758,33 @@ export function createMockMemberCulturalHistory(
   // Historia por socio: variedad de categorías para que el motor de
   // resonancia (computeBatchResonance) y las mutaciones de gusto
   // tengan señal real que procesar.
+  // G68·D5 — attended_with en CADA registro: el motor del grafo de
+  // relaciones interpersonales (CulturalSocialGraph) solo conecta
+  // nodos cuando el historial declara con quién asistió el socio;
+  // sin este campo el grafo nacía muerto (un solo punto "yo"). Los
+  // compañeros son los MISMOS socios del selector cultural
+  // (mem-001/010/015/022 — la familia del mock), con patrones
+  // realistas: pareja estable en galas (frequent_companion ≥5),
+  // conocidos ocasionales en conciertos, asistencia sola en talleres.
   const baseHistory: Record<string, Array<Record<string, unknown>>> = {
     "mem-001": [
-      { event_id: "evt-gala-spring", event_name: "Gala de Primavera", event_type: "gala", category: "gala", venue: "Salón Principal", date: "2026-09-12", start_time: "19:00", end_time: "23:30", formality: "black_tie", satisfaction_score: 92, was_solo: false },
-      { event_id: "evt-jazz-night", event_name: "Noche de Jazz", event_type: "concierto", category: "music", venue: "Lounge", date: "2026-10-03", start_time: "20:00", end_time: "23:00", formality: "smart_casual", satisfaction_score: 88 },
-      { event_id: "evt-arte-lat", event_name: "Exposición Arte Latinoamericano", event_type: "exhibición", category: "visual", venue: "Galería Norte", date: "2026-10-18", start_time: "18:00", end_time: "21:00", formality: "casual", satisfaction_score: 81 },
-      { event_id: "evt-vino-maridaje", event_name: "Maridaje de Vinos", event_type: "taller", category: "gastronomy", venue: "Restaurante", date: "2026-11-08", start_time: "19:30", end_time: "22:00", formality: "smart_casual", satisfaction_score: 95 },
+      { event_id: "evt-gala-spring", event_name: "Gala de Primavera", event_type: "gala", category: "gala", venue: "Salón Principal", date: "2026-09-12", start_time: "19:00", end_time: "23:30", formality: "black_tie", satisfaction_score: 92, was_solo: false, attended_with: ["mem-015", "mem-022"] },
+      { event_id: "evt-jazz-night", event_name: "Noche de Jazz", event_type: "concierto", category: "music", venue: "Lounge", date: "2026-10-03", start_time: "20:00", end_time: "23:00", formality: "smart_casual", satisfaction_score: 88, attended_with: ["mem-010"] },
+      { event_id: "evt-arte-lat", event_name: "Exposición Arte Latinoamericano", event_type: "exhibición", category: "visual", venue: "Galería Norte", date: "2026-10-18", start_time: "18:00", end_time: "21:00", formality: "casual", satisfaction_score: 81, attended_with: ["mem-015"] },
+      { event_id: "evt-vino-maridaje", event_name: "Maridaje de Vinos", event_type: "taller", category: "gastronomy", venue: "Restaurante", date: "2026-11-08", start_time: "19:30", end_time: "22:00", formality: "smart_casual", satisfaction_score: 95, was_solo: true },
     ],
     "mem-010": [
-      { event_id: "evt-rock-fest", event_name: "Festival de Rock Sinfónico", event_type: "concierto", category: "music", venue: "Anfiteatro", date: "2026-08-22", start_time: "20:00", end_time: "02:00", formality: "casual", satisfaction_score: 76 },
-      { event_id: "evt-teatro-clas", event_name: "Teatro: La Casa de Bernarda Alba", event_type: "obra", category: "theatre", venue: "Auditorio", date: "2026-09-27", start_time: "19:00", end_time: "21:30", formality: "smart_casual", satisfaction_score: 84 },
+      { event_id: "evt-rock-fest", event_name: "Festival de Rock Sinfónico", event_type: "concierto", category: "music", venue: "Anfiteatro", date: "2026-08-22", start_time: "20:00", end_time: "02:00", formality: "casual", satisfaction_score: 76, attended_with: ["mem-001", "mem-022"] },
+      { event_id: "evt-teatro-clas", event_name: "Teatro: La Casa de Bernarda Alba", event_type: "obra", category: "theatre", venue: "Auditorio", date: "2026-09-27", start_time: "19:00", end_time: "21:30", formality: "smart_casual", satisfaction_score: 84, attended_with: ["mem-001"] },
     ],
     "mem-015": [
-      { event_id: "evt-arte-lat", event_name: "Exposición Arte Latinoamericano", event_type: "exhibición", category: "visual", venue: "Galería Norte", date: "2026-09-05", start_time: "18:00", end_time: "21:00", formality: "casual", satisfaction_score: 90 },
-      { event_id: "evt-gala-spring", event_name: "Gala de Primavera", event_type: "gala", category: "gala", venue: "Salón Principal", date: "2026-09-12", start_time: "19:00", end_time: "23:30", formality: "black_tie", satisfaction_score: 86 },
-      { event_id: "evt-cine-club", event_name: "Cine Club: Cine Independiente", event_type: "proyección", category: "visual", venue: "Sala Multiusos", date: "2026-11-14", start_time: "19:00", end_time: "21:00", formality: "casual", satisfaction_score: 79 },
+      { event_id: "evt-arte-lat", event_name: "Exposición Arte Latinoamericano", event_type: "exhibición", category: "visual", venue: "Galería Norte", date: "2026-09-05", start_time: "18:00", end_time: "21:00", formality: "casual", satisfaction_score: 90, attended_with: ["mem-001"] },
+      { event_id: "evt-gala-spring", event_name: "Gala de Primavera", event_type: "gala", category: "gala", venue: "Salón Principal", date: "2026-09-12", start_time: "19:00", end_time: "23:30", formality: "black_tie", satisfaction_score: 86, was_solo: false, attended_with: ["mem-001", "mem-022"] },
+      { event_id: "evt-cine-club", event_name: "Cine Club: Cine Independiente", event_type: "proyección", category: "visual", venue: "Sala Multiusos", date: "2026-11-14", start_time: "19:00", end_time: "21:00", formality: "casual", satisfaction_score: 79, attended_with: ["mem-001"] },
     ],
     "mem-022": [
-      { event_id: "evt-noche-gala-inv", event_name: "Noche de Gala Invernal", event_type: "gala", category: "gala", venue: "Salón Principal", date: "2026-07-18", start_time: "19:30", end_time: "02:00", formality: "black_tie", satisfaction_score: 89 },
-      { event_id: "evt-dj-pool", event_name: "DJ Pool Party", event_type: "fiesta", category: "music", venue: "Piscina", date: "2026-10-11", start_time: "17:00", end_time: "22:30", formality: "casual", satisfaction_score: 72 },
+      { event_id: "evt-noche-gala-inv", event_name: "Noche de Gala Invernal", event_type: "gala", category: "gala", venue: "Salón Principal", date: "2026-07-18", start_time: "19:30", end_time: "02:00", formality: "black_tie", satisfaction_score: 89, was_solo: false, attended_with: ["mem-001", "mem-015"] },
+      { event_id: "evt-dj-pool", event_name: "DJ Pool Party", event_type: "fiesta", category: "music", venue: "Piscina", date: "2026-10-11", start_time: "17:00", end_time: "22:30", formality: "casual", satisfaction_score: 72, attended_with: ["mem-001", "mem-010"] },
     ],
   };
   const history = baseHistory[memberId] ?? baseHistory["mem-001"];

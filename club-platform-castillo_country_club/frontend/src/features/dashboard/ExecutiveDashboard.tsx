@@ -90,7 +90,7 @@ import {
   RECO_PRIORITY_CONFIG,
 } from "./types";
 import { useChatStore } from "@/stores/chat.store";
-import { callMCPTool } from "@/shared/lib/api";
+import { callMCPTool, withLedgerContext } from "@/shared/lib/api";
 import { DetailTabs } from "@/shared/components/layout/DetailTabs";
 import './ExecutiveDashboard.css';
 
@@ -431,7 +431,11 @@ export default function ExecutiveDashboard() {
     const id = insight.id;
     setActionStates((prev) => ({ ...prev, [id]: "loading" }));
     try {
-      await callMCPTool(a.server, a.tool, a.params);
+      // G68·D1 — la línea de ejecución: fuente "panel" para la bitácora.
+      await withLedgerContext(
+        { source: "panel", approval: a.approval_level, label: a.label },
+        () => callMCPTool(a.server, a.tool, a.params),
+      );
       setActionStates((prev) => ({ ...prev, [id]: "done" }));
       setReactions((prev) => [...prev, generateReactionInsight(a, id)]);
       showToast({ type: "success", message: `Acción ejecutada: ${a.label}` });
@@ -478,13 +482,19 @@ export default function ExecutiveDashboard() {
 
     setActionStates((prev) => ({ ...prev, [insightId]: "loading" }));
     try {
-      if (insight.action.server === "hitl") {
-        await approveMut.mutateAsync(insight.action.params);
-      } else if (insight.action.server === "advisor_intelligence") {
-        await boardBriefMut.mutateAsync(insight.action.params);
-      } else if (insight.action.server === "executive_dashboard") {
-        await exportMut.mutateAsync(insight.action.params);
-      }
+      // G68·D1 — fuente "panel": chips/botones directos del panel.
+      await withLedgerContext(
+        { source: "panel", approval: insight.action.approval_level, label: insight.action.label },
+        async () => {
+          if (insight.action!.server === "hitl") {
+            await approveMut.mutateAsync(insight.action!.params);
+          } else if (insight.action!.server === "advisor_intelligence") {
+            await boardBriefMut.mutateAsync(insight.action!.params);
+          } else if (insight.action!.server === "executive_dashboard") {
+            await exportMut.mutateAsync(insight.action!.params);
+          }
+        },
+      );
       setActionStates((prev) => ({ ...prev, [insightId]: "done" }));
       // ── Reaction System: generate reaction after successful execution ──
       setReactions((prev) => [...prev, generateReactionInsight(insight!.action!, insightId)]);
@@ -499,11 +509,20 @@ export default function ExecutiveDashboard() {
     const executedAction = modalInsight.action;
     setActionStates((prev) => ({ ...prev, [insightId]: "loading" }));
     try {
-      if (executedAction.server === "executive_dashboard") {
-        await exportMut.mutateAsync(executedAction.params);
-      } else if (executedAction.server === "advisor_intelligence") {
-        await boardBriefMut.mutateAsync(executedAction.params);
-      }
+      // G68·D1 — la línea de ejecución: el "Confirmar ejecución" del
+      // modal (ui-aam) queda en la bitácora con fuente "modal" +
+      // approval + label humano. withLedgerContext anida el contexto
+      // alrededor de las mutations (que también pasan por callMCPTool).
+      await withLedgerContext(
+        { source: "modal", approval: executedAction.approval_level, label: executedAction.label },
+        async () => {
+          if (executedAction.server === "executive_dashboard") {
+            await exportMut.mutateAsync(executedAction.params);
+          } else if (executedAction.server === "advisor_intelligence") {
+            await boardBriefMut.mutateAsync(executedAction.params);
+          }
+        },
+      );
       setActionStates((prev) => ({ ...prev, [insightId]: "done" }));
       setModalInsight(null);
       // ── Reaction System: generate reaction after HITL/SEMI confirmation ──
@@ -541,7 +560,11 @@ export default function ExecutiveDashboard() {
         // Route to correct mutation
         setActionStates((prev) => ({ ...prev, [insightId]: "loading" }));
         try {
-          await callMCPTool(chatAction.server, chatAction.tool, chatAction.params);
+          // G68·D1 — fuente "chat" para la bitácora de ejecución.
+          await withLedgerContext(
+            { source: "chat", approval: chatAction.approval_level, label: chatAction.label },
+            () => callMCPTool(chatAction.server, chatAction.tool, chatAction.params),
+          );
 
           setActionStates((prev) => ({ ...prev, [insightId]: "done" }));
           setReactions((prev) => [

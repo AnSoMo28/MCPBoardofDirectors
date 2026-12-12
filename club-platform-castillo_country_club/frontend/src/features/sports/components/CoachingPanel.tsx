@@ -471,9 +471,21 @@ export function CoachingPanel({
 
       {/* ── Modal ── */}
       {showForm && (
+        /* G68·D4 — causa raíz del "select Deporte sin opciones": se
+           pasaba coaches={[]} (literal vacío) → availableSports=[] y el
+           picker de coaches vacío. Cura: los coaches REALES del panel
+           (mismo wire que pinta la vista "Coaches"). El shape de
+           CoachOption es {name, sports, specialties?} — del CoachProfile
+           derivamos name+sports; specialties queda undefined (opcional
+           en CoachOption y solo se muestra si llega). */
         <CoachingFormModal
           onClose={handleFormClose}
-          onSuccess={handleFormSuccess} coaches={[]}        />
+          onSuccess={handleFormSuccess}
+          coaches={coaches.map((c) => ({
+            name: c.name,
+            sports: c.sports,
+          }))}
+        />
       )}
     </section>
   );

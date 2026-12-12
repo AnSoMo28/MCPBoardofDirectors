@@ -91,6 +91,122 @@ function auth(): AuthDelegate {
 import { resolveToolName } from "./toolNameAdapter";
 // Use relative import to avoid alias resolution issues in some environments
 import { routeMCPCall, migrationTracker } from "./mcp";
+// G68·D1 — la bitácora de ejecución: TODO tool call pasa por
+// callMCPTool (el embudo único); registrarla aquí cubre mutations,
+// chat, panel de acciones y páginas, sin tocar cada callsite.
+import { useExecutionLedger } from "@/stores/execution-ledger.store";
+import type { ExecutionSource } from "@/stores/execution-ledger.store";
+
+/* ═══════════════════════════════════════
+   G68·D1 — Execution ledger tap (api.ts)
+   ═══════════════════════════════════════ */
+
+/**
+ * Contexto de bitácora por invocación: la fuente (modal/chat/panel/
+ * page) la aporta el callsite vía withLedgerSource. Sin setear, la
+ * fuente default es "page" (acciones automáticas/queries).
+ */
+let currentSource: ExecutionSource = "page";
+
+/**
+ * Establece la fuente de bitácora para las callMCPTool que ocurran
+ * dentro de fn (y anida correctamente: restores the previous value).
+ */
+export async function withLedgerSource<S>(
+  source: ExecutionSource,
+  fn: () => Promise<S>,
+): Promise<S> {
+  const prev = currentSource;
+  currentSource = source;
+  try {
+    return await fn();
+  } finally {
+    currentSource = prev;
+  }
+}
+
+/** Actor humano del JWT (sub/role) para el recibo de ejecución. */
+function ledgerActor(): { sub: string; role: string } {
+  try {
+    const token = authDelegate?.getAccessToken();
+    if (!token) return { sub: "—", role: "—" };
+    const parts = token.split(".");
+    if (parts.length !== 3 || !parts[1]) return { sub: "—", role: "—" };
+    const b64 = parts[1]
+      .replace(/-/g, "+")
+      .replace(/_/g, "/")
+      .padEnd(parts[1].length + ((4 - (parts[1].length % 4)) % 4), "=");
+    const payload = JSON.parse(atob(b64)) as {
+      sub?: string;
+      role?: string;
+    };
+    return { sub: payload.sub ?? "—", role: payload.role ?? "—" };
+  } catch {
+    return { sub: "—", role: "—" };
+  }
+}
+
+/** Registra en la bitácora una invocación de tool (éxito o error). */
+function recordLedger(
+  agent: string,
+  tool: string,
+  params: Record<string, unknown>,
+  outcome: "ok" | "error",
+  durationMs: number,
+  errorMessage?: string,
+): void {
+  try {
+    const { sub, role } = ledgerActor();
+    useExecutionLedger
+      .getState()
+      .record({
+        server: agent,
+        tool,
+        params,
+        // Approval no viaja en callMCPTool (lo resuelve el modal);
+        // la bitácora lo toma del contexto si el callsite lo dio.
+        approval: currentApproval,
+        actor: sub,
+        actorRole: role,
+        source: currentSource,
+        outcome,
+        durationMs,
+        errorMessage,
+        label: currentLabel || `${agent}.${tool}`,
+      });
+  } catch {
+    // Fail-open: la bitácora JAMÁS tumba una ejecución real.
+  }
+}
+
+/** Approval level contextual (seteado por withLedgerContext). */
+let currentApproval: string = "auto";
+
+/**
+ * Variante con contexto completo: fuente + approval + label humano.
+ * La usan los handlers de confirmación (modal/chat/panel).
+ */
+export async function withLedgerContext<S>(
+  ctx: { source: ExecutionSource; approval: string; label: string },
+  fn: () => Promise<S>,
+): Promise<S> {
+  const prevSource = currentSource;
+  const prevApproval = currentApproval;
+  const prevLabel = currentLabel;
+  currentSource = ctx.source;
+  currentApproval = ctx.approval;
+  currentLabel = ctx.label;
+  try {
+    return await fn();
+  } finally {
+    currentSource = prevSource;
+    currentApproval = prevApproval;
+    currentLabel = prevLabel;
+  }
+}
+
+/** Label humano contextual (lo que leyó el operador). */
+let currentLabel: string = "";
 
 // ═══════════════════════════════════════════════════════════
 // §1 TYPES
@@ -569,36 +685,68 @@ export async function callMCPTool<T = MCPResponse>(
   // has its own closure; no shared mutable state).
   let backendError: unknown = null;
 
-  const result = await routeMCPCall<T>(agent, tool, params, {
-    preferBackend: !isDevMockMode(),
-    fallbackToMock: isDevMockMode(),
-    devLogging: true,
-    backendCaller: async (
-      ...args: Parameters<typeof backendCaller>
-    ): Promise<unknown> => {
-      try {
-        return await backendCaller(...args);
-      } catch (error) {
-        backendError = error;
-        throw error;
-      }
-    },
-  });
+  // G68·D1 — la línea de ejecución: TODO tool call queda en la
+  // bitácora con duración y resultado. Fail-open: si la store
+  // falla, la ejecución real sigue su curso.
+  const startedAt = performance.now();
+  const label = currentLabel || `${agent}.${tool}`;
+  let ledgerOk = false;
+  let ledgerErr: string | undefined;
+  const prevLabel = currentLabel;
+  currentLabel = label;
 
-  // Router returned an error — propagate as APIError
-  if (result.source === "error") {
-    if (backendError instanceof APIError) {
-      // Original status preserved (G8-05) — 401 stays 401.
-      throw backendError;
+  try {
+    const result = await routeMCPCall<T>(agent, tool, params, {
+      preferBackend: !isDevMockMode(),
+      fallbackToMock: isDevMockMode(),
+      devLogging: true,
+      backendCaller: async (
+        ...args: Parameters<typeof backendCaller>
+      ): Promise<unknown> => {
+        try {
+          return await backendCaller(...args);
+        } catch (error) {
+          backendError = error;
+          throw error;
+        }
+      },
+    });
+
+    // Router returned an error — propagate as APIError
+    if (result.source === "error") {
+      ledgerErr =
+        backendError instanceof Error
+          ? backendError.message
+          : result.error;
+      if (backendError instanceof APIError) {
+        // Original status preserved (G8-05) — 401 stays 401.
+        throw backendError;
+      }
+      throw new APIError(
+        result.error ?? `Tool ${agent}.${tool} failed`,
+        500,
+      );
     }
-    throw new APIError(
-      result.error ?? `Tool ${agent}.${tool} failed`,
-      500,
+
+    // source is "backend" or "mock" — data is valid
+    ledgerOk = true;
+    return result.data;
+  } catch (error) {
+    ledgerOk = false;
+    ledgerErr =
+      error instanceof Error ? error.message : String(error);
+    throw error;
+  } finally {
+    currentLabel = prevLabel;
+    recordLedger(
+      agent,
+      tool,
+      params,
+      ledgerOk ? "ok" : "error",
+      Math.round(performance.now() - startedAt),
+      ledgerErr,
     );
   }
-
-  // source is "backend" or "mock" — data is valid
-  return result.data;
 }
 
 /**

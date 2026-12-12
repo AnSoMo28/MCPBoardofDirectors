@@ -193,12 +193,11 @@ export function CulturalResonanceMap({
         </div>
       </header>
 
-      {/* SVG Chart */}
+      {/* SVG Chart — G68·D5: sin width/height fijos (fluido por CSS);
+          en móvil se encoge con el panel, sin cortarse. */}
       <svg
         className="cultural-resonance-map__svg"
         viewBox={`0 0 ${width} ${height}`}
-        width={width}
-        height={height}
         role="img"
         aria-label={`Mapa de resonancia con ${scores.length} eventos`}
       >

@@ -1,5 +1,5 @@
 // src/shared/components/layout/BackToTop.tsx
-// ═══════════════════════════════════════════════════════════
+// ═════════════════════════════════════════════════════════
 // BackToTop — flecha de retorno inmediato (G66·D7)
 //
 // El propietario la pidió en TODAS las páginas: "la que me lleva de la
@@ -14,8 +14,16 @@
 // componente SÍ existía y montaba, pero su umbral de 640px exigía
 // bajar ~1.5 pantallas para que apareciera — en páginas cortas jamás
 // llegaba a verse. Cura: umbral 320px (media pantalla: aparece al
-// primer vistazo de scroll) + z-index 70 en el CSS (por encima de
-// los overlays del layout, bajo los modales z-90).
+// primer vistazo de scroll) + z-index 70 en el CSS.
+//
+// G68·D2 — TERCER reporte: "sigo sin ver la flechita". Causa raíz
+// REAL encontrada esta ronda: estaba pintada en left:24 (esquina
+// inferior IZQUIERDA), un rincón donde nadie mira y que además
+// compite con overlays; el usuario la espera CERCA DEL CHAT ("puede
+// estar cerca del de chat, menos llamativo, solo para facilidad").
+// Cura: columna derecha — bottom: 96px (encima del FAB del chat,
+// que vive en bottom:24 right:24), right: 24px, 44px, tono tenue
+// (borde hairline, sin relleno) — discreta, como se pidió.
 // ═══════════════════════════════════════════════════════════════
 
 import { useEffect, useState } from "react";

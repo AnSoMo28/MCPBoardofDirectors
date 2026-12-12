@@ -157,6 +157,14 @@ const CostosPage = lazy(() =>
     default: m.CostosPage,
   })),
 );
+// G68·D1 (ADR-G68-01): la BITÁCORA DE EJECUCIÓN — la línea de
+// ejecución de toda la plataforma (modal/chat/panel/page), persistida
+// y hash-encadenada. ADMIN: lectura de los recibos del operador.
+const BitacoraEjecucionPanel = lazy(() =>
+  import("@/features/dashboard/BitacoraEjecucionPanel").then((m) => ({
+    default: m.BitacoraEjecucionPanel,
+  })),
+);
 // Operations
 const OperationsDashboard = lazy(() => import("@/features/operations/OperationsDashboard"));
 
@@ -255,6 +263,18 @@ export const router = createBrowserRouter([
           <ErrorBoundary level="route">
             <PermissionGate roles={["ADMIN", "JUNTA"]}>
               <CostosPage />
+            </PermissionGate>
+          </ErrorBoundary>
+        ),
+      },
+      {
+        // G68·D1: la bitácora de ejecución — ADMIN (la línea de
+        // ejecución: trazable, contable, medible).
+        path: "admin/bitacora",
+        element: (
+          <ErrorBoundary level="route">
+            <PermissionGate roles={["ADMIN"]}>
+              <BitacoraEjecucionPanel />
             </PermissionGate>
           </ErrorBoundary>
         ),
