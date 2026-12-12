@@ -274,11 +274,13 @@ function CapacityRing({
         strokeDashoffset={fillOffset}
         className="ag-programs__cap-ring-fill"
       />
-      {/* Churn ghost */}
+      {/* Churn ghost — G67·D5: cx/cy 30,30 eran coordenadas huérfanas del
+          viejo viewBox 60; con viewBox 100 el aro se dibujaba desplazado
+          arriba-izquierda y NO encerraba al número. Centro real: 50,50. */}
       {churnPct > 0.1 && (
         <circle
-          cx="30"
-          cy="30"
+          cx="50"
+          cy="50"
           r={r}
           fill="none"
           stroke="rgba(255,255,255,0.08)"
@@ -288,10 +290,11 @@ function CapacityRing({
           className="ag-programs__cap-ring-ghost"
         />
       )}
-      {/* Center percentage */}
+      {/* Center percentage — G67·D5: número y % centrados como bloque
+          dentro del aro (45/58 sobre viewBox 100, dominical central). */}
       <text
         x="50"
-        y="42"
+        y="46"
         textAnchor="middle"
         dominantBaseline="central"
         className="ag-programs__cap-ring-pct"
@@ -300,7 +303,7 @@ function CapacityRing({
       </text>
       <text
         x="50"
-        y="68"
+        y="62"
         textAnchor="middle"
         className="ag-programs__cap-ring-label"
       >

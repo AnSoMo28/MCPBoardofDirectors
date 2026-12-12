@@ -9,7 +9,7 @@
 
 import { useMemo, useState, useEffect, useRef } from "react";
 import {
-  BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip,
+  BarChart, Bar, XAxis, YAxis,
   ResponsiveContainer, Cell,
 } from "recharts";
 import { formatCurrency, cn } from "@/shared/lib/utils";
@@ -18,7 +18,7 @@ import { useReducedMotion } from "@/shared/hooks/useReducedMotion";
 import { motion, useInView } from "framer-motion";
 import { Card } from "@/shared/components/ui/Card";
 import {
-  CHART, CHART_PALETTE, TOOLTIP_STYLE, AXIS_TICK,
+  CHART_PALETTE, AXIS_TICK,
 } from "@/shared/lib/chartTheme";
 import type { RevenueSourceData } from "../types";
 import './RevenueChart.css';
@@ -76,51 +76,6 @@ function useAnimatedCounter(target: number, duration = 1200) {
   return { value, ref };
 }
 
-/* ══════════════════════════════════════════════════════════
-   Custom tooltip
-   ══════════════════════════════════════════════════════════ */
-
-function SourcesTooltip({
-  active,
-  payload,
-}: {
-  active?: boolean;
-  payload?: Array<{ value: number; payload: RevenueSourceData }>;
-}) {
-  if (!active || !payload?.length) return null;
-  const entry = payload[0];
-  return (
-    <div
-      style={{
-        ...TOOLTIP_STYLE,
-        padding: "12px 16px",
-        borderRadius: 12,
-        boxShadow: "0 8px 32px rgba(0,0,0,0.4)",
-      }}
-    >
-      <p
-        style={{
-          fontWeight: 600,
-          marginBottom: 4,
-          color: CHART.tooltipText,
-          fontFamily: "var(--font-ui)",
-        }}
-      >
-        {entry.payload.source}
-      </p>
-      <p
-        style={{
-          fontFamily: "var(--font-mono)",
-          fontSize: 14,
-          fontWeight: 600,
-          color: CHART.tooltipText,
-        }}
-      >
-        {formatCurrency(entry.value)}
-      </p>
-    </div>
-  );
-}
 
 /* ══════════════════════════════════════════════════════════
    Main Component
@@ -198,11 +153,6 @@ export function RevenueChart({ data }: RevenueChartProps) {
                   : { top: 4, right: 32, left: 8, bottom: 0 }
               }
             >
-              <CartesianGrid
-                strokeDasharray="3 3"
-                stroke={CHART.gridStroke}
-                horizontal={false}
-              />
               <XAxis
                 type="number"
                 axisLine={false}
@@ -226,7 +176,6 @@ export function RevenueChart({ data }: RevenueChartProps) {
                 }}
                 width={isMobile ? 100 : 180}
               />
-              <Tooltip content={<SourcesTooltip />} />
               <Bar
                 dataKey="amount"
                 name="Ingresos"

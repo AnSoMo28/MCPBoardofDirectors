@@ -9,19 +9,29 @@
 //
 // Patrón: rec-back-to-top (G60·P5) elevado a componente compartido.
 // Estética: castillo-modal-light (la familia del login — G66·D2).
-// ═══════════════════════════════════════════════════════════
+//
+// G67·D3 — el propietario reportó "tampoco agregaste la flecha": el
+// componente SÍ existía y montaba, pero su umbral de 640px exigía
+// bajar ~1.5 pantallas para que apareciera — en páginas cortas jamás
+// llegaba a verse. Cura: umbral 320px (media pantalla: aparece al
+// primer vistazo de scroll) + z-index 70 en el CSS (por encima de
+// los overlays del layout, bajo los modales z-90).
+// ═══════════════════════════════════════════════════════════════
 
 import { useEffect, useState } from "react";
 import { ArrowUp } from "lucide-react";
 import { Button } from "@/shared/components/ui";
 import "./BackToTop.css";
 
+const APPEAR_AFTER_PX = 320;
+
 export function BackToTop() {
   const [visible, setVisible] = useState(false);
 
   useEffect(() => {
     // G58·fixR3 — el scroll vive en el DOCUMENTO: window.scrollY es la fuente.
-    const onScroll = () => setVisible(window.scrollY > 640);
+    // G67·D3 — umbral 320px: la flecha aparece a la media pantalla, no tras 640.
+    const onScroll = () => setVisible(window.scrollY > APPEAR_AFTER_PX);
     onScroll();
     window.addEventListener("scroll", onScroll, { passive: true });
     return () => window.removeEventListener("scroll", onScroll);
