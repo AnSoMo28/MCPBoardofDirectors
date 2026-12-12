@@ -1,0 +1,190 @@
+From 5113dfe59c2e1bad187e856105ad7d2b49e9d994 Mon Sep 17 00:00:00 2001
+From: Z User <z@container>
+Date: Wed, 11 Nov 2026 16:33:59 +0000
+Subject: =?UTF-8?q?chore(B6.1-frontend):=20crema=20=E2=80=94=20hardening?=
+ =?UTF-8?q?=20de=20los=20defectos=20QA=20de=200001?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Dos defectos de calidad introducidos por el propio B6, detectados por el
+usuario ANTES del push (la razón de ser de verificar siempre):
+
+1) build warnings CSS (2 × 'Unexpected token Delim(*)') — INTRODUCIDOS:
+   baseline 74491e3 = 0 warnings; post-0001 = 2. Causa: los fixtures de la
+   suite de regresión citan la clase en su forma compacta real
+   (text-[var(--color-*)]) y Tailwind v4 escanea .ts/.tsx como candidatos
+   de clase → genera utility CSS inválida para tokens que son PROSA de
+   migración, no clases. Fix: '​@import "tailwindcss" source(".")' +
+   '@source not "../tools"' — el escaneo de contenido se limita a src/
+   (donde viven los componentes que USAN utilities); las herramientas de
+   governance contienen la sintaxis que POLICIAN, no la que usan.
+   Verificado: 0 warnings · build ✓ 18.6s.
+
+2) fuga del VI dentro de vitest — el import estático de la librería se
+   hoistea POR ENCIMA del 'process.env.VI14_NO_MAIN = "1"' → el gate
+   llega tarde → main() corre COMPLETO dentro del runner (el reporte
+   entero en el stdout de vitest, +2.7s). Fix: import() dinámico dentro de
+   beforeAll, DESPUÉS de armar el flag — el único shape que garantiza el
+   orden. Verificado: suite 665ms (antes 2158ms) · 9/9 · sin fuga.
+
+Números autoritativos del VI v3.3.0 (los intermedios de los mensajes
+anteriores eran de corridas a mitad de build-out — ignorar):
+  defined=903 · varRefs=9082 · dynamicRefs=3 · fragmentRefs=759
+  undefinedVar=0 · bareMentions=0 · definedUnused=755
+  CSS side: 22280 var() reads · 6278 con fallback · 0 phantoms
+  dynámicos: --gca-→14 · --gcn-→15 · --color-→91 tokens concretos
+
+GATES: build 0 warnings ✓ · VI ALL CLEAR (exit 0) ✓ · 9/9 en 665ms ✓ ·
+tsc 0 ✓ · vitest 464P/6F pre-existentes ✓
+---
+ .../frontend/src/styles/globals.css           | 11 +++-
+ .../verify-integration.check3.test.ts         | 54 ++++++++++++-------
+ 2 files changed, 44 insertions(+), 21 deletions(-)
+
+diff --git a/club-platform-castillo_country_club/frontend/src/styles/globals.css b/club-platform-castillo_country_club/frontend/src/styles/globals.css
+index da131ab..1437cf5 100644
+--- a/club-platform-castillo_country_club/frontend/src/styles/globals.css
++++ b/club-platform-castillo_country_club/frontend/src/styles/globals.css
+@@ -175,7 +175,16 @@
+  *     tokens exist (--radius-xl/--radius-lg). Tokenized.
+  */
+ 
+-@import "tailwindcss";
++@import "tailwindcss" source(".");
++
++/* B6-QA: los fixtures del check-3 usan la forma compacta real de la clase
++ * ("text-[var(--color-*)]") SOLO como string de prueba del masker — Tailwind
++ * v4 escanea .ts/.tsx como candidatos y genera utility CSS inválida para
++ * ambos. source() define la raíz de contenido (aquí: el propio src/, donde
++ * viven los componentes que realmente USAN utilities); las herramientas de
++ * governance (tools/, scripts/) contienen la sintaxis que POLICIAN, no la
++ * que usan — nunca deben generar CSS. */
++@source not "../tools";
+ 
+ 
+ /* ═══════════════════════════════════════════════════════════════
+diff --git a/club-platform-castillo_country_club/frontend/tools/__tests__/verify-integration.check3.test.ts b/club-platform-castillo_country_club/frontend/tools/__tests__/verify-integration.check3.test.ts
+index c5939e6..c3197c6 100644
+--- a/club-platform-castillo_country_club/frontend/tools/__tests__/verify-integration.check3.test.ts
++++ b/club-platform-castillo_country_club/frontend/tools/__tests__/verify-integration.check3.test.ts
+@@ -2,7 +2,7 @@
+  * VI check-3 detector regression suite (B6 · VI-16/VI-17).
+  *
+  * The detector stopped flagging noise so the REAL debt became visible:
+- *   - 27 migration comments ("// [x] text-[var(--color-*)] → CSS") — masked
++ *   - 27 migration comments ("// [x] text-[ var(--color-*) ] → CSS") — masked
+  *   - 4 template-literal prefixes var(--gca-${…}) — family-verified, wired
+  *   - BEM fragments ("--approval" in borderClass) — class suffix, not token
+  *   - style-object keys / setProperty sites — WRITES, definitions not reads
+@@ -11,20 +11,34 @@
+  *     (the 49-token/713-use debt the check had never looked at)
+  *
+  * Import gate: VI14_NO_MAIN=1 (the B4 convention) keeps main() from
+- * running while importing as a library.
++ * running while importing as a library. The import is DYNAMIC and happens
++ * AFTER the flag is set — a static import is hoisted above any
++ * process.env assignment, so the gate flag would arrive too late and the
++ * full CLI scan (2.7s + a complete report on stdout) would run inside the
++ * test runner. Dynamic import is the only shape that guarantees ordering.
+  */
+-import { describe, expect, it } from "vitest";
++import { beforeAll, describe, expect, it } from "vitest";
+ 
+-process.env.VI14_NO_MAIN = "1";
+-// Direct relative path to the script — tools/ compiles under
+-// tsconfig.node.json (allowImportingTsExtensions: true, same as
+-// architecture-guardian.ts), and vitest transforms it on the fly.
+-import { stripLine, collectJsWrittenTokens } from "../../../scripts/verify-integration.ts";
++type ViLib = {
++  stripLine: (line: string, state: { inBlock: boolean }) => string;
++  collectJsWrittenTokens: (tsFiles: string[], cssFiles: string[]) => Set<string>;
++};
++
++let vi: ViLib;
++
++beforeAll(async () => {
++  process.env.VI14_NO_MAIN = "1";
++  // Direct relative path to the script — tools/ compiles under
++  // tsconfig.node.json (allowImportingTsExtensions: true, same as
++  // architecture-guardian.ts), and vitest transforms it on the fly.
++  // Dynamic (post-flag) so the library gate is already armed on load.
++  vi = (await import("../../../scripts/verify-integration.ts")) as ViLib;
++});
+ 
+ describe("stripLine (VI-16 comment masker)", () => {
+   it("masks line comments, keeps code before them", () => {
+     const st = { inBlock: false };
+-    expect(stripLine("const a = 1; // var(--color-x)", st)).toBe("const a = 1; ");
++    expect(vi.stripLine("const a = 1; // var(--color-x)", st)).toBe("const a = 1; ");
+     expect(st.inBlock).toBe(false);
+   });
+ 
+@@ -33,37 +47,37 @@ describe("stripLine (VI-16 comment masker)", () => {
+     // masked output may keep leading indentation (the detector's
+     // `if (!code) continue` treats whitespace-only as masked anyway);
+     // what matters is that NO token text survives.
+-    expect(stripLine("    // [x] font-[family-name:var(--font-*)] → CSS", st).trim()).toBe("");
+-    expect(stripLine("/* block start", st)).toBe("");
++    expect(vi.stripLine("    // [x] font-[family-name:var(--font-*)] → CSS", st).trim()).toBe("");
++    expect(vi.stripLine("/* block start", st)).toBe("");
+     expect(st.inBlock).toBe(true);
+-    expect(stripLine(" * [x] text-[var(--color-pearl)] → var(--color-silver-100)", st)).toBe("");
+-    expect(stripLine(" */", st)).toBe("");
++    expect(vi.stripLine(" * [x] text-[var(--color-pearl)] → var(--color-silver-100)", st)).toBe("");
++    expect(vi.stripLine(" */", st)).toBe("");
+     expect(st.inBlock).toBe(false);
+   });
+ 
+   it("resumes code after a same-line block comment closes", () => {
+     const st = { inBlock: false };
+-    expect(stripLine("const b = 2; /* c */ const d = 3;", st)).toBe("const b = 2;  const d = 3;");
++    expect(vi.stripLine("const b = 2; /* c */ const d = 3;", st)).toBe("const b = 2;  const d = 3;");
+   });
+ 
+   it("keeps string literals intact (refs inside them stay visible)", () => {
+     const st = { inBlock: false };
+-    expect(stripLine('  borderClass: "--approval",', st)).toBe('  borderClass: "--approval",');
+-    expect(stripLine('  expect(t.color).toContain("var(--color-");', st)).toBe(
++    expect(vi.stripLine('  borderClass: "--approval",', st)).toBe('  borderClass: "--approval",');
++    expect(vi.stripLine('  expect(t.color).toContain("var(--color-");', st)).toBe(
+       '  expect(t.color).toContain("var(--color-");',
+     );
+   });
+ 
+   it("normalizes CRLF without changing masking", () => {
+     const st = { inBlock: false };
+-    expect(stripLine("const a = 1;\r", st)).toBe("const a = 1;");
++    expect(vi.stripLine("const a = 1;\r", st)).toBe("const a = 1;");
+   });
+ 
+   it("does not treat // inside a string as a comment (strings survive wholesale)", () => {
+     const st = { inBlock: false };
+     // url("data:image/svg+xml,...") style payloads never contain // here,
+     // but if they did the string guard skips them instead of truncating.
+-    expect(stripLine('const u = "a//b"; const v = 1;', st)).toBe('const u = "a//b"; const v = 1;');
++    expect(vi.stripLine('const u = "a//b"; const v = 1;', st)).toBe('const u = "a//b"; const v = 1;');
+   });
+ });
+ 
+@@ -88,7 +102,7 @@ describe("collectJsWrittenTokens (VI-17 definition sites)", () => {
+         'borderClass: "--approval",',
+       ].join("\n"),
+     });
+-    const written = collectJsWrittenTokens([`${dir}/comp.tsx`], []);
++    const written = vi.collectJsWrittenTokens([`${dir}/comp.tsx`], []);
+     expect(written.has("--stagger-i")).toBe(true);
+     expect(written.has("--dtabs-ix")).toBe(true);
+     expect(written.has("--ghost-key")).toBe(false);
+@@ -100,7 +114,7 @@ describe("collectJsWrittenTokens (VI-17 definition sites)", () => {
+     const dir = mk({
+       "s.css": "@property --spin-dur { syntax: '<length>'; inherits: false; }\n.g { animation: var(--spin-dur); }",
+     });
+-    const written = collectJsWrittenTokens([], [`${dir}/s.css`]);
++    const written = vi.collectJsWrittenTokens([], [`${dir}/s.css`]);
+     expect(written.has("--spin-dur")).toBe(true);
+   });
+ });
+-- 
+2.47.3
+

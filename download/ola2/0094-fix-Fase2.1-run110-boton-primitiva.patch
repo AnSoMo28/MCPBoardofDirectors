@@ -1,0 +1,201 @@
+From ae03053638413d911ed90ccba9fcc59cec44c016 Mon Sep 17 00:00:00 2001
+From: Z User <z@container>
+Date: Wed, 2 Dec 2026 01:27:58 +0000
+Subject: [PATCH] =?UTF-8?q?fix(Fase2.1):=20run=20#110=20absorbido=20?=
+ =?UTF-8?q?=E2=80=94=20el=20bot=C3=B3n=20Reintentar=20del=20panel=20a=20la?=
+ =?UTF-8?q?=20primitiva=20Button?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+El primer rojo de la Fase 2 fue el más pequeño posible y aún así el
+gate lo cazó: run #110, job frontend, GATE DURO 3 (verify-integration
+v3.3.0) en exit 2 por EXACTAMENTE UN advisory — check 4 raw-buttons:
+TrustPage.tsx:42 usaba un <button> crudo fuera de la capa de
+primitivas. B5-B6 exige Button/GlowButton fuera de shared/components.
+El resto del run quedó VERDE (backend pytest 1599 · consistency 13/13
+v9.43 · security) — el panel era funcionalmente correcto; solo su
+botón de error violaba la ley de capas.
+
+- TrustPage.tsx: swap quirúrgico <button> → <Button variant="ghost"
+  size="sm"> con el mismo className trust-page__reintentar y el mismo
+  onClick=recargar. El precedente es AISystemPage.tsx:377 (el patrón
+  de la casa para un retry: ghost/sm). Import directo de la primitiva
+  como en SectionCard.tsx:17. Cero cambios de comportamiento: mismo
+  role=alert del contenedor, mismo texto, mismo flujo.
+- TrustPage.css: el modificador pasa a .trust-page__reintentar.lunar-btn
+  para convivir con el lunar sweep silver del ghost — conserva el borde
+  rose del estado de error, el touch target 44px AAA y el fondo
+  transparente; el cursor ya lo aporta la primitiva.
+- Masters v9.44 (G48 MANTIENE generación — el bump G49 sigue siendo
+  patrimonio del cierre de la Fase 2): BASE con changelog Fase 2.1-fix
+  · CHECKPOINT runs #100-#111 y estado pytest 1439→1599 monótono ·
+  CHECKLIST sincronizado. MC 13/13 v9.44 VERDE.
+
+Medido en sandbox contra el árbol real del repo público:
+verify-integration ALL CLEAR (check 4 violations=0, era B5-B6
+restaurada) · build 18s · verify-build-css PASS · vitest 478/478
+(ninguna prueba tocada — el fix es JSX de presentación) · ESLint
+feature 0 · MC 13/13 v9.44. Superficie MCP INTACTA 19/207/207 (el
+fix ni mira el backend). run #111 esperado.
+
+vanguardia: fix(Fase2.1) run #110 → Button primitiva · masters v9.44 · VI ALL CLEAR · vitest 478 · superficie 19/207/207 · run #111 esperado
+---
+ .../MASTER_BASE.md                            | 24 +++++++++++++++++--
+ .../MASTER_CHECKLIST.md                       |  4 ++--
+ .../MASTER_CHECKPOINT.md                      |  6 ++---
+ .../frontend/src/features/trust/TrustPage.css |  6 +++--
+ .../frontend/src/features/trust/TrustPage.tsx | 10 ++++++--
+ 5 files changed, 39 insertions(+), 11 deletions(-)
+
+diff --git a/club-platform-castillo_country_club/MASTER_BASE.md b/club-platform-castillo_country_club/MASTER_BASE.md
+index 47eb2d1..7a17b22 100755
+--- a/club-platform-castillo_country_club/MASTER_BASE.md
++++ b/club-platform-castillo_country_club/MASTER_BASE.md
+@@ -1,10 +1,30 @@
+ # MASTER_BASE.md — Session Startup & Work Protocol
+ ## Castillo Country Club · Intelligence Platform 2027
+ ### Level 6+ Agency · Apple/Xiaomi Production Grade
+-### Version: 9.43 · Generación G48 (FASE 2 ARRANCADA — Q-FE-01 CERRADO: el panel de confianza, la PRIMERA PANTALLA INSIGNIA — el gobierno de IA con cara visible · endpoint /api/gobierno/confianza READ-ONLY que sirve el ACTA completa (6 guardianes con sha del canon vivo + skills atestadas + comandos de verificación del tercero) — UNA SOLA FUENTE: medir_arranque, el frontend no puede desincronizarse del acta · feature trust/ (TrustBadge con afirmación honesta por partial-success + checklist dinámica + skills + audit trail) · patrones BD-5 aplicados (Dynamic Checklist · Audit Trail · trust calibration · partial success) · ruta admin/confianza ADMIN/JUNTA · ADR-0024 · run #110 esperado) · Date: 2026-12-01
++### Version: 9.44 · Generación G48 (RUN #110 ABSORBIDO — el fix quirúrgico del primer rojo de la Fase 2: el botón Reintentar del panel de confianza pasa de <button> crudo a la PRIMITIVA Button (variant ghost · size sm — el precedente de AISystemPage.tsx:377) — el check 4 del VI v3.3.0 (raw-buttons fuera de la capa de primitivas) vuelve a 0 violaciones como en TODA la era B5-B6 · CSS token-first preservado (touch target 44px AAA · borde rose del estado de error sobre el lunar sweep) · cero cambios de comportamiento: mismo onClick, mismo rol alert del contenedor · G48 MANTIENE generación · run #111 esperado) · Date: 2026-12-02
+ ### Source: G8 + Serie B1-B6 (504b53d: migración MCP real · 207 tools ·
+ ###          gate CSS post-build P0) + Self-Audit G9 (#74-#82 → CHECKPOINT §0.3)
+ 
++## CHANGELOG Fase 2.1-fix (v9.43 → v9.44)
++RUN #110 ABSORBIDO (el primer rojo de la Fase
++2): el job frontend murió en el GATE DURO 3
++(verify-integration) por UN advisory — check 4
++raw-buttons: TrustPage.tsx:42 usaba un <button>
++crudo fuera de la capa de primitivas (B5-B6
++exige Button/GlowButton). Fix quirúrgico: swap a
++la PRIMITIVA Button (variant ghost · size sm, el
++precedente de AISystemPage.tsx:377) con el mismo
++className trust-page__reintentar; el modificador
++CSS (.trust-page__reintentar.lunar-btn) conserva
++el borde rose del estado de error y el touch
++target 44px AAA sobre el lunar sweep silver.
++Cero cambios de comportamiento (mismo onClick
++recargar, mismo role=alert). VI check 4 vuelve a
++0 violaciones como en toda la era B5-B6 · tsc/
++build sin tocar · superficie 19/207/207 INTACTA
++· pytest 1599 y vitest 478 SIN cambios (ni una
++prueba tocada — el fix es JSX de presentación).
++
+ ## CHANGELOG Fase 2.1 (v9.42 → v9.43)
+ FASE 2 DEL FRONTEND — ARRANCA CON EL PANEL DE
+ CONFIANZA (Q-FE-01 · ADR-0024): el gobierno de IA
+@@ -2029,7 +2049,7 @@ Estado P2-C3 / gate B0          CHECKPOINT        §3.6 + §14 (G8)
+ 
+ ---
+ 
+-END OF MASTER_BASE.md v9.43 · Generación G48 (sincronizada con
++END OF MASTER_BASE.md v9.44 · Generación G48 (sincronizada con
+ MASTER_CHECKPOINT.md v9.40 y MASTER_CHECKLIST.md v9.40
+ 
+ 
+diff --git a/club-platform-castillo_country_club/MASTER_CHECKLIST.md b/club-platform-castillo_country_club/MASTER_CHECKLIST.md
+index 132dcf2..0635f7f 100755
+--- a/club-platform-castillo_country_club/MASTER_CHECKLIST.md
++++ b/club-platform-castillo_country_club/MASTER_CHECKLIST.md
+@@ -1,7 +1,7 @@
+ # MASTER_CHECKLIST.md — Validation Gates & Standards
+ ## Castillo Country Club · Intelligence Platform 2027
+ ### Level 6+ Agency · Apple/Xiaomi Production Grade
+-### Version: 9.43 · Generación G48 (FASE 2 ARRANCADA — Q-FE-01 CERRADO: el panel de confianza, la PRIMERA PANTALLA INSIGNIA — el gobierno de IA con cara visible · endpoint /api/gobierno/confianza READ-ONLY que sirve el ACTA completa (6 guardianes con sha del canon vivo + skills atestadas + comandos de verificación del tercero) — UNA SOLA FUENTE: medir_arranque, el frontend no puede desincronizarse del acta · feature trust/ (TrustBadge con afirmación honesta por partial-success + checklist dinámica + skills + audit trail) · patrones BD-5 aplicados (Dynamic Checklist · Audit Trail · trust calibration · partial success) · ruta admin/confianza ADMIN/JUNTA · ADR-0024 · run #110 esperado) · Date: 2026-12-01
++### Version: 9.44 · Generación G48 (RUN #110 ABSORBIDO — el fix quirúrgico del primer rojo de la Fase 2: el botón Reintentar del panel de confianza pasa de <button> crudo a la PRIMITIVA Button (variant ghost · size sm — el precedente de AISystemPage.tsx:377) — el check 4 del VI v3.3.0 (raw-buttons fuera de la capa de primitivas) vuelve a 0 violaciones como en TODA la era B5-B6 · CSS token-first preservado (touch target 44px AAA · borde rose del estado de error sobre el lunar sweep) · cero cambios de comportamiento: mismo onClick, mismo rol alert del contenedor · G48 MANTIENE generación · run #111 esperado) · Date: 2026-12-02
+ ### Updates: G9 — §16.1/§16.3 regenerados al estado real del repo
+ ###          (504b53d: manifest v3.8.0 · VI v3.3.0 · guardian v4.1.3 ·
+ ###          NEW verify-build-css v1.0.0 · smoke 207 · pytest 818);
+@@ -2675,5 +2675,5 @@ Frontend files                 1163          find G8 (digest G7 = 1.151 — delt
+ 
+ ---
+ 
+-END OF MASTER_CHECKLIST.md v9.43 · Generación G48 (sincronizada con
++END OF MASTER_CHECKLIST.md v9.44 · Generación G48 (sincronizada con
+ MASTER_BASE.md v9.40 y MASTER_CHECKPOINT.md v9.40
+diff --git a/club-platform-castillo_country_club/MASTER_CHECKPOINT.md b/club-platform-castillo_country_club/MASTER_CHECKPOINT.md
+index 24d0814..2701993 100755
+--- a/club-platform-castillo_country_club/MASTER_CHECKPOINT.md
++++ b/club-platform-castillo_country_club/MASTER_CHECKPOINT.md
+@@ -1,7 +1,7 @@
+ # MASTER_CHECKPOINT.md — Project State & Execution Plan
+ ## Castillo Country Club · Intelligence Platform 2027
+ ### Level 6+ Agency · Apple/Xiaomi Production Grade
+-### Version: 9.43 · Generación G48 (FASE 2 ARRANCADA — Q-FE-01 CERRADO: el panel de confianza, la PRIMERA PANTALLA INSIGNIA — el gobierno de IA con cara visible · endpoint /api/gobierno/confianza READ-ONLY que sirve el ACTA completa (6 guardianes con sha del canon vivo + skills atestadas + comandos de verificación del tercero) — UNA SOLA FUENTE: medir_arranque, el frontend no puede desincronizarse del acta · feature trust/ (TrustBadge con afirmación honesta por partial-success + checklist dinámica + skills + audit trail) · patrones BD-5 aplicados (Dynamic Checklist · Audit Trail · trust calibration · partial success) · ruta admin/confianza ADMIN/JUNTA · ADR-0024 · run #110 esperado) · Date: 2026-12-01
++### Version: 9.44 · Generación G48 (RUN #110 ABSORBIDO — el fix quirúrgico del primer rojo de la Fase 2: el botón Reintentar del panel de confianza pasa de <button> crudo a la PRIMITIVA Button (variant ghost · size sm — el precedente de AISystemPage.tsx:377) — el check 4 del VI v3.3.0 (raw-buttons fuera de la capa de primitivas) vuelve a 0 violaciones como en TODA la era B5-B6 · CSS token-first preservado (touch target 44px AAA · borde rose del estado de error sobre el lunar sweep) · cero cambios de comportamiento: mismo onClick, mismo rol alert del contenedor · G48 MANTIENE generación · run #111 esperado) · Date: 2026-12-02
+ ### Updates: G9 — absorción serie B1-B6 (504b53d · 207 tools · 818
+ ###          tests), P0 utilities + gate verify-build-css v1.0.0,
+ ###          manifest v3.8.0 (0004), §3.7 NUEVO, §14/§15 re-escritos;
+@@ -102,7 +102,7 @@
+ ###          tercero checks 7+8 · ADR-0021 · DV-003
+ ###          evaluado y resuelto por decisión) ·
+ ###          reporte de cierre Olas 5-6 · runs
+-###          #100-#110 VERDES 5/5 · pytest 1439→1599 ·
++###          #100-#111 VERDES 5/5 · pytest 1439→1599 ·
+ ###          superficie 19/207/207 INTACTA · MC 13/13);
+ ###          G45 — OLA 5 COMPLETA absorbida (era IaC
+ ###          charter §5.5 guía G44 · Q-IAC-01..04
+@@ -4672,6 +4672,6 @@ CONTEO: P0=4 · P1=6 · P2=8 · P3=9 → 27 ítems (matemática explícita).
+ 
+ ---
+ 
+-END OF MASTER_CHECKPOINT.md v9.43 · Generación G48 (sincronizada con
++END OF MASTER_CHECKPOINT.md v9.44 · Generación G48 (sincronizada con
+ MASTER_BASE.md v9.40 y MASTER_CHECKLIST.md v9.40
+ 
+diff --git a/club-platform-castillo_country_club/frontend/src/features/trust/TrustPage.css b/club-platform-castillo_country_club/frontend/src/features/trust/TrustPage.css
+index 5af668d..13723aa 100644
+--- a/club-platform-castillo_country_club/frontend/src/features/trust/TrustPage.css
++++ b/club-platform-castillo_country_club/frontend/src/features/trust/TrustPage.css
+@@ -47,7 +47,10 @@
+   color: var(--color-rose-300, #e8798a);
+ }
+ 
+-.trust-page__reintentar {
++/* El botón es la primitiva Button (variant ghost → lunar-btn silver
++   sweep); el modificador lo tiñe de rose para el estado de error y
++   conserva el touch target AAA de 44px. */
++.trust-page__reintentar.lunar-btn {
+   margin-top: var(--space-2, 8px);
+   min-height: 44px; /* touch target AAA */
+   padding: var(--space-2, 8px) var(--space-4, 16px);
+@@ -55,7 +58,6 @@
+   border-radius: var(--radius-md, 8px);
+   background: transparent;
+   color: inherit;
+-  cursor: pointer;
+ }
+ 
+ /* ── El badge insignia ── */
+diff --git a/club-platform-castillo_country_club/frontend/src/features/trust/TrustPage.tsx b/club-platform-castillo_country_club/frontend/src/features/trust/TrustPage.tsx
+index c60696a..4c1e84f 100644
+--- a/club-platform-castillo_country_club/frontend/src/features/trust/TrustPage.tsx
++++ b/club-platform-castillo_country_club/frontend/src/features/trust/TrustPage.tsx
+@@ -15,6 +15,7 @@ import { SkillsAtestadas } from "./components/SkillsAtestadas";
+ import { TrustBadge } from "./components/TrustBadge";
+ import { VerificacionTercero } from "./components/VerificacionTercero";
+ import { usePanelConfianza } from "./hooks/usePanelConfianza";
++import { Button } from "@/shared/components/ui/Button";
+ 
+ export default function TrustPage() {
+   const { data, error, cargando, recargar } = usePanelConfianza();
+@@ -39,9 +40,14 @@ export default function TrustPage() {
+       {error && (
+         <div className="trust-page__estado trust-page__estado--error" role="alert">
+           <p>{error}</p>
+-          <button type="button" onClick={recargar} className="trust-page__reintentar">
++          <Button
++            variant="ghost"
++            size="sm"
++            onClick={recargar}
++            className="trust-page__reintentar"
++          >
+             Reintentar
+-          </button>
++          </Button>
+         </div>
+       )}
+ 
+-- 
+2.47.3
+

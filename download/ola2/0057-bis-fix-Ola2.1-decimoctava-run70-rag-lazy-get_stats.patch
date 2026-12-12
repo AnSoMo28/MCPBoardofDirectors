@@ -1,0 +1,152 @@
+From 35bd266d422650f527067cb0f4aac695365cb5ca Mon Sep 17 00:00:00 2001
+From: Castillo AI <ai@castillo.cr>
+Date: Mon, 23 Nov 2026 17:16:55 +0000
+Subject: [PATCH] =?UTF-8?q?fix(Ola2.1-decimoctava-bis):=20get=5Fstats()=20?=
+ =?UTF-8?q?jam=C3=A1s=20construye=20el=20RAG=20=E2=80=94=20run=20#70=20roo?=
+ =?UTF-8?q?t=20cause?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Causa raíz (run #70 + re-run, determinística): get_stats() tocaba la
+property lazy self.rag → _build_rag_service() → SentenceTransformer
+(bge-m3) → descarga REAL 2.27 GB del HF Hub en el runner (>30s sin
+cache ni token) → pytest-timeout 30s del pyproject → ROJO. En el
+primer run la descarga explotó a medias (OSError) y el except del
+merge lo tragó (3/4); en el re-run con cache parcial tardó >30s y
+mató el test por timeout (0/4 del stats). Mi validación local era
+verde por el modelo cacheado del sandbox + --timeout=120 — lección:
+validar la condición runner (HF sin cache) del camino del código.
+
+Fix (patrón W-2b ya existente en rag_service_ready): get_stats()
+usa rag_service_ready — merge de rag stats SOLO si el pipeline YA fue
+construido; una lectura de metadatos jamás dispara el build ni una
+descarga de 2.3 GB. Aplicado a AMBOS repos (ORM + in-memory) para
+que el drop-in siga siendo el mismo contrato observable.
+
+Suite: gate del contrato nuevo — stats SIN key 'rag' y sin build tras
+get_stats/restart; CON key 'rag' cuando el RAG ya está sembrado
+(stub inline con get_stats). Vertical 4/4 en 1.3s bajo condición
+runner (PG 16 real + pgvector + HF_HUB_OFFLINE + cache vacío);
+persistencia 124/124 · suite 970/970 · agente 48/48 · ruff 16=16
+heredada · mypy 16=16 heredada · consistency 13/13 · smoke B0
+VERDE. 0 bytes en bootstrap/agentes/ORM/alembic (0057-bis)
+---
+ .../document_intelligence_repo.py             | 25 +++++++++++-------
+ .../document_intelligence_repo.py             | 25 +++++++++++-------
+ .../test_document_intelligence_persistence.py | 26 +++++++++++++++++++
+ 3 files changed, 56 insertions(+), 20 deletions(-)
+
+diff --git a/club-platform-castillo_country_club/backend/src/club_mcp/db/orm/repositories/document_intelligence_repo.py b/club-platform-castillo_country_club/backend/src/club_mcp/db/orm/repositories/document_intelligence_repo.py
+index f72d18f..b01915f 100644
+--- a/club-platform-castillo_country_club/backend/src/club_mcp/db/orm/repositories/document_intelligence_repo.py
++++ b/club-platform-castillo_country_club/backend/src/club_mcp/db/orm/repositories/document_intelligence_repo.py
+@@ -746,13 +746,18 @@ class DocumentIntelligenceRepository:
+             "by_access_level": by_access,
+         }
+ 
+-        # Merge with RAG stats (vector store, BM25, conversations)
+-        try:
+-            rag_stats = self.rag.get_stats()
+-            return {
+-                **metadata_stats,
+-                "rag": rag_stats,
+-            }
+-        except Exception as exc:
+-            logger.warning("[doc_repo] Could not get RAG stats: %s", exc)
+-            return metadata_stats
++        # Merge with RAG stats SOLO si ya fue construido (W-2b, run #70:
++        # self.rag es LAZY — al tocarla acá dispara el build del RAG y la
++        # descarga de bge-m3 (2.3 GB) en el runner: >30s = pytest-timeout.
++        # get_stats() es una lectura de metadatos: nunca debe construir
++        # el pipeline — misma regla que rag_service_ready en bootstrap).
++        rag_stats = self.rag_service_ready
++        if rag_stats is not None:
++            try:
++                return {
++                    **metadata_stats,
++                    "rag": rag_stats.get_stats(),
++                }
++            except Exception as exc:
++                logger.warning("[doc_repo] Could not get RAG stats: %s", exc)
++        return metadata_stats
+diff --git a/club-platform-castillo_country_club/backend/src/club_mcp/db/repositories/document_intelligence_repo.py b/club-platform-castillo_country_club/backend/src/club_mcp/db/repositories/document_intelligence_repo.py
+index fb49854..70b5112 100644
+--- a/club-platform-castillo_country_club/backend/src/club_mcp/db/repositories/document_intelligence_repo.py
++++ b/club-platform-castillo_country_club/backend/src/club_mcp/db/repositories/document_intelligence_repo.py
+@@ -582,13 +582,18 @@ class DocumentIntelligenceRepository:
+             "by_access_level": by_access,
+         }
+ 
+-        # Merge with RAG stats (vector store, BM25, conversations)
+-        try:
+-            rag_stats = self.rag.get_stats()
+-            return {
+-                **metadata_stats,
+-                "rag": rag_stats,
+-            }
+-        except Exception as exc:
+-            logger.warning("[doc_repo] Could not get RAG stats: %s", exc)
+-            return metadata_stats
++        # Merge with RAG stats SOLO si ya fue construido (W-2b, run #70:
++        # self.rag es LAZY — al tocarla acá dispara el build del RAG y la
++        # descarga de bge-m3 en runtime. get_stats() es una lectura de
++        # metadatos: nunca debe construir el pipeline — idéntico al ORM
++        # para que el drop-in siga siendo el MISMO contrato observable).
++        rag_stats = self.rag_service_ready
++        if rag_stats is not None:
++            try:
++                return {
++                    **metadata_stats,
++                    "rag": rag_stats.get_stats(),
++                }
++            except Exception as exc:
++                logger.warning("[doc_repo] Could not get RAG stats: %s", exc)
++        return metadata_stats
+diff --git a/club-platform-castillo_country_club/backend/tests/unit/persistence/test_document_intelligence_persistence.py b/club-platform-castillo_country_club/backend/tests/unit/persistence/test_document_intelligence_persistence.py
+index a87d6e7..dd10f49 100644
+--- a/club-platform-castillo_country_club/backend/tests/unit/persistence/test_document_intelligence_persistence.py
++++ b/club-platform-castillo_country_club/backend/tests/unit/persistence/test_document_intelligence_persistence.py
+@@ -279,6 +279,13 @@ async def test_stats_compute_on_read() -> None:
+     assert stats["by_type"] == {"regulation": 1, "minutes": 1, "newsletter": 1}
+     assert stats["by_category"] == {"governance": 2, "marketing": 1}
+     assert stats["by_access_level"] == {"internal": 1, "restricted": 1, "public": 1}
++    # run #70 (W-2b bis): get_stats() es una LECTURA de metadatos — el
++    # merge rag va SOLO si el RAG ya fue construido (rag_service_ready);
++    # tocar la property lazy self.rag acá disparaba el build → descarga
++    # de bge-m3 (2.3 GB) >30s → pytest-timeout del runner. Sin build no
++    # hay key "rag": el contrato observable del CI-safe.
++    assert "rag" not in stats
++    assert repo.rag_service_ready is None  # get_stats NO construyó el RAG
+ 
+     # ── RESTART: compute-on-read SOBREVIVE (lee de la tabla) ──
+     repo = await _restart_repo(repo)
+@@ -287,6 +294,25 @@ async def test_stats_compute_on_read() -> None:
+     assert stats2["total_chunks"] == 19
+     assert stats2["total_size_bytes"] == 2500
+     assert stats2["by_type"]["regulation"] == 1
++    assert "rag" not in stats2  # restart tampoco dispara el build
++
++    # ── CON RAG YA CONSTRUIDO: el merge aparece (contrato completo) ──
++    # Stub mínimo con get_stats (self-contained — las demás suites de
++    # persistencia definen sus fakes inline): sembrado DIRECTO en
++    # _rag_service como haría el runtime tras un primer build, la key
++    # "rag" aparece con sus stats y las de metadatos SIGUEN intactas.
++    # Sin esto el test del run #70 construía el RAG real (bge-m3, 2.3 GB)
++    # desde get_stats y explotaba por pytest-timeout (>30s) en el runner.
++    class _FakeStatsRag:
++        def get_stats(self) -> dict:
++            return {"fake": "stats"}
++
++    repo._rag_service = _FakeStatsRag()
++    stats3 = await repo.get_stats()
++    assert stats3["rag"] == {"fake": "stats"}
++    assert stats3["total_documents"] == 3
++    assert stats3["total_chunks"] == 19
++    repo._rag_service = None  # cleanup: no afectar al repo siguiente
+ 
+     # vacío: contrato vacío idéntico (sin excepciones)
+     await _reset_backend()
+-- 
+2.47.3
+

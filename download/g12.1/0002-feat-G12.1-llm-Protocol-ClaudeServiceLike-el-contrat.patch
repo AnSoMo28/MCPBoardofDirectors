@@ -1,0 +1,165 @@
+From 3f4cf8b922b50010071bbf29a701e1c573f14a39 Mon Sep 17 00:00:00 2001
+From: Z User <z@container>
+Date: Thu, 12 Nov 2026 16:00:34 +0000
+Subject: =?UTF-8?q?feat(G12.1-llm):=20Protocol=20ClaudeServiceLike=20?=
+ =?UTF-8?q?=E2=80=94=20el=20contrato=20que=20la=20v3=20prometi=C3=B3?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+La serie v3 documentaba un Protocol que nunca llegó al árbol: el singleton
+get_claude_service() seguía tipado con la clase concreta → +2 mypy NETOS
+(claude_service.py:339-340) vs pre-G12 bajo mypy 2.1.0 del lock.
+
+- ClaudeServiceLike (Protocol) con los 7 métodos públicos: 3 con
+  resiliencia implementada + 4 delegados vía __getattr__
+- singleton _claude_service_instance + builder tipados con el Protocol
+- import TYPE_CHECKING en resilience.py (sin ciclo, TC001 clean)
+- mypy 735 = baseline EXACTO bajo lock · ruff 1292 = baseline (2 I001
+  autofixed, TC001 movido a type-checking)
+---
+ .../backend/src/club_mcp/ai/claude_service.py | 64 ++++++++++++++++++-
+ .../backend/src/club_mcp/ai/resilience.py     | 21 +++++-
+ 2 files changed, 79 insertions(+), 6 deletions(-)
+
+diff --git a/club-platform-castillo_country_club/backend/src/club_mcp/ai/claude_service.py b/club-platform-castillo_country_club/backend/src/club_mcp/ai/claude_service.py
+index 8ffc2bf..e4c3cfa 100755
+--- a/club-platform-castillo_country_club/backend/src/club_mcp/ai/claude_service.py
++++ b/club-platform-castillo_country_club/backend/src/club_mcp/ai/claude_service.py
+@@ -13,7 +13,7 @@ from __future__ import annotations
+ 
+ import json
+ import logging
+-from typing import Any
++from typing import Any, Protocol
+ 
+ from anthropic import AsyncAnthropic
+ 
+@@ -25,9 +25,67 @@ from club_mcp.ai.prompts import (
+     SYSTEM_PROMPT,
+ )
+ 
++
+ logger = logging.getLogger(__name__)
+ 
+ 
++class ClaudeServiceLike(Protocol):
++    """Contrato estructural del servicio Claude (G12.1 · Q-LLM-01).
++
++    ClaudeService Y ResilientClaudeService (proxy de transporte con
++    retry/timeout/breaker/fallback) satisfacen esta forma: los 3
++    métodos con resiliencia implementada arriba + los 4 específicos
++    que el proxy delega vía __getattr__. Los consumidores declaran
++    DEPENDENCIAS contra este Protocol — nunca contra la clase
++    concreta (así el bootstrap puede envolver sin cambiar firmas).
++    """
++
++    async def chat(
++        self,
++        user_message: str,
++        user_role: str = "socio",
++        user_name: str = "",
++        history: list[dict[str, str]] | None = None,
++    ) -> dict[str, Any]: ...
++
++    async def generate(
++        self,
++        system_prompt: str,
++        user_prompt: str,
++        max_tokens: int = 2048,
++    ) -> dict[str, Any]: ...
++
++    async def generate_json(
++        self,
++        system_prompt: str,
++        user_prompt: str,
++        max_tokens: int = 2048,
++        fallback: Any = None,
++    ) -> dict[str, Any]: ...
++
++    async def analyze_satisfaction(
++        self,
++        event_data: dict[str, Any],
++        surveys: list[dict[str, Any]],
++    ) -> dict[str, Any]: ...
++
++    async def generate_narrative_report(
++        self,
++        kpis: dict[str, Any],
++        audience: str = "board",
++    ) -> str: ...
++
++    async def assist_comment(
++        self,
++        survey_ratings: dict[str, int],
++    ) -> str: ...
++
++    async def analyze_age_balance(
++        self,
++        distribution_data: dict[str, Any],
++    ) -> dict[str, Any]: ...
++
++
+ class ClaudeService:
+     """Async Claude API client for auxiliary club analysis."""
+ 
+@@ -318,10 +376,10 @@ class ClaudeService:
+         return fallback if fallback is not None else {"raw_content": content}
+ 
+ 
+-_claude_service_instance: ClaudeService | None = None
++_claude_service_instance: ClaudeServiceLike | None = None
+ 
+ 
+-def get_claude_service() -> ClaudeService:
++def get_claude_service() -> ClaudeServiceLike:
+     """Singleton factory for the shared ClaudeService instance.
+ 
+     ml_intelligence (y cualquier agente que no reciba la inyección del
+diff --git a/club-platform-castillo_country_club/backend/src/club_mcp/ai/resilience.py b/club-platform-castillo_country_club/backend/src/club_mcp/ai/resilience.py
+index 6169e25..0a11782 100644
+--- a/club-platform-castillo_country_club/backend/src/club_mcp/ai/resilience.py
++++ b/club-platform-castillo_country_club/backend/src/club_mcp/ai/resilience.py
+@@ -35,12 +35,15 @@ import json
+ import logging
+ import random
+ import time
+-from typing import Any
++from typing import TYPE_CHECKING, Any
+ 
+ import httpx
+ 
+ from club_mcp.config.settings import get_settings
+ 
++if TYPE_CHECKING:
++    from club_mcp.ai.claude_service import ClaudeServiceLike
++
+ 
+ logger = logging.getLogger(__name__)
+ 
+@@ -456,8 +459,20 @@ class ResilientClaudeService:
+ 
+ def build_resilient_claude_service(
+     inner: Any, *, use_fallback: bool = True
+-) -> ResilientClaudeService:
+-    """Factory usada por bootstrap.py (y tests)."""
++) -> ClaudeServiceLike:
++    """Factory usada por bootstrap.py (y tests).
++
++    Devuelve el PROXY tipado como Protocol (mismo contrato que
++    ClaudeService — ver claude_service.ClaudeServiceLike): mypy
++    verifica la unión de firmas sin import circular.
++    """
++    return ResilientClaudeService(
++        inner=inner,
++        breaker=CircuitBreaker(name="claude"),
++        fallback=OllamaFallback() if use_fallback else None,
++        ledger=TokenUsageLedger(),
++        use_fallback=use_fallback,
++    )
+     return ResilientClaudeService(
+         inner=inner,
+         breaker=CircuitBreaker(name="claude"),
+-- 
+2.47.3
+

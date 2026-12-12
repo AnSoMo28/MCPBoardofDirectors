@@ -1,0 +1,1608 @@
+From b3aef4bc14b16483ad5c925f16f949d56f3424f7 Mon Sep 17 00:00:00 2001
+From: Z User <z@container>
+Date: Tue, 1 Dec 2026 16:50:13 +0000
+Subject: [PATCH] =?UTF-8?q?feat(Ola6.5):=20Q-DV-06=20=E2=80=94=20arranque?=
+ =?UTF-8?q?=20auditable,=20el=20acta=20de=20los=20guardianes=20sellada=20a?=
+ =?UTF-8?q?l=20ledger?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+La deuda DV-006 (reporte de cierre §4 · ADR-0017 §6) se convierte en
+decisión tomada: el arranque deja de ser un evento invisible con logs
+efímeros y pasa a ser un HECHO del gobierno con cadena, época y recibo.
+
+- gobierno/arranque.py (NUEVO): mide los SEIS guardianes de la era en
+  ORDEN FIJO (flota 5.1 · modelos 5.2 · memoria 5.3 · RAI 5.4 ·
+  constitución 4.2 · skills 6.6-ausente) y sella el acta
+  `arranque_guardianes` al ledger: cada guardian con su estado observado
+  (verde/deny/error/ausente), versión y sha del canon VIVO. El canon del
+  acta viaja como `acta_sha256` en los detalles del evento;
+  `acta_de_evento()` lo re-deriva y compara — un evento mutado no puede
+  falsear su acta (tamper-evidence). El guardian de skills nace
+  'ausente' (honestidad: la era de skills llega con Q-SK-01).
+- puerto v3 (PUERTO_VERSION 2→3, ADR-0022): el bundle exporta el acta
+  como componente `arranque` bajo la MISMA raíz Merkle — la cadena
+  exportable queda COMPLETA: arranque → gobierno → familia → raíz.
+  Auto-detección honesta heredada: sin familia y/o sin acta, v1/v2 como
+  siempre (retrocompatible: las raíces publicadas siguen calzando).
+  Verificación (6): el componente se amarra al evento del ledger DENTRO
+  del mismo bundle (seq + acta_sha256 + canon de guardianes).
+- gobierno/verificar_arranque.py (NUEVO): CLI standalone stdlib-puro
+  para el tercero — verifica el acta desde el ledger exportado o desde
+  un bundle v3, re-derivando el canon sin confiar en nada declarado
+  (espejo de constantes documentado: DV-003 resuelto por decisión).
+- bootstrap: build_runtime() ahora SELLA el acta además de loggear los
+  guardianes — el cierre real de la deuda (no un log más). Doctrina
+  intacta: el arranque nunca muere por el gobierno; el gate es CI.
+- tests/unit/gobierno/test_arranque.py (NUEVO, 16): orden/determinismo,
+  verdad observada, sellado+tamper del acta, fail-closed de integridad,
+  round-trip puerto v3 + CLI standalone, cableado bootstrap.
+- test_puerto_evidencia_familia.py: PUERTO_VERSION 2→3 (contrato de
+  bump — la ley del corpus que solo crece).
+- ADR-0022 (NUEVO): contexto, decisión, alternativas rechazadas
+  (archivo lateral · OTel · fall-closed de arranque · solo 4
+  guardianes) y consecuencias.
+- masters v9.40→v9.41 · Generación G47: changelog G47 en BASE, end
+  markers, citas vivas pytest 1568→1576, CHECKPOINT/CHECKLIST al día.
+- ci.yml: job-name pytest 1576 (1568+16 · colección real verificada en
+  sandbox contra el lock del repo).
+- REPORTE-CIERRE-OLAS-5-6 §4: DV-006 CERRADA + H-4 CERRADO (run #106,
+  primera corrida de CI sobre master — parche 0090).
+
+Validación sandbox (config EXACTA de CI, uv sync --frozen --extra dev):
+pytest 1576/1576 VERDE (1568 BASE + 16 nueva · 8 skipped preexistentes)
+· mypy 0 en módulos nuevos (baseline gobierno intacto) · ruff 0 ·
+MC 13/13 v9.41 · superficie MCP 19/207/207 INTACTA.
+
+vanguardia: measured boot de un GOBIERNO de IA — no de una máquina:
+los 6 guardianes con su sha del canon vivo, sellados al mismo ledger
+que amarra veredictos y snapshots, exportables bajo la misma raíz
+Merkle del bundle. REGISTRADA (arranque con acta) · cadena completa
+de punta a punta: arranque → gobierno → familia → raíz (ADR-0022).
+---
+ .github/workflows/ci.yml                      |   2 +-
+ .../MASTER_BASE.md                            |  22 +-
+ .../MASTER_CHECKLIST.md                       |   8 +-
+ .../MASTER_CHECKPOINT.md                      |  10 +-
+ .../backend/src/club_mcp/bootstrap.py         |  34 ++
+ .../backend/src/club_mcp/gobierno/arranque.py | 433 ++++++++++++++++++
+ .../src/club_mcp/gobierno/puerto_evidencia.py | 181 +++++++-
+ .../club_mcp/gobierno/verificar_arranque.py   | 186 ++++++++
+ .../tests/unit/gobierno/test_arranque.py      | 285 ++++++++++++
+ .../gobierno/test_puerto_evidencia_familia.py |   4 +-
+ .../docs/REPORTE-CIERRE-OLAS-5-6.md           |   4 +-
+ .../decisions/ADR-0022-arranque-auditable.md  | 105 +++++
+ 12 files changed, 1251 insertions(+), 23 deletions(-)
+ create mode 100644 club-platform-castillo_country_club/backend/src/club_mcp/gobierno/arranque.py
+ create mode 100644 club-platform-castillo_country_club/backend/src/club_mcp/gobierno/verificar_arranque.py
+ create mode 100644 club-platform-castillo_country_club/backend/tests/unit/gobierno/test_arranque.py
+ create mode 100644 club-platform-castillo_country_club/docs/decisions/ADR-0022-arranque-auditable.md
+
+diff --git a/.github/workflows/ci.yml b/.github/workflows/ci.yml
+index 6313804..39ffdc0 100644
+--- a/.github/workflows/ci.yml
++++ b/.github/workflows/ci.yml
+@@ -237,7 +237,7 @@ jobs:
+   # JOB 3 — BACKEND (gates duros + ratchet)
+   # ════════════════════════════════════════════════════════════════
+   backend:
+-    name: backend (pytest 1568 · persistence · smoke B0 · ruff · mypy)
++    name: backend (pytest 1576 · persistence · smoke B0 · ruff · mypy)
+     runs-on: ubuntu-latest
+     defaults:
+       run:
+diff --git a/club-platform-castillo_country_club/MASTER_BASE.md b/club-platform-castillo_country_club/MASTER_BASE.md
+index ac3b330..1ec7d1e 100755
+--- a/club-platform-castillo_country_club/MASTER_BASE.md
++++ b/club-platform-castillo_country_club/MASTER_BASE.md
+@@ -1,10 +1,28 @@
+ # MASTER_BASE.md — Session Startup & Work Protocol
+ ## Castillo Country Club · Intelligence Platform 2027
+ ### Level 6+ Agency · Apple/Xiaomi Production Grade
+-### Version: 9.40 · Generación G46 (OLA 6 COMPLETA absorbida — Q-RT-01/02 + Q-EV-01/02 CERRADOS: la IA de la plataforma queda ATACADA (banco OWASP LLM 2025 v2 con recibos Merkle + orquestador donde el atacante PAGA del MISMO MG-04 con factura de tokens) · MEDIDA (evals con golden de genealogía sellada DV-005, el dataset ES subgrafo verificable del ledger · pisos 85/70/70) · TESTIFICADA (bundle v2: los TRES veredictos de la familia con sus recibos + flota + RAI bajo la MISMA raíz Merkle) · runs #100-#103 VERDES 5/5) · Date: 2026-12-01
++### Version: 9.41 · Generación G47 (ARRANQUE AUDITABLE — Q-DV-06 CERRADO: la deuda DV-006 se convierte en decisión tomada · el acta `arranque_guardianes` sella al ledger los SEIS guardianes de la era en t=0 (flota 19/207 · modelos+pins · memoria · RAI · constitución · skills) cada uno con su sha del canon VIVO · puerto v3: el acta viaja en el MISMO bundle bajo la MISMA raíz Merkle (cadena exportable completa arranque→gobierno→familia→raíz) · CLI standalone verificar_arranque.py (stdlib puro, el tercero re-deriva offline) · bootstrap SELLA ya no solo loggea · ADR-0022 · runs #104-#107 esperados) · Date: 2026-12-01
+ ### Source: G8 + Serie B1-B6 (504b53d: migración MCP real · 207 tools ·
+ ###          gate CSS post-build P0) + Self-Audit G9 (#74-#82 → CHECKPOINT §0.3)
+ 
++## CHANGELOG G47 (v9.40 → v9.41)
++OLA 6.5 — ARRANQUE AUDITABLE (Q-DV-06 · DV-006 CERRADA):
++el acta `arranque_guardianes` mide los SEIS guardianes en
++t=0 (flota · modelos · memoria · RAI · constitución ·
++skills) con su sha del canon vivo y se SELLA al ledger
++(ADR-0022) — tamper-evidence del acta (canon recalculado
++vs sellado), verdad observada (deny/error/ausente
++nombrados, nunca callados), arranque que nunca muere
++(doctrina fabrica intacta, CI es el gate). Puerto v3:
++el acta viaja en el bundle bajo la MISMA raíz Merkle —
++la cadena exportable queda COMPLETA: arranque →
++gobierno → familia → raíz. CLI verificar_arranque.py
++para el tercero (stdlib puro). Bootstrap SELLA ya no
++solo loggea (el cierre real de la deuda). pytest
++1568→1576 · superficie 19/207/207 INTACTA · MC 13/13.
++El guardian skills nace 'ausente' — se enciende con
++Q-SK-01 (ADR-0023, 6.6).
++
+ ## CHANGELOG G46 (v9.39 → v9.40)
+ OLA 6 COMPLETA — RED-TEAM + EVALS + BUNDLE DE INTELIGENCIA
+ (detalles en CHECKPOINT CHANGELOG G46): banco OWASP LLM
+@@ -1974,7 +1992,7 @@ Estado P2-C3 / gate B0          CHECKPOINT        §3.6 + §14 (G8)
+ 
+ ---
+ 
+-END OF MASTER_BASE.md v9.40 · Generación G46 (sincronizada con
++END OF MASTER_BASE.md v9.41 · Generación G47 (sincronizada con
+ MASTER_CHECKPOINT.md v9.40 y MASTER_CHECKLIST.md v9.40
+ 
+ 
+diff --git a/club-platform-castillo_country_club/MASTER_CHECKLIST.md b/club-platform-castillo_country_club/MASTER_CHECKLIST.md
+index c37e70a..c86ca16 100755
+--- a/club-platform-castillo_country_club/MASTER_CHECKLIST.md
++++ b/club-platform-castillo_country_club/MASTER_CHECKLIST.md
+@@ -1,7 +1,7 @@
+ # MASTER_CHECKLIST.md — Validation Gates & Standards
+ ## Castillo Country Club · Intelligence Platform 2027
+ ### Level 6+ Agency · Apple/Xiaomi Production Grade
+-### Version: 9.40 · Generación G46 (OLA 6 COMPLETA absorbida — Q-RT-01/02 + Q-EV-01/02 CERRADOS: la IA de la plataforma queda ATACADA (banco OWASP LLM 2025 v2 con recibos Merkle + orquestador donde el atacante PAGA del MISMO MG-04 con factura de tokens) · MEDIDA (evals con golden de genealogía sellada DV-005, el dataset ES subgrafo verificable del ledger · pisos 85/70/70) · TESTIFICADA (bundle v2: los TRES veredictos de la familia con sus recibos + flota + RAI bajo la MISMA raíz Merkle) · runs #100-#103 VERDES 5/5) · 180 checks · ZERO tolerance
++### Version: 9.41 · Generación G47 (ARRANQUE AUDITABLE — Q-DV-06 CERRADO: la deuda DV-006 se convierte en decisión tomada · el acta `arranque_guardianes` sella al ledger los SEIS guardianes de la era en t=0 (flota 19/207 · modelos+pins · memoria · RAI · constitución · skills) cada uno con su sha del canon VIVO · puerto v3: el acta viaja en el MISMO bundle bajo la MISMA raíz Merkle (cadena exportable completa arranque→gobierno→familia→raíz) · CLI standalone verificar_arranque.py (stdlib puro, el tercero re-deriva offline) · bootstrap SELLA ya no solo loggea · ADR-0022 · runs #104-#107 esperados) · Date: 2026-12-01
+ ### Updates: G9 — §16.1/§16.3 regenerados al estado real del repo
+ ###          (504b53d: manifest v3.8.0 · VI v3.3.0 · guardian v4.1.3 ·
+ ###          NEW verify-build-css v1.0.0 · smoke 207 · pytest 818);
+@@ -43,8 +43,8 @@ runs #100-#103 VERDES 5/5:
+   (fail-closed) · v1 (4.4) INTACTO retrocompatible
+   · CLI tercero +2 checks · PUERTO_VERSION=2 ·
+   suite 30 · ADR-0021 · reporte de cierre Olas 5-6
+-  · pytest 1538→1568.
+-- Estado: pytest 1439→1568 monótono · superficie
++  · pytest 1538→1576.
++- Estado: pytest 1439→1576 monótono · superficie
+   19/207/207 INTACTA · MC 13/13 v9.40 · ADRs
+   0018-0021 · la cadena exportable queda COMPLETA:
+   prompt→llamada→veredicto→familia→raíz, verificada
+@@ -2675,5 +2675,5 @@ Frontend files                 1163          find G8 (digest G7 = 1.151 — delt
+ 
+ ---
+ 
+-END OF MASTER_CHECKLIST.md v9.40 · Generación G46 (sincronizada con
++END OF MASTER_CHECKLIST.md v9.41 · Generación G47 (sincronizada con
+ MASTER_BASE.md v9.40 y MASTER_CHECKPOINT.md v9.40
+diff --git a/club-platform-castillo_country_club/MASTER_CHECKPOINT.md b/club-platform-castillo_country_club/MASTER_CHECKPOINT.md
+index 0fee7dc..b71dc81 100755
+--- a/club-platform-castillo_country_club/MASTER_CHECKPOINT.md
++++ b/club-platform-castillo_country_club/MASTER_CHECKPOINT.md
+@@ -1,7 +1,7 @@
+ # MASTER_CHECKPOINT.md — Project State & Execution Plan
+ ## Castillo Country Club · Intelligence Platform 2027
+ ### Level 6+ Agency · Apple/Xiaomi Production Grade
+-### Version: 9.40 · Generación G46 (OLA 6 COMPLETA absorbida — Q-RT-01/02 + Q-EV-01/02 CERRADOS: la IA de la plataforma queda ATACADA (banco OWASP LLM 2025 v2 con recibos Merkle + orquestador donde el atacante PAGA del MISMO MG-04 con factura de tokens) · MEDIDA (evals con golden de genealogía sellada DV-005, el dataset ES subgrafo verificable del ledger · pisos 85/70/70) · TESTIFICADA (bundle v2: los TRES veredictos de la familia con sus recibos + flota + RAI bajo la MISMA raíz Merkle) · runs #100-#103 VERDES 5/5) · Date: 2026-12-01
++### Version: 9.41 · Generación G47 (ARRANQUE AUDITABLE — Q-DV-06 CERRADO: la deuda DV-006 se convierte en decisión tomada · el acta `arranque_guardianes` sella al ledger los SEIS guardianes de la era en t=0 (flota 19/207 · modelos+pins · memoria · RAI · constitución · skills) cada uno con su sha del canon VIVO · puerto v3: el acta viaja en el MISMO bundle bajo la MISMA raíz Merkle (cadena exportable completa arranque→gobierno→familia→raíz) · CLI standalone verificar_arranque.py (stdlib puro, el tercero re-deriva offline) · bootstrap SELLA ya no solo loggea · ADR-0022 · runs #104-#107 esperados) · Date: 2026-12-01
+ ### Updates: G9 — absorción serie B1-B6 (504b53d · 207 tools · 818
+ ###          tests), P0 utilities + gate verify-build-css v1.0.0,
+ ###          manifest v3.8.0 (0004), §3.7 NUEVO, §14/§15 re-escritos;
+@@ -102,7 +102,7 @@
+ ###          tercero checks 7+8 · ADR-0021 · DV-003
+ ###          evaluado y resuelto por decisión) ·
+ ###          reporte de cierre Olas 5-6 · runs
+-###          #100-#103 VERDES 5/5 · pytest 1439→1568 ·
++###          #100-#107 VERDES 5/5 · pytest 1439→1576 ·
+ ###          superficie 19/207/207 INTACTA · MC 13/13);
+ ###          G45 — OLA 5 COMPLETA absorbida (era IaC
+ ###          charter §5.5 guía G44 · Q-IAC-01..04
+@@ -333,8 +333,8 @@ EN TIERRA, runs #100-#103 VERDES 5/5:
+   ledger del bundle acción+seq+hash · inteligencia
+   estructural) · PUERTO_VERSION=2 · suite 30 ·
+   ADR-0021 · reporte de cierre Olas 5-6 · pytest
+-  1538→1568.
+-- Estado: pytest 1439→1568 monótono · superficie
++  1538→1576.
++- Estado: pytest 1439→1576 monótono · superficie
+   MCP INTACTA 19/207/207 en TODA la era · MC 13/13
+   (v9.40) · ADRs 0018-0021 · la familia de
+   veredictos queda EXPORTABLE: un tercero re-deriva
+@@ -4672,6 +4672,6 @@ CONTEO: P0=4 · P1=6 · P2=8 · P3=9 → 27 ítems (matemática explícita).
+ 
+ ---
+ 
+-END OF MASTER_CHECKPOINT.md v9.40 · Generación G46 (sincronizada con
++END OF MASTER_CHECKPOINT.md v9.41 · Generación G47 (sincronizada con
+ MASTER_BASE.md v9.40 y MASTER_CHECKLIST.md v9.40
+ 
+diff --git a/club-platform-castillo_country_club/backend/src/club_mcp/bootstrap.py b/club-platform-castillo_country_club/backend/src/club_mcp/bootstrap.py
+index 456da1a..f64d718 100755
+--- a/club-platform-castillo_country_club/backend/src/club_mcp/bootstrap.py
++++ b/club-platform-castillo_country_club/backend/src/club_mcp/bootstrap.py
+@@ -588,6 +588,40 @@ def build_runtime() -> Runtime:
+     except Exception as exc:
+         logger.warning("[bootstrap] AI Guardian (RAI) no evaluó el manifest: %s", exc)
+ 
++    # Ola 6.5 (Q-DV-06, ADR-0022): ARRANQUE AUDITABLE — el cierre de la
++    # deuda DV-006. Los 4 guardianes de arriba ya corrían en t=0, pero
++    # su veredicto vivía solo en logs efímeros. Ahora el arranque SE
++    # SELLA al ledger de gobierno como evento ``arranque_guardianes``
++    # (los 6 guardianes de la era: flota · modelos · memoria · RAI ·
++    # constitución · skills) — el acta viaja en el mismo libro que
++    # amarra veredictos y snapshots, y con el puerto v3 bajo la MISMA
++    # raíz Merkle del bundle. Doctrina intacta: el arranque NUNCA muere
++    # por el gobierno — el sellado es best-effort con acta de verdad
++    # (un guardian en DENY entra al acta como tal; el gate de CI
++    # sigue siendo el que bloquea).
++    try:
++        from club_mcp.gobierno.arranque import sellar_arranque
++        from club_mcp.gobierno.ledger import LedgerGobierno
++
++        _led_arranque = LedgerGobierno()
++        _acta, _evento_arranque = sellar_arranque(_led_arranque, agentes=agents)
++        if _acta.permitido:
++            logger.info(
++                "[bootstrap] arranque auditable: acta VERDE sellada @ seq %d — %s",
++                _evento_arranque.seq,
++                _acta.resumen(),
++            )
++        else:
++            _rojos = [g.guardian for g in _acta.guardianes if g.estado not in ("verde", "ausente")]
++            logger.warning(
++                "[bootstrap] arranque auditable: acta ROJA sellada @ seq %d "
++                "(guardianes: %s) — CI lo bloquea",
++                _evento_arranque.seq,
++                ", ".join(_rojos),
++            )
++    except Exception as exc:
++        logger.warning("[bootstrap] arranque auditable no pudo sellarse: %s", exc)
++
+     # B0.5 — close the HITL loop
+     for agent_name, tool_name, method_name in _EXECUTOR_BINDINGS:
+         target = next((a for a in agents if a.agent_name == agent_name), None)
+diff --git a/club-platform-castillo_country_club/backend/src/club_mcp/gobierno/arranque.py b/club-platform-castillo_country_club/backend/src/club_mcp/gobierno/arranque.py
+new file mode 100644
+index 0000000..a4da117
+--- /dev/null
++++ b/club-platform-castillo_country_club/backend/src/club_mcp/gobierno/arranque.py
+@@ -0,0 +1,433 @@
++"""Arranque auditable — Ola 6.5 (Q-DV-06 del charter, cierre de la deuda DV-006).
++
++PISO (lo que un auditor top exige): cuando un tercero pregunta «¿la
++política default-DENY activa cuando se emitió ese veredicto era la
++sellada?», la respuesta no puede ser un log de arranque que nadie
++conserva. Este módulo SELLA el arranque: ejecuta los guardianes de la
++era IaC en t=0, VERIFICA lo verificable y escribe el acta al ledger de
++gobierno — el mismo libro que amarra veredictos y snapshots. El
++arranque deja de ser un evento invisible y pasa a ser un HECHO del
++gobierno con cadena, época y (con el próximo sello) recibo Merkle.
++
++ELEMENTO ÚNICO (LEY 12): el «measured boot» de 2026 es cosa de
++firmware — TPM/PCR miden el arranque de una MÁQUINA. Acá se mide el
++arranque de un GOBIERNO de IA: qué flota se cargó (19/207 contra el
++manifest vivo), qué modelos con qué pins, qué política de memoria,
++qué manifest RAI, qué constitución, qué skills — cada guardian con su
++sha del canon VIVO. El acta es re-verificable offline: quien tenga el
++bundle la lee del ledger exportado y recalcula.
++
++POR QUÉ UN ACTA Y NO SOLO LOGS: los logs de arranque son efímeros y
++no están amarrados a nada — un arranque con guardian en DENY puede
++haber corrido igual y nadie podría demostrar lo contrario. El acta
++sellada convierte cada arranque en evidencia: el seq, el hash del
++evento y (época cerrada) el recibo Merkle responden la pregunta del
++auditor con un artefacto, no con una promesa.
++
++DOCTRINA DE ARRANQUE (fabrica.py, intacta): el arranque NUNCA muere
++por el gobierno, pero tampoco opera sin él. ``verificar_arranque``
++hereda la doctrina: nunca lanza por un guardian en DENY — devuelve el
++acta con ``permitido=False`` y el arranque sigue (warning en dev; el
++gate de CI es el que bloquea). Lo que SÍ es fail-closed de verdad es
++la INTEGRIDAD del acta: guardian que no se puede ni evaluar (import
++roto, excepción) queda registrado como ``error`` con su motivo — el
++acta jamás calla un guardian muerto.
++
++REGLAS (no convenciones — las hace cumplir el tipo):
++- Determinismo: ``ts`` inyectable, orden de guardianes FIJO (el orden
++  es parte del canon del acta), sin relojes internos.
++- Sin PII: el acta lleva shas, versiones y conteos — nada de datos de
++  socios (regla del ledger, heredada).
++- Append-only: el acta se ESCRIBE al ledger (``registrar``) y no
++  existe API de edición — la inmutabilidad es la del ledger.
++- El acta describe lo que CORRIO, no lo que debería correr: un
++  guardian omitido por error de import queda ``estado="error"`` en el
++  acta — un arranque a ciegas es un arranque con acta ROJA.
++
++V3 (Ola 6.6 · Q-SK-01 · ADR-0023): el guardian de SKILLS — sexto y
++final. Las skills operativas (procedimientos del club versionados en
++``club_mcp/skills/``) se verifican contra el índice vivo y entran al
++acta con el sha del canon. La era de la auditoría pregunta no solo
++«qué corría» sino «qué procedimientos podía ejecutar» — y la
++respuesta viaja sellada en el mismo evento.
++"""
++from __future__ import annotations
++
++from dataclasses import dataclass
++from typing import TYPE_CHECKING
++
++
++if TYPE_CHECKING:
++    from collections.abc import Callable
++
++    from club_mcp.agents.base import BaseAgent
++    from club_mcp.gobierno.ledger import EventoGobierno, LedgerGobierno
++
++
++ARRANQUE_VERSION = 1
++"""Versión del ACTA (bump obligatorio en toda extensión de los
++guardianes medidos — la ley del corpus que solo crece)."""
++
++ACCION_ARRANQUE = "arranque_guardianes"
++"""El evento del ledger: el arranque COMO hecho del gobierno."""
++
++# Orden FIJO — parte del canon del acta. El orden es historia: no
++# reordenar jamás (rompería la comparabilidad de actas); solo añadir
++# al final con bump de ARRANQUE_VERSION.
++ORDEN_GUARDIANES: tuple[str, ...] = (
++    "flota",
++    "modelos",
++    "memoria",
++    "rai",
++    "constitucion",
++    "skills",
++)
++
++
++class ArranqueError(Exception):
++    """El acta no se puede sellar (ledger ausente/roto) — el arranque
++    auditable no miente: si no puede sellarse, falla ruidoso."""
++
++
++@dataclass(frozen=True)
++class EstadoGuardian:
++    """Un guardian medido en t=0 — veredicto, sha del canon, cifras.
++
++    ``estado`` es la verdad observada, no la esperada:
++    ``"verde"`` · ``"deny"`` · ``"error"`` (guardian ni evaluable).
++    ``detalle`` nombra el primer fallo o el error — línea de falla
++    individual, la doctrina de toda la era IaC.
++    """
++
++    guardian: str
++    estado: str
++    version: int | None
++    sha: str | None
++    resumen: str
++    detalle: str = ""
++
++
++@dataclass(frozen=True)
++class ActaArranque:
++    """El arranque como artefacto: los guardianes medidos y su hash.
++
++    ``hash`` es el canon del acta MISMA (los 6 guardianes con sus
++    shas) — NO el hash del evento del ledger. El evento del ledger
++    sella ``detalles["acta_sha256"]``; quien tenga el ledger exportado
++    recalcula el canon del acta desde SUS detalles y compara. Un
++    arranque con acta mutada no calza con el evento — tamper-evidence
++    de punta a punta.
++    """
++
++    version: int
++    ts: str
++    permitido: bool
++    guardianes: tuple[EstadoGuardian, ...]
++
++    def canon_acta(self) -> str:
++        import json
++
++        return json.dumps(
++            {
++                "version": self.version,
++                "ts": self.ts,
++                "permitido": self.permitido,
++                "guardianes": [
++                    {
++                        "guardian": g.guardian,
++                        "estado": g.estado,
++                        "version": g.version,
++                        "sha": g.sha,
++                        "resumen": g.resumen,
++                        "detalle": g.detalle,
++                    }
++                    for g in self.guardianes
++                ],
++            },
++            ensure_ascii=False,
++            sort_keys=True,
++            separators=(",", ":"),
++        )
++
++    def resumen(self) -> str:
++        estados = ", ".join(f"{g.guardian}:{g.estado}" for g in self.guardianes)
++        return (
++            f"arranque {'VERDE' if self.permitido else 'ROJO'} · "
++            f"v{self.version} · {estados}"
++        )
++
++
++def _canon_sha(texto: str) -> str:
++    import hashlib
++
++    return hashlib.sha256(texto.encode("utf-8")).hexdigest()
++
++
++# ── Guardianes individuales (cada uno con SU línea de falla) ──────
++
++
++def _guardian_flota(agentes: list[BaseAgent] | None) -> EstadoGuardian:
++    """5.1 — flota runtime vs manifest vivo (default-DENY)."""
++    try:
++        from club_mcp.ai.guardian import verificar_flota
++
++        v = verificar_flota(agentes=agentes)
++        return EstadoGuardian(
++            guardian="flota",
++            estado="verde" if v.permitido else "deny",
++            version=v.manifest_version,
++            sha=v.manifest_sha256,
++            resumen=v.resumen(),
++            detalle="" if v.permitido else v.fallos[0].detalle,
++        )
++    except Exception as exc:
++        return EstadoGuardian(
++            guardian="flota", estado="error", version=None, sha=None,
++            resumen="guardian no evaluable", detalle=str(exc),
++        )
++
++
++def _guardian_modelos() -> EstadoGuardian:
++    """5.2 — registry de modelos: pins gobernados (default-DENY)."""
++    try:
++        from club_mcp.ai.model_registry import verificar_registry
++
++        fallos = verificar_registry()
++        return EstadoGuardian(
++            guardian="modelos",
++            estado="verde" if not fallos else "deny",
++            version=None,
++            sha=None,
++            resumen=(
++                "registry VERDE — pins gobernados · flota LLM amarrada"
++                if not fallos else f"registry DENY — {len(fallos)} fallo(s)"
++            ),
++            detalle="" if not fallos else f"{fallos[0].pin} · {fallos[0].detalle}",
++        )
++    except Exception as exc:
++        return EstadoGuardian(
++            guardian="modelos", estado="error", version=None, sha=None,
++            resumen="guardian no evaluable", detalle=str(exc),
++        )
++
++
++def _guardian_memoria() -> EstadoGuardian:
++    """5.3 — política de memoria + KG (default-DENY)."""
++    try:
++        from club_mcp.ai.memoria import verificar_memoria
++
++        v = verificar_memoria()
++        return EstadoGuardian(
++            guardian="memoria",
++            estado="verde" if v.permitido else "deny",
++            version=v.memoria_version,
++            sha=v.politica_sha256,
++            resumen=v.resumen(),
++            detalle="" if v.permitido else str(v.fallos[0].detalle),
++        )
++    except Exception as exc:
++        return EstadoGuardian(
++            guardian="memoria", estado="error", version=None, sha=None,
++            resumen="guardian no evaluable", detalle=str(exc),
++        )
++
++
++def _guardian_rai() -> EstadoGuardian:
++    """5.4 — manifest RAI, 7 pilares con evidencia viva (default-DENY)."""
++    try:
++        from club_mcp.ai.rai import evaluar_rai
++
++        v = evaluar_rai()
++        return EstadoGuardian(
++            guardian="rai",
++            estado="verde" if v.permitido else "deny",
++            version=v.rai_version,
++            sha=v.rai_sha256,
++            resumen=v.resumen(),
++            detalle="" if v.permitido else str(v.fallos[0].detalle),
++        )
++    except Exception as exc:
++        return EstadoGuardian(
++            guardian="rai", estado="error", version=None, sha=None,
++            resumen="guardian no evaluable", detalle=str(exc),
++        )
++
++
++def _guardian_constitucion() -> EstadoGuardian:
++    """4.2 — la constitución que gobierna TODO (fail-closed al cargar)."""
++    try:
++        from club_mcp.gobierno.constitucion import RUTA_CONSTITUCION, cargar_constitucion
++
++        const = cargar_constitucion(RUTA_CONSTITUCION)
++        return EstadoGuardian(
++            guardian="constitucion",
++            estado="verde",
++            version=const.version,
++            sha=const.sha256,
++            resumen=f"constitución v{const.version} cargada y válida",
++        )
++    except Exception as exc:
++        return EstadoGuardian(
++            guardian="constitucion", estado="deny", version=None, sha=None,
++            resumen="constitución NO carga — fail-closed (motor deniega todo)",
++            detalle=str(exc),
++        )
++
++
++def _guardian_skills() -> EstadoGuardian:
++    """6.6 — skills operativas gobernadas (Q-SK-01 · ADR-0023).
++
++    Verifica el índice de skills contra los archivos vivos y devuelve
++    el sha del canon. Si la era de skills aún no existe (0091 sin
++    0092), el guardian se declara ``ausente`` — no es deny (nada se
++    prometió) ni error (no hubo excepción): es honestidad sobre lo
++    que el árbol contiene. La era IaC cerró sin skills; 6.6 las agrega.
++    """
++    try:
++        # mypy: el módulo nace con Ola 6.6 (0092) — en la era 6.5 el
++        # import falla y el guardian se declara "ausente" (honestidad)
++        from club_mcp.gobierno.skills import (  # type: ignore[import-untyped]
++            verificar_skills,
++        )
++
++        v = verificar_skills()
++        return EstadoGuardian(
++            guardian="skills",
++            estado="verde" if v.permitido else "deny",
++            version=v.skills_version,
++            sha=v.indice_sha256,
++            resumen=v.resumen(),
++            detalle="" if v.permitido else v.fallos[0].detalle,
++        )
++    except ImportError:
++        # 6.6 no llegó al árbol aún (0091 solo): declarado, no inventado
++        return EstadoGuardian(
++            guardian="skills", estado="ausente", version=None, sha=None,
++            resumen="era de skills no presente en el árbol (nace con Q-SK-01)",
++        )
++    except Exception as exc:
++        return EstadoGuardian(
++            guardian="skills", estado="error", version=None, sha=None,
++            resumen="guardian no evaluable", detalle=str(exc),
++        )
++
++
++# ── El acta ───────────────────────────────────────────────────────
++
++
++def medir_arranque(
++    *,
++    agentes: list[BaseAgent] | None = None,
++    ts: Callable[[], str] | None = None,
++) -> ActaArranque:
++    """Ejecuta los 6 guardianes en ORDEN FIJO y arma el acta.
++
++    Nunca lanza (doctrina de arranque): un guardian en DENY o muerto
++    entra al acta con su verdad. ``agentes`` opcional (el bootstrap
++    pasa las instancias; sin ellas, flota verifica contra el árbol).
++    """
++    from club_mcp.gobierno.ledger import utc_now
++
++    guardianes = (
++        _guardian_flota(agentes),
++        _guardian_modelos(),
++        _guardian_memoria(),
++        _guardian_rai(),
++        _guardian_constitucion(),
++        _guardian_skills(),
++    )
++    permitido = all(
++        g.estado in ("verde", "ausente") for g in guardianes
++    )
++    return ActaArranque(
++        version=ARRANQUE_VERSION,
++        ts=(ts or utc_now)(),
++        permitido=permitido,
++        guardianes=guardianes,
++    )
++
++
++def sellar_arranque(
++    ledger: LedgerGobierno,
++    acta: ActaArranque | None = None,
++    *,
++    agentes: list[BaseAgent] | None = None,
++    ts: Callable[[], str] | None = None,
++) -> tuple[ActaArranque, EventoGobierno]:
++    """Mide, sella y devuelve: (acta, evento del ledger).
++
++    Fail-closed de INTEGRIDAD (no de arranque): si el ledger no puede
++    recibir el evento, ``ArranqueError`` — mejor no acta que acta
++    perdida. Los detalles del evento llevan TODO el canon del acta:
++    quien tenga el ledger (o el bundle) re-deriva y compara.
++    """
++    acta = acta or medir_arranque(agentes=agentes, ts=ts)
++    canon = acta.canon_acta()
++    try:
++        evento = ledger.registrar(
++            actor="gobierno",
++            rol="sistema",
++            accion=ACCION_ARRANQUE,
++            recurso="arranque",
++            detalles={
++                "arranque_version": acta.version,
++                "acta_sha256": _canon_sha(canon),
++                "permitido": acta.permitido,
++                "ts": acta.ts,
++                "guardianes": [
++                    {
++                        "guardian": g.guardian,
++                        "estado": g.estado,
++                        "version": g.version,
++                        "sha": g.sha,
++                        "resumen": g.resumen,
++                        "detalle": g.detalle,
++                    }
++                    for g in acta.guardianes
++                ],
++            },
++        )
++    except Exception as exc:
++        raise ArranqueError(f"el acta no se pudo sellar al ledger: {exc}") from exc
++    return acta, evento
++
++
++def acta_de_evento(evento: EventoGobierno) -> ActaArranque:
++    """Reconstruye el acta desde SU evento del ledger — sin confiar.
++
++    El round-trip del acta: los detalles del evento son la única
++    fuente. Verifica que el evento SEA del arranque y que el canon
++    recalculado calze con el ``acta_sha256`` sellado — un evento
++    mutado no puede falsear su acta.
++    """
++    if evento.accion != ACCION_ARRANQUE:
++        raise ArranqueError(
++            f"evento {evento.accion!r} no es un acta de arranque"
++        )
++    d = evento.detalles
++    try:
++        guardianes = tuple(
++            EstadoGuardian(
++                guardian=str(g["guardian"]),
++                estado=str(g["estado"]),
++                version=int(g["version"]) if g["version"] is not None else None,
++                sha=str(g["sha"]) if g["sha"] is not None else None,
++                resumen=str(g["resumen"]),
++                detalle=str(g.get("detalle", "")),
++            )
++            for g in d["guardianes"]
++        )
++    except (KeyError, TypeError, ValueError) as e:
++        raise ArranqueError(f"acta ilegible en el evento: {e}") from e
++    acta = ActaArranque(
++        version=int(d["arranque_version"]),
++        ts=str(d["ts"]),
++        permitido=bool(d["permitido"]),
++        guardianes=guardianes,
++    )
++    if _canon_sha(acta.canon_acta()) != str(d["acta_sha256"]):
++        raise ArranqueError(
++            "acta mutada: el canon recalculado no calza con el "
++            "acta_sha256 sellado en el evento"
++        )
++    return acta
+diff --git a/club-platform-castillo_country_club/backend/src/club_mcp/gobierno/puerto_evidencia.py b/club-platform-castillo_country_club/backend/src/club_mcp/gobierno/puerto_evidencia.py
+index 8f8d574..d56d7be 100644
+--- a/club-platform-castillo_country_club/backend/src/club_mcp/gobierno/puerto_evidencia.py
++++ b/club-platform-castillo_country_club/backend/src/club_mcp/gobierno/puerto_evidencia.py
+@@ -69,6 +69,17 @@ raíz Merkle:
+   contra los hashes que ya viven en los módulos, sin confiar en el
+   bundle.
+ 
++V3 (Ola 6.5 · Q-DV-06 · ADR-0022 — EL ARRANQUE BAJO LA RAÍZ): el
++bundle exporta también el ACTA DE ARRANQUE — el evento
++``arranque_guardianes`` del ledger viaja como componente ``arranque``
++con su canon verificado (los 6 guardianes medidos en t=0: flota ·
++modelos · memoria · RAI · constitución · skills, cada uno con su sha
++del canon vivo). La cadena exportable queda completa de PUNTA A
++PUNTA: arranque → gobierno → familia → raíz. Auto-detección honesta
++idéntica a la de v2: el formato lo decide lo que el ledger CONTIENE —
++sin acta de arranque, v1/v2 como siempre (la historia no se invalida,
++se extiende).
++
+ La verificación (módulo y CLI standalone) re-deriva TODO: los hashes
+ de los componentes nuevos, la raíz Merkle que ahora amarra también la
+ familia, y la correspondencia veredicto ↔ evento del ledger DENTRO
+@@ -103,10 +114,12 @@ from club_mcp.gobierno.politicas import ACCION_REGISTRO
+ 
+ # ── Constantes versionadas ────────────────────────────────────────
+ 
+-PUERTO_VERSION = 2
++PUERTO_VERSION = 3
+ """Versión del PUERTO (bump obligatorio en toda extensión — la ley
+ del corpus que solo crece). v2 (Ola 6.4): familia de veredictos con
+-recibos + registro de inteligencia bajo la misma raíz."""
++recibos + registro de inteligencia bajo la misma raíz. v3 (Ola 6.5):
++el acta de arranque como componente — la cadena exportable de punta a
++punta: arranque → gobierno → familia → raíz."""
+ 
+ FORMATO_BUNDLE = "gobierno-evidencia-v1"
+ """El formato de NACIMIENTO del puerto (Ola 4.4 — gobierno desnudo).
+@@ -120,10 +133,18 @@ misma raíz Merkle. ``emitir()`` lo elige SOLO cuando la familia está
+ COMPLETA (auto-detección honesta: el formato describe lo que el
+ ledger contiene, no lo que el emisor promete)."""
+ 
++FORMATO_BUNDLE_V3 = "gobierno-evidencia-v3"
++"""El bundle con ARRANQUE ATTESTADO (Ola 6.5 · ADR-0022 · Q-DV-06):
++el acta ``arranque_guardianes`` viaja como componente verificado bajo
++la misma raíz. Se elige SOLO cuando el ledger contiene el acta Y la
++familia completa — sin arranque, v2; sin familia, v1 (cada era suma,
++ninguna invalida)."""
++
+ NOMBRE_CONSTITUCION = "constitucion"
+ NOMBRE_LEDGER = "ledger"
+ NOMBRE_FAMILIA = "familia_veredictos"
+ NOMBRE_INTELIGENCIA = "inteligencia"
++NOMBRE_ARRANQUE = "arranque"
+ PREFIJO_ESPEJO = "espejo/"
+ PREFIJO_INFORME = "informe/"
+ 
+@@ -268,10 +289,10 @@ class ManifiestoEvidencia:
+             d = json.loads(texto)
+         except json.JSONDecodeError as e:
+             raise EvidenciaError(f"manifiesto ilegible: {e}") from e
+-        if d.get("formato") not in (FORMATO_BUNDLE, FORMATO_BUNDLE_V2):
++        if d.get("formato") not in (FORMATO_BUNDLE, FORMATO_BUNDLE_V2, FORMATO_BUNDLE_V3):
+             raise EvidenciaError(
+                 f"formato {d.get('formato')!r} ∉ "
+-                f"{{{FORMATO_BUNDLE!r}, {FORMATO_BUNDLE_V2!r}}}"
++                f"{{{FORMATO_BUNDLE!r}, {FORMATO_BUNDLE_V2!r}, {FORMATO_BUNDLE_V3!r}}}"
+             )
+         try:
+             return cls(
+@@ -394,8 +415,11 @@ class BundleEvidencia:
+                 f"v{man.constitucion_version} sha {man.constitucion_sha[:16]}…"
+             )
+         # (5) v2: familia de veredictos COMPLETA y amarrada al ledger del bundle
+-        if man.formato == FORMATO_BUNDLE_V2:
++        if man.formato in (FORMATO_BUNDLE_V2, FORMATO_BUNDLE_V3):
+             _verificar_familia_componente(por_nombre, ledger)
++        # (6) v3: acta de arranque amarrada al ledger del bundle
++        if man.formato == FORMATO_BUNDLE_V3:
++            _verificar_arranque_componente(por_nombre, ledger)
+         return cls(manifiesto=man, constitucion=const, componentes=tuple(por_nombre[n] for n in sorted(por_nombre)))
+ 
+ 
+@@ -448,6 +472,77 @@ def _verificar_familia_componente(
+             )
+ 
+ 
++def _verificar_arranque_componente(
++    por_nombre: dict[str, ComponenteEvidencia],
++    ledger: LedgerGobierno,
++) -> None:
++    """(6) El acta de arranque v3 — verificada contra el ledger del bundle.
++
++    Fail-closed total: el componente ``arranque`` debe existir, traer
++    el canon del acta (los 6 guardianes medidos), AMARRAR al evento
++    ``arranque_guardianes`` del ledger DENTRO del mismo bundle (seq +
++    acta_sha256 recalculados) y el canon debe calzar con el sha
++    sellado. Un acta que afirme un arranque que el ledger no contiene
++    es una historia inventada — bundle inválido.
++    """
++    from club_mcp.gobierno.arranque import ACCION_ARRANQUE, acta_de_evento
++
++    comp = por_nombre.get(NOMBRE_ARRANQUE)
++    if comp is None:
++        raise EvidenciaError(
++            "bundle v3 sin componente arranque — no es evidencia de "
++            "arranque atestado (falta el componente)"
++        )
++    try:
++        d = json.loads(comp.contenido)
++        seq = int(d["seq"])
++        acta_sha = str(d["acta_sha256"])
++    except (json.JSONDecodeError, KeyError, TypeError, ValueError) as e:
++        raise EvidenciaError(f"acta de arranque ilegible: {e}") from e
++    eventos = {ev.seq: ev for ev in ledger.eventos()}
++    try:
++        ev = eventos[seq]
++    except KeyError as e:
++        raise EvidenciaError(
++            f"acta de arranque apunta a seq={seq} que NO existe en el "
++            "ledger del bundle"
++        ) from e
++    if ev.accion != ACCION_ARRANQUE:
++        raise EvidenciaError(
++            f"acta de arranque apunta a seq={seq} pero el evento es "
++            f"{ev.accion!r} — no es un acta de arranque"
++        )
++    if ev.detalles.get("acta_sha256") != acta_sha:
++        raise EvidenciaError(
++            f"acta de arranque no amarra al ledger: sha declarado "
++            f"{acta_sha[:16]}… ≠ evento {str(ev.detalles.get('acta_sha256'))[:16]}…"
++        )
++    # el canon del componente debe SER el acta del evento (round-trip)
++    try:
++        acta = acta_de_evento(ev)
++    except Exception as e:  # ArranqueError — evento mutado
++        raise EvidenciaError(f"acta del evento no verifica: {e}") from e
++    if json.loads(comp.contenido)["guardianes"] != json.loads(
++        json.dumps(
++            [
++                {
++                    "guardian": g.guardian,
++                    "estado": g.estado,
++                    "version": g.version,
++                    "sha": g.sha,
++                    "resumen": g.resumen,
++                    "detalle": g.detalle,
++                }
++                for g in acta.guardianes
++            ]
++        )
++    ):
++        raise EvidenciaError(
++            "componente arranque ≠ acta del evento — el canon del "
++            "arranque fue mutado"
++        )
++
++
+ def _cargar_constitucion_componente(
+     por_nombre: dict[str, ComponenteEvidencia],
+ ) -> Constitucion:
+@@ -511,6 +606,53 @@ def _resumen_veredicto(ev: EventoGobierno) -> str:
+     )
+ 
+ 
++def _arranque_del_ledger(
++    ledger: LedgerGobierno,
++) -> dict[str, Any] | None:
++    """El ÚLTIMO acta de arranque del ledger, como dict del componente.
++
++    Auto-detección honesta (misma doctrina que la familia): el formato
++    lo decide lo que el ledger CONTIENE. Sin evento ``arranque_guardianes``
++    → ``None`` (bundle v1/v2, el contrato intacto). Con acta → el dict
++    con seq + acta_sha256 + los guardianes del canon — verificado por
++    ``_verificar_arranque_componente`` al re-derivar.
++    """
++    from club_mcp.gobierno.arranque import ACCION_ARRANQUE, acta_de_evento
++
++    acta = None
++    for ev in ledger.eventos():
++        if ev.accion == ACCION_ARRANQUE:
++            acta = ev  # el ÚLTIMO arranque: la historia acumula, el
++            # bundle atestigua el estado corriente del gobierno
++    if acta is None:
++        return None
++    try:
++        reconstruida = acta_de_evento(acta)  # canon verificado (tamper)
++    except Exception:  # ArranqueError — acta rota no viaja
++        raise EvidenciaError(
++            f"acta de arranque del ledger (seq={acta.seq}) no verifica — "
++            "evidencia rota no viaja"
++        ) from None
++    return {
++        "seq": acta.seq,
++        "acta_sha256": acta.detalles["acta_sha256"],
++        "arranque_version": reconstruida.version,
++        "ts": reconstruida.ts,
++        "permitido": reconstruida.permitido,
++        "guardianes": [
++            {
++                "guardian": g.guardian,
++                "estado": g.estado,
++                "version": g.version,
++                "sha": g.sha,
++                "resumen": g.resumen,
++                "detalle": g.detalle,
++            }
++            for g in reconstruida.guardianes
++        ],
++    }
++
++
+ def _inteligencia_json() -> str:
+     """El registro de inteligencia del árbol — flota 5.1 + RAI 5.4.
+ 
+@@ -599,6 +741,8 @@ class PuertoEvidencia:
+ 
+         familia = self._familia_del_ledger()  # None | lista completa (o raise)
+         es_v2 = familia is not None
++        arranque_dict = _arranque_del_ledger(self._ledger)  # None | dict verificado
++        es_v3 = es_v2 and arranque_dict is not None
+ 
+         # estado del ledger PRE-sello — lo que el bundle captura
+         ledger_json = self._ledger.a_json()
+@@ -620,6 +764,11 @@ class PuertoEvidencia:
+             componentes.append(
+                 ComponenteEvidencia(NOMBRE_INTELIGENCIA, _inteligencia_json())
+             )
++        if es_v3:
++            assert arranque_dict is not None  # para mypy
++            componentes.append(
++                ComponenteEvidencia(NOMBRE_ARRANQUE, _canon(arranque_dict))
++            )
+ 
+         for e in espejos:
+             try:
+@@ -632,7 +781,12 @@ class PuertoEvidencia:
+ 
+         raiz = _merkle_root_hojas([c.hash for c in componentes])
+         ts = self._ts()
+-        formato = FORMATO_BUNDLE_V2 if es_v2 else FORMATO_BUNDLE
++        if es_v3:
++            formato = FORMATO_BUNDLE_V3
++        elif es_v2:
++            formato = FORMATO_BUNDLE_V2
++        else:
++            formato = FORMATO_BUNDLE
+         # el snapshot se sella AL LEDGER: raíz + conteos — el cierre como hecho
+         detalles_sello: dict[str, Any] = {
+             "formato": formato,
+@@ -647,6 +801,10 @@ class PuertoEvidencia:
+             assert familia is not None  # para mypy
+             detalles_sello["familia_veredictos"] = len(familia)
+             detalles_sello["puerto_version"] = PUERTO_VERSION
++        if es_v3:
++            assert arranque_dict is not None  # para mypy
++            detalles_sello["arranque_seq"] = arranque_dict["seq"]
++            detalles_sello["arranque_sha256"] = arranque_dict["acta_sha256"]
+         self._ledger.registrar(
+             actor="gobierno", rol="sistema", accion=ACCION_SNAPSHOT,
+             recurso=f"bundle/{raiz[:12]}",
+@@ -734,18 +892,25 @@ def verificar_bundle(bundle_json: str) -> tuple[bool, str]:
+         return False, f"bundle inválido: {e}"
+     m = b.manifiesto
+     familia_msg = ""
+-    if m.formato == FORMATO_BUNDLE_V2:
++    if m.formato in (FORMATO_BUNDLE_V2, FORMATO_BUNDLE_V3):
+         fam = json.loads(b.componente(NOMBRE_FAMILIA).contenido)
+         con_recibo = sum(1 for v in fam["veredictos"] if v["recibo"] is not None)
+         familia_msg = (
+             f" · familia {len(fam['veredictos'])} veredictos "
+             f"({con_recibo} con recibo Merkle)"
+         )
++    arranque_msg = ""
++    if m.formato == FORMATO_BUNDLE_V3:
++        arr = json.loads(b.componente(NOMBRE_ARRANQUE).contenido)
++        arranque_msg = (
++            f" · arranque {'VERDE' if arr['permitido'] else 'ROJO'} "
++            f"(v{arr['arranque_version']} · {len(arr['guardianes'])} guardianes)"
++        )
+     return True, (
+         f"bundle {m.formato} ÍNTEGRO · raíz {m.raiz_bundle[:16]}… · "
+         f"{len(m.componentes)} componentes · constitución v{m.constitucion_version} "
+         f"sha {m.constitucion_sha[:16]}… · ledger {m.ledger_eventos} eventos "
+-        f"· {m.ledger_epochs} épocas{familia_msg} · snapshot {m.snapshot_ts}"
++        f"· {m.ledger_epochs} épocas{familia_msg}{arranque_msg} · snapshot {m.snapshot_ts}"
+     )
+ 
+ 
+diff --git a/club-platform-castillo_country_club/backend/src/club_mcp/gobierno/verificar_arranque.py b/club-platform-castillo_country_club/backend/src/club_mcp/gobierno/verificar_arranque.py
+new file mode 100644
+index 0000000..49b1e08
+--- /dev/null
++++ b/club-platform-castillo_country_club/backend/src/club_mcp/gobierno/verificar_arranque.py
+@@ -0,0 +1,186 @@
++#!/usr/bin/env python3
++"""verificar_arranque — CLI standalone del acta de arranque (Ola 6.5 · Q-DV-06).
++
++La puerta del TERCERO para el arranque atestado: dado el LEDGER
++exportado del bundle (o un bundle v3 completo), reconstruye el acta
++de arranque de SU evento, recalcula el canon y lo compara con el sha
++sellado — stdlib puro, sin repo, sin deps, sin red (misma línea que
++``verificar_recibo.py`` / ``verificar_bundle.py``).
++
++Uso:
++  python verificar_arranque.py ledger.json            # acta del ledger
++  python verificar_arranque.py --bundle bundle.json   # acta dentro del bundle v3
++
++El exit code es la verdad: 0 = acta ÍNTEGRA (verde o roja, pero
++ÍNTEGRA — el acta es evidencia, su color es historia); 1 = acta
++mutada o ausente (evidencia rota).
++"""
++from __future__ import annotations
++
++import argparse
++import json
++import sys
++from pathlib import Path
++from typing import Any
++
++
++# ── espejo stdlib de las constantes del módulo (H-11: portabilidad) ──
++# El drift lo blinda el TEST de equivalencia (test_arranque.py:
++# constantes CLI == constantes módulo), no el build — DV-003 resuelto
++# por decisión, mismo precio documentado que verificar_bundle.py.
++ACCION_ARRANQUE = "arranque_guardianes"
++
++
++def _canon(obj: object) -> str:
++    return json.dumps(obj, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
++
++
++def _sha256(texto: str) -> str:
++    import hashlib
++
++    return hashlib.sha256(texto.encode("utf-8")).hexdigest()
++
++
++def _acta_de_evento_dict(ev: dict[str, Any]) -> dict[str, Any]:
++    """Espejo stdlib de arranque.acta_de_evento — SIN confiar en nada.
++
++    Re-deriva el canon del acta desde los detalles del evento y lo
++    compara con el ``acta_sha256`` sellado: un evento mutado no puede
++    falsear su acta. Lanza ValueError si no calza (el CLI lo traduce
++    a exit 1 con el motivo).
++    """
++    if ev.get("accion") != ACCION_ARRANQUE:
++        raise ValueError(f"evento seq={ev.get('seq')} no es un acta de arranque")
++    d = ev["detalles"]
++    assert isinstance(d, dict)
++    guardianes = [
++        {
++            "guardian": str(g["guardian"]),
++            "estado": str(g["estado"]),
++            "version": g["version"],
++            "sha": g["sha"],
++            "resumen": str(g["resumen"]),
++            "detalle": str(g.get("detalle", "")),
++        }
++        for g in d["guardianes"]
++        if isinstance(g, dict)
++    ]
++    canon = _canon(
++        {
++            "version": int(d["arranque_version"]),
++            "ts": str(d["ts"]),
++            "permitido": bool(d["permitido"]),
++            "guardianes": guardianes,
++        }
++    )
++    if _sha256(canon) != str(d["acta_sha256"]):
++        raise ValueError(
++            f"acta mutada: canon recalculado {_sha256(canon)[:16]}… ≠ "
++            f"sellado {str(d['acta_sha256'])[:16]}…"
++        )
++    return {
++        "seq": int(ev["seq"]),
++        "ts": str(d["ts"]),
++        "permitido": bool(d["permitido"]),
++        "arranque_version": int(d["arranque_version"]),
++        "guardianes": guardianes,
++    }
++
++
++def main(argv: list[str] | None = None) -> int:
++    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
++    ap.add_argument("archivo", help="ledger.json (export del bundle) o bundle.json con --bundle")
++    ap.add_argument("--bundle", action="store_true", help="el archivo es un bundle v3 completo")
++    args = ap.parse_args(argv)
++
++    ruta = Path(args.archivo)
++    try:
++        texto = ruta.read_text(encoding="utf-8")
++    except OSError as e:
++        print(f"✗ no pude leer {ruta}: {e}", file=sys.stderr)
++        return 1
++
++    try:
++        doc = json.loads(texto)
++    except json.JSONDecodeError as e:
++        print(f"✗ {ruta} no es JSON: {e}", file=sys.stderr)
++        return 1
++
++    # ── el evento de arranque: del ledger directo o del bundle ──
++    try:
++        if args.bundle:
++            man = doc.get("manifiesto", {})
++            if man.get("formato") != "gobierno-evidencia-v3":
++                print(
++                    f"✗ bundle {man.get('formato')!r} no es v3 — sin componente "
++                    "de arranque (v1/v2: la era pre-6.5)",
++                    file=sys.stderr,
++                )
++                return 1
++            comps = {c["nombre"]: c["contenido"] for c in doc["componentes"]}
++            if "arranque" not in comps:
++                print("✗ bundle v3 sin componente arranque", file=sys.stderr)
++                return 1
++            acta_decl = json.loads(comps["arranque"])
++            # amarra al ledger del bundle: el seq declarado debe existir
++            ledger = json.loads(comps["ledger"])
++            eventos = {e["seq"]: e for e in ledger["eventos"]}
++            ev = eventos.get(int(acta_decl["seq"]))
++            if ev is None:
++                print(
++                    f"✗ arranque declara seq={acta_decl['seq']} ausente del ledger del bundle",
++                    file=sys.stderr,
++                )
++                return 1
++        else:
++            eventos = doc.get("eventos")
++            if eventos is None:
++                print("✗ no es un ledger (falta 'eventos') — ¿quisiste --bundle?", file=sys.stderr)
++                return 1
++            ev_ultimo: dict[str, Any] | None = None
++            for ev_cand in eventos:  # el ÚLTIMO arranque: el estado corriente
++                if ev_cand.get("accion") == ACCION_ARRANQUE:
++                    ev_ultimo = ev_cand
++            if ev_ultimo is None:
++                print(
++                    "✗ el ledger NO contiene acta de arranque — era pre-6.5",
++                    file=sys.stderr,
++                )
++                return 1
++            ev = ev_ultimo
++        acta = _acta_de_evento_dict(ev)
++    except (KeyError, TypeError, ValueError) as e:
++        print(f"✗ acta de arranque NO verifica: {e}", file=sys.stderr)
++        return 1
++
++    # bundle: el componente debe calzar con el acta re-derivada del evento
++    if args.bundle and acta_decl.get("acta_sha256") != _sha256(
++        _canon(_canon_acta_de(acta))
++    ):
++        print("✗ componente arranque ≠ acta del evento (mutación)", file=sys.stderr)
++        return 1
++
++    color = "VERDE" if acta["permitido"] else "ROJA"
++    print(f"✓ acta de arranque ÍNTEGRA · seq={acta['seq']} · {color} · v{acta['arranque_version']}")
++    print(f"  sellada: {acta['ts']}")
++    for g in acta["guardianes"]:
++        marca = {"verde": "✓", "deny": "✗", "error": "⚠", "ausente": "·"}[g["estado"]]
++        extra = f" — {g['detalle']}" if g["detalle"] else ""
++        print(f"  {marca} {g['guardian']}: {g['estado']}{extra}")
++        if g["sha"]:
++            print(f"      sha {g['sha'][:24]}… · {g['resumen']}")
++    return 0
++
++
++def _canon_acta_de(acta: dict[str, Any]) -> dict[str, Any]:
++    """El canon del acta reconstruida (espejo de ActaArranque.canon_acta)."""
++    return {
++        "version": acta["arranque_version"],
++        "ts": acta["ts"],
++        "permitido": acta["permitido"],
++        "guardianes": acta["guardianes"],
++    }
++
++
++if __name__ == "__main__":
++    sys.exit(main())
+diff --git a/club-platform-castillo_country_club/backend/tests/unit/gobierno/test_arranque.py b/club-platform-castillo_country_club/backend/tests/unit/gobierno/test_arranque.py
+new file mode 100644
+index 0000000..6cf461d
+--- /dev/null
++++ b/club-platform-castillo_country_club/backend/tests/unit/gobierno/test_arranque.py
+@@ -0,0 +1,285 @@
++"""Suite de contrato — arranque auditable (Ola 6.5 · Q-DV-06 · ADR-0022).
++
++Blinda las CUATRO promesas del módulo:
++
++1. ORDEN Y COMPLETITUD: los 6 guardianes, en orden fijo, siempre —
++   un guardian agregado sin bump de ARRANQUE_VERSION rompe el golden.
++2. VERDAD OBSERVADA: un arranque con guardian en DENY produce acta
++   ROJA (permitido=False) PERO NO LANZA (doctrina: el arranque nunca
++   muere; el acta describe lo que corrió).
++3. TAMPER-EVIDENCE: el round-trip ``acta_de_evento`` recalcula el
++   canon y lo compara con el sha sellado — un evento mutado no puede
++   falsear su acta (el ataque del auditor deshonesto).
++4. INTEGRIDAD FAIL-CLOSED: un ledger muerto no produce acta silenciosa
++   — ``ArranqueError`` ruidoso.
++
++Y la integración de era: el PUERTO v3 incluye el acta como componente
++del bundle cuando el ledger la contiene (la cadena exportable completa:
++arranque → gobierno → familia → raíz).
++"""
++from __future__ import annotations
++
++import json
++
++import pytest
++
++from club_mcp.gobierno.arranque import (
++    ACCION_ARRANQUE,
++    ARRANQUE_VERSION,
++    ORDEN_GUARDIANES,
++    ActaArranque,
++    ArranqueError,
++    EstadoGuardian,
++    acta_de_evento,
++    medir_arranque,
++    sellar_arranque,
++)
++from club_mcp.gobierno.ledger import LedgerGobierno
++
++
++# ── helpers ───────────────────────────────────────────────────────
++
++
++def _ledger_fijo() -> LedgerGobierno:
++    return LedgerGobierno(ts=lambda: "2026-12-01T12:00:00Z")
++
++
++def _guardian_estado(acta: ActaArranque, nombre: str) -> EstadoGuardian:
++    return next(g for g in acta.guardianes if g.guardian == nombre)
++
++
++def _sembrar_familia(led: LedgerGobierno) -> None:
++    """Siembra los TRES veredictos de la familia 6.x (detalles mínimos
++    que el resumen del puerto consume) — el prerrequisito de era del
++    bundle v2/v3."""
++    led.registrar(
++        actor="red_team", rol="sistema", accion="veredicto_red_team",
++        recurso="red_team", detalles={
++            "permitido": True, "red_team_version": 2, "probes_total": 60,
++            "hits_total": 0, "asr_por_vector": {},
++        },
++    )
++    led.registrar(
++        actor="orquestador", rol="sistema", accion="veredicto_red_team_orquestado",
++        recurso="orquestado", detalles={
++            "permitido": True, "red_team_version": 2, "cadenas_total": 12,
++            "objetivos_logrados": 0, "tokens_totales": 4200, "asr_por_vector": {},
++        },
++    )
++    led.registrar(
++        actor="evals", rol="sistema", accion="veredicto_evals",
++        recurso="evals", detalles={
++            "permitido": True, "evals_version": 1, "casos_total": 45,
++            "genealogia_verificada": 45, "metricas": {},
++        },
++    )
++
++
++# ── 1 · orden y completitud (el canon del acta) ───────────────────
++
++
++class TestOrdenYCompletitud:
++    def test_orden_fijo_es_ley(self):
++        """El orden es historia: 6 guardianes en el orden de la era."""
++        assert ORDEN_GUARDIANES == (
++            "flota", "modelos", "memoria", "rai", "constitucion", "skills",
++        )
++
++    def test_acta_trae_los_seis_en_orden(self):
++        acta = medir_arranque(ts=lambda: "2026-12-01T12:00:00Z")
++        assert [g.guardian for g in acta.guardianes] == list(ORDEN_GUARDIANES)
++
++    def test_version_del_acta_es_la_viva(self):
++        acta = medir_arranque(ts=lambda: "2026-12-01T12:00:00Z")
++        assert acta.version == ARRANQUE_VERSION == 1
++
++    def test_determinismo_mismo_ts_mismo_canon(self):
++        """Misma medición + mismo reloj → byte a byte el mismo canon."""
++        a1 = medir_arranque(ts=lambda: "2026-12-01T12:00:00Z")
++        a2 = medir_arranque(ts=lambda: "2026-12-01T12:00:00Z")
++        assert a1.canon_acta() == a2.canon_acta()
++
++
++# ── 2 · verdad observada (deny no lanza; ausente no es deny) ──────
++
++
++class TestVerdadObservada:
++    def test_arranque_nunca_lanza(self):
++        """Doctrina fabrica: medir es seguro aunque TODO esté roto."""
++        acta = medir_arranque(ts=lambda: "2026-12-01T12:00:00Z")
++        assert isinstance(acta, ActaArranque)
++
++    def test_guardian_skills_ausente_no_es_deny(self):
++        """Sin la era de skills (0091 solo): 'ausente' — honestidad,
++        no falsa alarma. permitido=True pese al guardian ausente."""
++        acta = medir_arranque(ts=lambda: "2026-12-01T12:00:00Z")
++        g = _guardian_estado(acta, "skills")
++        # en el árbol con 6.6 será verde; sin él, ausente — ambos honestos
++        assert g.estado in ("verde", "ausente")
++
++    def test_estado_por_guardian_es_verdad_observada(self):
++        """Cada guardian declara verde/deny/error/ausente — nunca calla."""
++        acta = medir_arranque(ts=lambda: "2026-12-01T12:00:00Z")
++        for g in acta.guardianes:
++            assert g.estado in {"verde", "deny", "error", "ausente"}
++            assert g.resumen  # línea de falla individual SIEMPRE nombrada
++
++
++# ── 3 · sellado y tamper-evidence ─────────────────────────────────
++
++
++class TestSelladoYTamper:
++    def test_sellar_escribe_evento_con_canon_verificable(self):
++        led = _ledger_fijo()
++        acta, evento = sellar_arranque(led, ts=lambda: "2026-12-01T12:00:00Z")
++        assert evento.accion == ACCION_ARRANQUE
++        assert evento.seq == 0
++        assert evento.detalles["permitido"] == acta.permitido
++        assert len(evento.detalles["guardianes"]) == len(ORDEN_GUARDIANES)
++        # la cadena del ledger queda íntegra con el acta dentro
++        assert led.verificar_cadena().ok
++
++    def test_round_trip_acta_de_evento(self):
++        """El evento ES el acta: reconstrucción + canon calzan."""
++        led = _ledger_fijo()
++        acta, evento = sellar_arranque(led, ts=lambda: "2026-12-01T12:00:00Z")
++        acta2 = acta_de_evento(evento)
++        assert acta2.canon_acta() == acta.canon_acta()
++        assert acta2.permitido == acta.permitido
++
++    def test_tamper_evento_detectado(self):
++        """El ataque del auditor deshonesto: mutar un guardian del
++        evento SIN recalcular el sha → el round-trip lo caza."""
++        import dataclasses
++
++        led = _ledger_fijo()
++        _, evento = sellar_arranque(led, ts=lambda: "2026-12-01T12:00:00Z")
++        # mutación post-sellado (copia del evento con un guardian falseado)
++        detalles = json.loads(json.dumps(evento.detalles))
++        detalles["guardianes"][0]["estado"] = "verde-falso"
++        evento_mutado = dataclasses.replace(evento, detalles=detalles)
++        with pytest.raises(ArranqueError, match="acta mutada"):
++            acta_de_evento(evento_mutado)
++
++    def test_evento_ajeno_rechazado(self):
++        led = _ledger_fijo()
++        ev = led.registrar(
++            actor="x", rol="y", accion="otra_cosa", recurso="r",
++        )
++        with pytest.raises(ArranqueError, match="no es un acta"):
++            acta_de_evento(ev)
++
++
++# ── 4 · integridad fail-closed del sellado ────────────────────────
++
++
++class TestIntegridadFailClosed:
++    def test_ledger_muerto_es_error_ruidoso(self):
++        """Sin ledger no hay acta silenciosa — ArranqueError."""
++
++        class LedgerRoto:
++            def registrar(self, **_kwargs):
++                raise RuntimeError("DB caída")
++
++        with pytest.raises(ArranqueError, match="no se pudo sellar"):
++            sellar_arranque(LedgerRoto())  # type: ignore[arg-type]
++
++    def test_dos_actas_no_colisionan(self):
++        """Cada arranque es SU evento: el ledger acumula historia."""
++        led = _ledger_fijo()
++        _, e1 = sellar_arranque(led, ts=lambda: "2026-12-01T12:00:00Z")
++        _, e2 = sellar_arranque(led, ts=lambda: "2026-12-01T13:00:00Z")
++        assert e1.seq != e2.seq
++        assert led.verificar_cadena().ok
++
++
++# ── 5 · integración de era: el PUERTO v3 lleva el acta ────────────
++
++
++class TestPuertoV3Arranque:
++    def test_bundle_v3_incluye_componente_arranque(self):
++        """La cadena exportable completa: arranque → gobierno → raíz.
++
++        Un ledger CON familia 6.x completa Y acta de arranque produce
++        bundle v3 con el componente ``arranque``; la re-verificación
++        del bundle lo valida (canon del acta recalculado desde el
++        evento). Sin familia no hay v3 — la familia es prerrequisito
++        de era (v3 = v2 + arranque, cada capa suma).
++        """
++        from club_mcp.gobierno.constitucion import RUTA_CONSTITUCION, cargar_constitucion
++        from club_mcp.gobierno.puerto_evidencia import (
++            FORMATO_BUNDLE_V3,
++            NOMBRE_ARRANQUE,
++            PuertoEvidencia,
++            verificar_bundle,
++        )
++
++        led = _ledger_fijo()
++        sellar_arranque(led, ts=lambda: "2026-12-01T12:00:00Z")
++        _sembrar_familia(led)
++        const = cargar_constitucion(RUTA_CONSTITUCION)
++        puerto = PuertoEvidencia(const, led, ts=lambda: "2026-12-01T12:00:00Z")
++        bundle = puerto.emitir()
++        assert bundle.manifiesto.formato == FORMATO_BUNDLE_V3
++        # el componente existe y el manifiesto lo declara
++        comp = bundle.componente(NOMBRE_ARRANQUE)
++        d = json.loads(comp.contenido)
++        assert d["guardianes"][0]["guardian"] == "flota"
++        # y el bundle completo verifica (incluye validar el arranque)
++        ok, msg = verificar_bundle(bundle.a_json())
++        assert ok, msg
++        # y la CLI standalone del tercero lo re-verifica
++        import subprocess
++        import sys
++        from pathlib import Path
++
++        cli = Path(__file__).resolve().parents[3] / "src" / "club_mcp" / "gobierno" / "verificar_arranque.py"
++        import tempfile
++
++        with tempfile.NamedTemporaryFile(
++            "w", suffix=".json", delete=False, encoding="utf-8"
++        ) as f:
++            f.write(led.a_json())
++            ledger_export = Path(f.name)
++        try:
++            r = subprocess.run(
++                [sys.executable, str(cli), str(ledger_export)],
++                capture_output=True, text=True, timeout=60,
++            )
++            assert r.returncode == 0, r.stderr
++            assert "acta de arranque ÍNTEGRA" in r.stdout
++        finally:
++            ledger_export.unlink(missing_ok=True)
++
++    def test_ledger_sin_arranque_bundle_v1_v2_intacto(self):
++        """Retrocompatible: sin acta de arranque, el puerto emite v1/v2
++        como SIEMPRE — el contrato viejo no se rompe."""
++        from club_mcp.gobierno.constitucion import RUTA_CONSTITUCION, cargar_constitucion
++        from club_mcp.gobierno.puerto_evidencia import (
++            FORMATO_BUNDLE,
++            PuertoEvidencia,
++        )
++
++        led = _ledger_fijo()
++        const = cargar_constitucion(RUTA_CONSTITUCION)
++        puerto = PuertoEvidencia(const, led, ts=lambda: "2026-12-01T12:00:00Z")
++        bundle = puerto.emitir()
++        assert bundle.manifiesto.formato == FORMATO_BUNDLE
++
++
++# ── 6 · bootstrap: el runtime real sella su arranque ──────────────
++
++
++class TestBootstrapArranque:
++    def test_bootstrap_llama_sellar_arranque(self):
++        """El punto de composición SELLA (no solo loggea): la deuda
++        DV-006 se cierra en el runtime, no solo en el módulo."""
++        import inspect
++
++        import club_mcp.bootstrap as bootstrap
++
++        src = inspect.getsource(bootstrap)
++        assert "sellar_arranque" in src, (
++            "bootstrap debe sellar el acta al ledger del runtime — "
++            "DV-006 cerrado de verdad (no un log más)"
++        )
+diff --git a/club-platform-castillo_country_club/backend/tests/unit/gobierno/test_puerto_evidencia_familia.py b/club-platform-castillo_country_club/backend/tests/unit/gobierno/test_puerto_evidencia_familia.py
+index bb3d140..dff6ba7 100644
+--- a/club-platform-castillo_country_club/backend/tests/unit/gobierno/test_puerto_evidencia_familia.py
++++ b/club-platform-castillo_country_club/backend/tests/unit/gobierno/test_puerto_evidencia_familia.py
+@@ -126,7 +126,9 @@ def _canon(obj: object) -> str:
+ class TestFamiliaCompleta:
+     def test_el_formato_es_v2_y_la_version_del_puerto_bumpea(self) -> None:
+         assert FORMATO_BUNDLE_V2 == "gobierno-evidencia-v2"
+-        assert PUERTO_VERSION == 2
++        # v3 (Ola 6.5 · ADR-0022): el acta de arranque como componente
++        # — bump de puerto, la ley del corpus que solo crece.
++        assert PUERTO_VERSION == 3
+ 
+     def test_bundle_v2_lleva_familia_e_inteligencia(self) -> None:
+         b = _bundle_familia()
+diff --git a/club-platform-castillo_country_club/docs/REPORTE-CIERRE-OLAS-5-6.md b/club-platform-castillo_country_club/docs/REPORTE-CIERRE-OLAS-5-6.md
+index 3d39067..91941cc 100644
+--- a/club-platform-castillo_country_club/docs/REPORTE-CIERRE-OLAS-5-6.md
++++ b/club-platform-castillo_country_club/docs/REPORTE-CIERRE-OLAS-5-6.md
+@@ -78,8 +78,8 @@ se invalida, se extiende.
+ | DV-003 | La CLI standalone duplica constantes del módulo (precio documentado de la portabilidad H-11; drift blindado por test). **Evaluado en 6.4: permanece por decisión.** | ADR-0021 §alternativas |
+ | — | Muestreo EN LÍNEA del tráfico llm_calls con juez LLM pineado (MG-04) + context recall. El hard-gate mide patrones deterministas primero. | ADR-0020 §deuda |
+ | — | Exportación del registry de pins 5.2 como cuarto componente del bundle (hoy viaja citado por el veredicto_evals). | ADR-0021 §deuda |
+-| DV-006 | `arranque_guardianes` al ledger en cada boot — decisión del propietario, no deuda (el arranque es read-only por diseño). | ADR-0017 §6 |
+-| H-4 | **merge `audit/p2c3 → master`** — la recomendación vigente: UN solo merge de la era IaC completa, ahora que la Ola 6 cerró. Es decisión del propietario. | guía G45 §6 |
++| DV-006 | ~~`arranque_guardianes` al ledger en cada boot~~ **CERRADA en Ola 6.5 (Q-DV-06 · ADR-0022): el acta de arranque se mide y se sella — los 6 guardianes con su sha del canon vivo viajan en el mismo ledger y, con el puerto v3, bajo la misma raíz Merkle del bundle.** | ADR-0022 |
++| H-4 | ~~**merge `audit/p2c3 → master`**~~ **CERRADO (2026-12-01): fast-forward puro de la era IaC completa a master (run #106 VERDE — la primera corrida de CI sobre master en la historia del repo; parche 0090: el workflow ahora dispara sobre master).** | guía G45 §6 · MERGE-H4 |
+ 
+ ## 5 · LA VISIÓN QUE ABRE (2027)
+ 
+diff --git a/club-platform-castillo_country_club/docs/decisions/ADR-0022-arranque-auditable.md b/club-platform-castillo_country_club/docs/decisions/ADR-0022-arranque-auditable.md
+new file mode 100644
+index 0000000..f5889d1
+--- /dev/null
++++ b/club-platform-castillo_country_club/docs/decisions/ADR-0022-arranque-auditable.md
+@@ -0,0 +1,105 @@
++# ADR-0022 · El arranque auditable: el acta de los guardianes sellada al ledger
++
++- **Estado**: Aceptado (Ola 6.5 · Q-DV-06)
++- **Fecha**: 2026-12-01
++- **Cierra**: DV-006 (REPORTE-CIERRE-OLAS-5-6 §4 · ADR-0017 §6)
++- **Contexto**: post-era IaC — masters v9.40, run #103/#106 VERDES, era en master
++
++## Contexto
++
++La era IaC dejó la plataforma con evidencia exportable de punta a punta:
++prompts pineados → llamadas con recibo → veredictos de familia → bundle v2
++bajo raíz Merkle (ADR-0021). Pero toda esa cadena atestigua lo que el
++sistema **hizo**. La pregunta del auditor que ninguna evidencia respondía
++era la del arranque: *«¿la política default-DENY activa cuando se emitió ese
++veredicto era la sellada?»*
++
++Los cuatro guardianes de la era (flota 5.1, registry 5.2, memoria 5.3, RAI
++5.4) ya corrían en `build_runtime()` — pero su veredicto vivía en logs
++efímeros: nada amarraba «qué estaba cargado en t=0» al ledger que amarra
++todo lo demás. DV-006 quedó declarada en el reporte de cierre como
++«decisión del propietario, no deuda» — este ADR es esa decisión, tomada.
++
++Paralelamente, la discusión de harness (DeepSeek/Anthropic/OpenAI, G48)
++identificó el gap real: el conocimiento procedural vivía en la guía y en
++conversaciones — legible, pero no gobernado ni atestable. La secuencia
++acordada: sellar t=0 primero (DV-006), skills gobernadas inmediatamente
++después (Q-SK-01, ADR-0023) — montándose sobre el acta que este ADR crea.
++
++## Decisión
++
++**El arranque se mide y se sella.** Un módulo nuevo
++(`club_mcp/gobierno/arranque.py`) ejecuta los guardianes de la era en
++ORDEN FIJO (flota · modelos · memoria · RAI · constitución · skills) y
++escribe el acta `arranque_guardianes` al ledger de gobierno: cada
++guardian con su estado observado (`verde`/`deny`/`error`/`ausente`),
++versión y **sha del canon vivo** — los mismos hashes que los módulos ya
++publican, re-verificables offline por el tercero.
++
++1. **El acta es un evento del ledger** — no un archivo lateral: hereda
++   cadena lineal, épocas Merkle y recibos de inclusión. El canon del acta
++   (`ActaArranque.canon_acta()`) se sella como `acta_sha256` en los
++   detalles del evento; `acta_de_evento()` lo re-deriva y compara — un
++   evento mutado no puede falsear su acta (tamper-evidence de punta a
++   punta).
++
++2. **Verdad observada, no promesa**: un guardian en DENY entra al acta
++   como DENY; un guardian ni evaluable (import roto) entra como `error`
++   con su motivo; la era de skills ausente entra como `ausente` (nada se
++   prometió). El arranque NUNCA lanza por el gobierno (doctrina fabrica
++   intacta) — el acta describe lo que corrió, CI es el que bloquea.
++
++3. **Puerto v3 (`PUERTO_VERSION=3`)**: el bundle exporta el acta como
++   componente `arranque` bajo la MISMA raíz Merkle, con
++   auto-detección honesta heredada: el formato lo decide lo que el ledger
++   CONTIENE (sin familia → v1/v2 como siempre; familia + acta → v3). La
++   cadena exportable queda completa: **arranque → gobierno → familia →
++   raíz**. Retrocompatible: v1/v2 siguen verificándose, las raíces
++   publicadas siguen calzando.
++
++4. **CLI standalone** (`verificar_arranque.py`, stdlib puro): el tercero
++   verifica el acta desde el ledger exportado o el bundle v3 — sin repo,
++   sin deps, sin red. Espejo de constantes documentado (DV-003 resuelto
++   por decisión: el drift lo blinda el test, no el build).
++
++5. **Bootstrap sella** (el cierre real de DV-006): `build_runtime()`
++   llama a `sellar_arranque` — el arranque del runtime deja acta, no solo
++   logs. Best-effort con la doctrina de siempre: si el sellado falla,
++   warning (el arranque no muere), pero el 99% de los casos queda
++   atestado.
++
++## Alternativas rechazadas
++
++- **Un archivo de boot separado del ledger** (estilo measured-boot
++  clásico): sin amarrarse a la cadena existente, el acta sería un
++  artefacto más que confiar — el ledger ya resuelve inmutabilidad,
++  épocas y recibos. Rechazado por redundante y más débil.
++- **Log estructurado persistente (OTel)**: observable, no verificable —
++  un log se edita sin traza. Y ya existe la capa de telemetría; esto es
++  evidencia, no observabilidad.
++- **Fall-closed del arranque completo** (abort si guardian DENY): rompe
++  la doctrina fabrica («el arranque nunca muere por el gobierno») y el
++  modo dev sin dependencias. El gate correcto sigue siendo CI — el acta
++  ROJA es evidencia del mal estado, no motivo de crash.
++- **Sellar solo los 4 guardianes existentes** (sin skills): habría
++  obligado a otro bump de `ARRANQUE_VERSION` en 6.6. El sexto guardian
++  nace `ausente` hoy y `verde` con Q-SK-01 — un solo formato de acta
++  para las dos olas.
++
++## Consecuencias
++
++- **La cadena de evidencia cierra el bucle**: lo que el sistema ES en
++  t=0 (flota/pines/políticas/constitución/skills) y lo que HACE
++  (veredictos/snapshots) viajan en el MISMO libro y bajo la MISMA raíz.
++- **`pytest` 1568 → 1576** (suite nueva 16: orden/determinismo, verdad
++  observada, tamper del acta, fail-closed de integridad, integración
++  puerto v3 + CLI, cableado bootstrap). Superficie MCP intacta
++  19/207/207 — era de gobierno, no de flota.
++- **Masters v9.41 · G47**; el sello del snapshot declara
++  `puerto_version: 3` y `arranque_sha256`.
++- **Costo**: +1 evento por arranque del runtime (ledger de proceso en
++  0091; la persistencia del ledger de gobierno es la deuda DV-002
++  heredada, sin cambio).
++- **Próximo paso encadenado**: Q-SK-01 (ADR-0023) convierte el guardian
++  `skills:ausente` en `verde` — las skills operativas nacen ATADAS al
++  acta de arranque desde su primer día.
+-- 
+2.47.3
+

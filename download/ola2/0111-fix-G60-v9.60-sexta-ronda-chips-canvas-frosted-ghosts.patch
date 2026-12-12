@@ -1,0 +1,1210 @@
+From b66f427f98734bd5033e54fc99491192de895548 Mon Sep 17 00:00:00 2001
+From: Z User <zuser@castillo.local>
+Date: Tue, 8 Dec 2026 01:46:10 +0000
+Subject: [PATCH] =?UTF-8?q?fix(G60):=20v9.60=20=E2=80=94=20la=20sexta=20ro?=
+ =?UTF-8?q?nda:=20chips=20vs=20chat,=20el=20canvas=20colapsado,=20el=20fro?=
+ =?UTF-8?q?sted=20dorado=20y=20la=20caza=20masiva=20de=20wiring=20fantasma?=
+ =?UTF-8?q?=20=E2=80=94=2023=20hallazgos=20en=206=20=C3=A1reas,=20reproduc?=
+ =?UTF-8?q?idos=20y=20verificados=20en=20vivo?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+P1 Cultural: chips Entertainment/Exhibition/Gala compartían el anclaje
+exacto del chat FAB (bottom/right 1.5rem vs 24px) — en hover el chip
+se expande a 200px y el FAB lo tapaba. Chips ahora a bottom:92px
+(móvil 4.5rem). Separación final medida: 12px limpios.
+
+P2 Cultural: la ruta /admin/cultural monta CulturalDashboard SIN
+memberId → resonanceScores=[] por diseño del hook → 'Sin datos de
+resonancia' permanente + mutaciones de gusto sin entrada. Cura:
+selector de socio en el header (4 miembros con historia en el mock)
++ default mem-001 + 2 mocks que estaban ghost
+(get_member_cultural_history/preferences — dormidas porque sin
+memberId las queries corrían enabled:false) + resiliencia: solo las
+queries base son críticas, las de socio opcionales (una tool sin
+mock ya no tumba la página). VERIFICADO: mapa de resonancia con 4
+eventos y promedio, mutaciones con 1 mutación viva.
+
+P3 El Pulso: .glass-fac-field__canvas height:calc(100%-64px) contra
+un padre que obtiene 300px de MIN-height (los % JAMÁS resuelven
+contra min-height) → canvas 0px MEDIDO → las 6 islas
+position:absolute con translate(-50%,-50%) se apilaban MEDIO FUERA
+del campo, superpuestas e ilegibles. Cura: field flex-column +
+canvas flex:1 min-height:220px. VERIFICADO: canvas 300px, 0 islas
+fuera del campo.
+
+P4 Frosted dorado: el vignette global defaulteaba #C9A96E (dorado)
+y el ambient ámbar de instalaciones (mode=alert por 2 mantenimientos)
+bañaba el fondo entero matando el contraste de las cards. Default
+ahora teal #2DD4BF — la paleta de centro de operaciones y
+recomendaciones, la fuente de verdad del propietario. VERIFICADO:
+vignette rgb(0.176, 0.831, 0.749).
+
+P5 Recomendaciones: 4 tools GHOST (nombres que ni mock ni backend
+tienen): get_recommendations, get_scheduling_conflicts,
+get_social_clusters (el backend la llama identify_social_clusters —
+verificado en proactive_recommendation_agent.py:812) y
+predict_attendance. Topología Social estaba VACÍA por esto. Cura:
+alias en mock-registry con shapes EXACTOS del contrato types.ts
+(SocialCluster/SchedulingConflict/AttendancePrediction/
+Recommendation — NO el shape crudo del backend). ID de familia con
+datalist (digitar Y desplegar las 6 familias). Flecha volver-arriba
+fija (página de ~5700px). VERIFICADO: 3 clusters con datos, flujo
+conflictos 2 detectados 15-dic, predicción 185 asistentes confianza
+Alta, familiares 3 cards score 95/82/76. Bonus: mock viejo con
+recommendation_type:'engagement' FUERA de enum → crash
+RECOMMENDATION_TYPE_CONFIG.color → 'social'.
+
+P6 ML Intelligence: los 7 endpoints con el contrato descabezado —
+mock devuelve {status,message,revenue_forecast} (snake) y los hooks
+leían .forecast (camel inexistente) → null → 'no disponible' ×4 y
+KPIs vacíos. G56·fix14 solo curó el ModelHealthPanel, no la página.
+Cura: unwraps dobles snake|camel con optional chaining seguro (el
+cast (x as {k}).k revienta en runtime con x undefined aunque tsc
+pase — lección de esta ronda) en useMLData ×4 +
+useMLDashboardPage ×6. Simulador: data?.scenarios → también
+data.simulation.scenarios (el nivel real del mock) + probability
+del mock en puntos (25→2500%) → fracción. VERIFICADO: revenue
+₡45.2M, 0 'no disponible', simulador 3 escenarios.
+
+P7 Documentos: página con 0 file inputs mientras ingest_document
+existía sin usar en mock Y backend. DocUploader: botón + drag&drop
++ 9 formatos (PDF/DOCX/TXT/MD/CSV/XLSX/PNG/JPG) →
+document_intelligence.ingest_document vía useMCPMutation (X-06
+compliant). Sidebar: /admin/documents/knowledge encendía TAMBIÉN
+'Documentos' por startsWith → match exacto con exclusión de
+entradas más específicas. VERIFICADO: solo Conocimiento activa,
+uploader con input+botón vivos.
+
+P8 Sistema AI: advisorContext usaba summaryQ.data plano cuando el
+mock devuelve {status,message,summary} → todos los resolveMetric
+del CommandInterface daban null → comandos huérfanos con métricas
+vacías. Cura triple: unwrap .summary + aliasing de rutas que el
+executor resuelve (churn_rate desde churn_risk_count/total_families,
+total_revenue=revenue, occupancy=utilización, satisfaction=
+engagement) + contexto ENVUELTO en {summary} porque resolveMetric
+camina rutas desde la raíz. VERIFICADO: '¿cuál es el churn?' →
+1.8% con trend y follow-ups vivos.
+
+Guardianes mismo-PR: vitest 640/640 (floor G59 intacto) · tsc 0 ·
+eslint 0 nuevos en dirs tocados (133=133 preexistente) · guardian
+15077 EXACTO (los +23 X-series que la primera pasada introdujo —
+hex crudos en CSS nuevo + callMCPTool directo — eliminados en la
+misma pasada: re-tokenización a var() del sistema y useMCPMutation)
+· build ✓ · MC 13/13 v9.60 · pytest 1718 INTACTO (cero backend) ·
+superficie 19/207/207 intacta · verificación runtime en vivo de las
+6 áreas.
+
+vanguardia: tres clases de ghost en una pasada — tool fantasma (el
+nombre no existe en NINGUNA capa), contrato fantasma (la tool
+existe pero la key del payload no calza — snake vs camel) y UI
+fantasma (la página existe pero nadie cablea la tool que la
+alimenta). El arnés de verificación en vivo (dev server + eval)
+cazó las tres clases por medición: canvas 0px medido, chips y FAB
+medidos al píxel, keys del mock enumeradas por llamada directa.
+Lección cableada: un cast de TypeScript NO es un runtime check —
+(x as {k}).k revienta igual; y los % de altura jamás resuelven
+contra min-height.
+---
+ .../MASTER_BASE.md                            |  14 +-
+ .../MASTER_CHECKLIST.md                       |   4 +-
+ .../MASTER_CHECKPOINT.md                      |   4 +-
+ .../ai-system/hooks/useAISystemPage.ts        |  36 ++-
+ .../features/cultural/CulturalDashboard.css   |  32 ++-
+ .../features/cultural/CulturalDashboard.tsx   |  35 ++-
+ .../cultural/hooks/useCulturalData.ts         |   6 +-
+ .../features/documents/DocumentRepository.css |  72 +++++-
+ .../features/documents/DocumentRepository.tsx | 103 ++++++++
+ .../facilities/components/OccupancyField.css  |  15 +-
+ .../RecommendationsDashboard.css              |  34 ++-
+ .../RecommendationsDashboard.tsx              |  15 +-
+ .../components/FamilyRecommendations.tsx      |  14 +-
+ .../src/shared/components/layout/Sidebar.tsx  |  16 +-
+ .../components/ml/HypotheticalSimulator.tsx   |   4 +-
+ .../components/ml/hooks/useMLDashboardPage.ts |  14 +-
+ .../frontend/src/shared/hooks/useMLData.ts    |  20 +-
+ .../frontend/src/shared/mocks/factories.ts    | 229 +++++++++++++++++-
+ .../src/shared/mocks/mock-registry.ts         |  20 ++
+ .../frontend/src/styles/globals.css           |  12 +-
+ 20 files changed, 656 insertions(+), 43 deletions(-)
+
+diff --git a/club-platform-castillo_country_club/MASTER_BASE.md b/club-platform-castillo_country_club/MASTER_BASE.md
+index 549c17f..ec2947a 100755
+--- a/club-platform-castillo_country_club/MASTER_BASE.md
++++ b/club-platform-castillo_country_club/MASTER_BASE.md
+@@ -1,10 +1,20 @@
+ # MASTER_BASE.md — Session Startup & Work Protocol
+ ## Castillo Country Club · Intelligence Platform 2027
+ ### Level 6+ Agency · Apple/Xiaomi Production Grade
+-### Version: 9.59 · Generación G59 (FIX · LA QUINTA RONDA: EL CPU, LA GOTA Y EL SEAM DE OCUPACIÓN — 3 hallazgos del propietario, reproducidos y verificados EN VIVO contra SU árbol 52c0524: 'los ventiladores se disparan a máxima potencia apenas ingreso' + 'las bolitas del pulse salen disparadas, no se colocan sobre la línea circular' + 'en centro de operaciones la pestaña horarios no carga instalaciones'. (P1) EL CPU: el fondo WebGL Navier-Stokes full-viewport consumía el main thread (rAF 70→20/s, long tasks de 375ms) — el sim corría a 60fps con presupuesto de juego (SIM 128 · DYE 1024 · PRESIÓN×20 · BLOOM×8 · SUNRAYS). Cura triple, verificada en build de PRODUCCIÓN (0 long tasks · 60fps · 0 jank): cap de cadencia 30fps (el fondo es ambiente, no juego) + presupuesto liviano (SIM 96 · DYE 512 · P×10 · BLOOM×4 · sin SUNRAYS ≈ 6x más barato) + auto-pausa tras 30s de inactividad (el loop DUERME: 0% CPU; mousemove/touch lo revive) + cleanup de listeners en destroy. (P2) LA GOTA: medido en pantalla — caía a 313/299/180px del centro con anillos en 140/112/84 (2.2x-2.5x FUERA). TRES causas encadenadas: el buildArcPath usaba large-arc=1 para span>180 → el SEGUNDO arco 'A' medía 270° ÉL SOLO (path total 450°=1100px, no 270°=660px) → la gota aterrizaba en otro cuadrante; el <g rotate(225)> del padre sumaba un segundo posicionamiento; y el transform-origin 'center' se resolvía contra el VIEW-BOX (320·50%=160,160) en vez del fill-box de la gota → desplazamiento −centro. Cura: path de EXACTAMENTE 270° (dos piernas ≤180°, large-arc=0 SIEMPRE) + gota sin rotate del padre y base (0,0) + transform-box: fill-box. VERIFICADO EN PANTALLA: las gotas caen a 140.0/112.0/84.0px — EXACTO sobre sus anillos, píxel teal (45,212,191) confirmado. (P3) EL SEAM DE OCUPACIÓN: reproducido 'Error al cargar instalaciones' en Centro de Operaciones → Horarios. El contrato TS INVENTABA data:{facilities:[...]} pero el backend (facility_management_agent.get_facility_occupancy) y el mock dev emiten {status, message, occupancy:[...]} en la RAÍZ — el componente leía data?.facilities → siempre undefined → error UI. Cura: contrato y componentes (SmartSchedule + DailyBriefing) alineados al shape REAL occupancy[] (misma dirección que G57: cuando backend y mock coinciden, el que miente es el contrato). VERIFICADO EN VIVO: Horarios muestra 'Instalaciones 6 · 5 Operativa · 1 Mantto.' con Piscina Principal, Gimnasio, Cancha de Tenis #1, Spa & Wellness. Guardianes mismo-PR: vitest 624→640 (+16: 7 performance + 6 occupancy + 3 geometría) · eslint CERO errores nuevos (80=80 en dirs tocados · global 1513 < baseline 1536) · tsc 0 · build ✓ · pytest 1718 INTACTO (cero backend/src) · verificación runtime en vivo de las TRES curas + medición en build de producción · Date: 2026-12-07 · Generación G58 (FIX · FIX · LA PRISIÓN DE SCROLL Y LA CEGUERA DEL WELCOME — los 2 hallazgos de la CUARTA ronda del propietario ('DESAPARECISTE todo el panel lateral… no tengo acceso a lo demás' y 'el pulse de la pestaña dashboard sigue igual'), reproducidos y verificados EN VIVO contra SU árbol (93579b2, run #125 VERDE — el daño estaba CON el G57 adentro). (R1) EL PANEL LATERAL NO estaba roto en código: aside 280px presente, 25 links, clicks que navegan, Colapsar/Expandir sano — lo que cegó al propietario fue el WELCOME MODAL: en primera visita su overlay z-[90] negro+blur full-viewport tapa el sidebar al 100% (reproducido: 0.1% visible) y el panel de 558px deja el botón 'Entendido' rozando el fold en pantallas cortas. Cura: panel clamp max-height 85vh en columna flex con el cuerpo scrolleando INTERNO y el footer FIJO (botón siempre visible) + ESC cierra (salida de emergencia estándar). Verificado en vivo: panel 490px, botón en pantalla, ESC cierra, sidebar 280px con 24 links. (R2) THE PULSE 'sigue igual': la geometría G57 SÍ funciona (gotas 78.4%/68%/80% en sus arcos, conectores convergentes) — lo que seguía mal era el LAYOUT: el shell h-screen+overflow-hidden + main overflow-y-auto ENTERRABA el contenido (medido: docScroll=false, radar cortado al 55% en y=401-721 vs viewport 577, cards de vitals a y=793 INVISIBLES — 2.5 pantallas dentro de un scroll interno que nadie descubre). Cura RAÍZ: el layout fluye en el DOCUMENTO — shell min-h-screen flex-col, main sin overflow (el scroll vive en la página), y el auto-colapso del sidebar escucha window.scrollY (mismo comportamiento, en el documento). Verificado en vivo: docScrollH 1330>577 (el documento scrollea), las cards del Pulse alcanzables con la rueda (5 visibles tras scroll). ESTA ERA LA MISMA RAÍZ que facilities G57: la prisión de scroll estaba en el LAYOUT COMPLETO, no solo en un dashboard. Guardianes mismo-PR: vitest 617→624 (+7 contrato layoutFlowContract) · eslint baseline intacto (1 error preexistente de HEAD en WelcomeModal:298) · tsc 0 · build ✓ · pytest 1718 INTACTO (cero backend/src) · superficie intacta · verificación runtime en vivo de ambas curas · Date: 2026-12-07 · Generación G57 (FIX · FIX · LA TERCERA CAPA DEL SEAM + LOS VISUALES QUE PERSISTÍAN — los 6 hallazgos del tercer reporte del propietario, REPRODUCIDOS y VERIFICADOS EN VIVO con navegador headless contra el dev server: los crashes persistían CON el 0106 aplicado (run #124 VERDE @ a2de095) porque quedaba una capa más: LOS MOCKS DEV TIENEN CONTRATOS DISTINTOS A LOS DEL BACKEND. (11b) cultural: el mock envuelve el Pydantic bajo 'data' — unwrapPydantic no desenvolvía esa capa (crash reproducido) → unwrap con capa data{} + probes de contrato + 6 tests. (16) wellness: recs.filter is not a function (reproducido) — el mock manda data:{recommendations} sin priority y el backend data:[Rec] con priority → normalizador a array + priority al mock + 5 tests · (16b) selector familias: toLowerCase sobre familyName camelCase del mock → normalizador camel/snake. (17) facilities ROTO VISUAL (cruzado contra engagement): height:100%+overflow:hidden en cadena enterraba media página (scrollH 1017 vs viewport 513) y el wheel del grafo secuestraba el scroll → fluye como engagement + zoom solo con Ctrl/Cmd (verificado: rueda NO zoom · Ctrl sí). (18) The Pulse MAL ELABORADO: tres convenciones de ángulo para el mismo score (arco 270° rotado vs arcPath 225→315=90°=el GAP vs scoreToAngle complementario) → geometría UNIFICADA: arco, gota y conector convergen en scoreToAngle() (verificado contra el DOM: conector @ 296.23,127.75 == scoreToAngle(78.4°) exacto) + 7 tests. (13b) guests bolas amarillas (medido con píxeles): el canvas pintaba #C9A96E — el token CORRECTO — pero a densidad masiva (60 partículas + glow = 17.252 px) se percibe amarillo → masa plateada/teal + acento rose solo blazing (máx 12%) → 0.0% amarillo verificado + freezer. (15b/15c) finanzas GOLDEN (medido): KPIs ya en semáforo pero el ambient seguía al GRADE (B+=dorado) y amber-400 se lee amarillo → ambient del MODO (serene=emerald · alert=terracotta #C17F59 · critical=rose), B+/B emerald (todo bien), C+/C terracotta, D/F rose — verificado (--ambient-primary #C17F59). Guardianes mismo-PR: vitest 598→617 (+19 tests, floor sube) · eslint 1536 EXACTO 2ª generación · guardian 15077 EXACTO · pytest 1718 INTACTO (cero backend/src) · superficie 19/207/207 · tsc 0 · build ✓ · css ✓) · Date: 2026-12-06 · Generación G56 (FIX · FIX · LA SEGUNDA RONDA DE ESTABILIZACIÓN — los 5 hallazgos del SEGUNDO recorrido del propietario cerrados, misma familia que la G55: EL SEAM DE OBJETOS SIN TEST DE CONTRATO. (11) Cultural: rule1_diversity reventaba en cats.length — el except del agente responde {status:'error'} SIN los arrays y el cast ciego as CulturalAnalytics lo dejaba pasar; unwrapPydantic en adaptCulturalWire.ts devuelve undefined ante el sobre de error + 9 tests de contrato con ambos wires serializados. (12) Facilities: parsePeakHours asumía rangos HH:MM-HH:MM pero el repo manda horas SUELTAS ['08:00'] — split('-')[1] undefined → TypeError reading 'split'; parser tolerante a hora suelta/en-dash de los mocks/multi-rango/'Sin patrón claro' + 8 tests. (13) Guests: las burbujas amarillas PERSISTÍAN — la G55 mapeó hot → amber-400 #D4A840 que ES el amarillo saturado; el amarillo queda ELIMINADO de toda la feature (canvas TEMPERATURE_COLORS/MODE_ACCENT, 15 archivos CSS/TS, ecosystemVisualization) + freezer test que recorre el árbol de guests y falla si el token amber o sus hex vuelven a aparecer (5 tests). (14) ML: drift_reports is not iterable — get_model_health manda el reporte bajo la clave 'report' y useModelHealthPanel leía query.data plano; el ExecutiveDashboard leía 4 claves FANTASMA (revenue_forecast/churn_report/anomaly_report/quality_report — el backend manda forecast/report) — por eso la inteligencia proactiva solo aparecía en algunas pestañas; get_member_segments manda 'report' y el hook leía 'segmentation' (pestaña Miembros vacía) + 6 tests que congelan las claves reales. (15) Finanzas: la página no hablaba el semáforo — el vignette ambiental tenía el dorado hardcodeado en globals.css (solo animaba opacidad, ignorando el --ambient-primary que useAmbientState sincroniza según el health score) y los KPI acentuaban terracotta/sage decorativos fijos; ahora VERDE=todo bien · ÁMBAR=transición · ROJO=malo: vignette leyendo --ambient-primary (color-mix), KPIs coloreados por el dato (margen ≥15 verde / 10-15 ámbar / <10 rojo · gastos >10% rojo · neto negativo rojo), LivingPulseBar ya hablaba el semáforo (intacta). Guardianes medidos mismo-PR: vitest 570→598 (+28 tests de contrato, floor sube) · eslint 1536 EXACTO (archivos nuevos a cero — regla de la casa; 2 aserciones innecesarias del test cultural limpiadas en el acto) · guardian 15077 EXACTO · pytest 1718 INTACTO (cero backend tocado) · superficie 19/207/207 INTACTA (archivos nuevos solo en frontend) · tsc 0 · build ✓ · verify:build-css ✓) · Date: 2026-12-06 · Generación G55 (FIX · FIX · ESTABILIZACIÓN DEL FRONTEND REAL — los 5 hallazgos del propietario cerrados con causa raíz unificada: EL SEAM MCP SIN TEST DE CONTRATO. (6) Documents: DocumentCard crasheaba en config.color — el backend envía document_type (model Document) y el frontend leía type; adapter en el hook (adaptDocument.ts) + fallback defensivo en la card + 9 tests de contrato que congelan el wire. (7) Cultural: data.proposals.map reventaba — el hook tipaba los sobres {status,<clave>:[...]} como arrays planos Y llamaba a 6 tools que NO EXISTEN en el backend; ahora llama a los manage_*(action:list) reales, desenvuelve cada sobre (adaptCulturalWire.ts) y el dashboard guarda con Array.isArray + 11 tests. (8) Facilities: TDZ FAC_OCCUPANCY_CRITICAL — ciclo config↔reglas; señales movidas al módulo hoja facilitiesSignals.ts (re-export compat) + 5 tests de regresión que importan por AMBAS entradas del grafo. (9) Wellness: charAt sobre undefined — el tipo decía FamilyBrief pero el dev-mock servía familyName camelCase; contrato congelado + guard (name ?? "?") + 6 tests (deuda C3h cerrada para wellness). (10) Guests: orbes flotantes amarillos fuera de paleta — GuestAmbientCanvas re-tokenizado a Silver Tide (gold-400 #C9A96E, rose-500, teal-400, silver), 4 hex crudos del dashboard y 8 fallbacks de GuestList.css alineados a globals.css, reduced-motion intacto. Guardianes re-baselineados mismo-PR (regla de la casa): vitest 539→570 (+31 tests de contrato, floor sube) · guardian 15087→15077 (−10) · eslint 1583→1536 (−6) · pytest 1718 INTACTO (cero backend tocado) · superficie 19/207/207 INTACTA (archivos nuevos solo en frontend, sin tocar src/club_mcp) · tsc 0 errores) · Date: 2026-12-06 · Generación G54 (CHORE · ABSORCIÓN RUN #121 + ERRATA §4 + COLA AUDITADA CONTRA EL ÁRBOL — el chore G53 (0103 · 297eb30 · CI 5/5 · 3m 52s · primera corrida) queda absorbido: la suite 1718 re-validada sin cambios de código, MC 13/13 v9.53, la era Ola 7 contabilizada (7.1 #118 · 7.2 #119 · 7.3 #120 · absorción #121 — cuatro verdes en primera corrida) · ERRATA corregida en la guía: la fila 7.1 de §4 había quedado sin celda de vanguardia y la 7.2 arrastraba la de 7.1 como celda extra (defecto de inserción G53 que MC no caza porque audita masters — tabla §4 ahora 19 filas × 5 celdas exactas) · COLA AUDITADA CONTRA EL ÁRBOL @ 297eb30 y registrada en §8: 4ª ventana H-4 (master @ 9b0f3ea, la Ola 7 completa aún no está en master — FF puro verificado, contabilidad de era) · imagen castillo-bff por construir (el compose referencia ghcr.io/ansomom28/castillo-bff:v9.51 pero el CI termina en upload dist artifact — prerrequisito del primer make arranque) · DV-011 según letra ADR-0030 (digests de ejemplo, se pinnearán en el primer despliegue real) · DV-007 verificada en su estado declarado (panel entrega comandos offline por diseño)) · Date: 2026-12-07
++### Version: 9.60 · Generación G60 (FIX · LA SEXTA RONDA: CHIPS VS CHAT, EL CANVAS COLAPSADO, EL FROSTED DORADO Y LA CAZA MASIVA DE WIRING FANTASMA — 23 hallazgos del propietario en 6 áreas, reproducidos y verificados EN VIVO (dev server + navegador headless contra SU árbol 8bbaf8c, run #128 VERDE): Cultural (chips Entertainment/Exhibition/Gala compartían el anclaje EXACTO del chat FAB — medido: chips y=661-787, FAB y=820, hover expande 200px y lo tapa → chips a bottom:92px, separación final 12px VERIFICADA; resonancia y mutaciones de gusto sin datos porque la ruta monta CulturalDashboard SIN memberId y el hook retorna [] por diseño → selector de socio en el header + default mem-001 + 2 mocks culturales que estaban ghost: get_member_cultural_history/preferences + resiliencia: solo las queries base son críticas, las de socio opcionales) · El Espacio/El Pulso (canvas height:calc(100%-64px) contra padre con MIN-height — los % JAMÁS resuelven contra min-height → canvas 0px MEDIDO → 6 islas translate(-50%,-50%) medio fuera del campo, superpuestas e ilegibles → field flex-column + canvas flex:1 min-height:220px, VERIFICADO: canvas 300px, 0 islas fuera) · Frosted dorado (el vignette global defaulteaba #C9A96E y el ambient ámbar de instalaciones bañaba todo el fondo → default teal #2DD4BF, la paleta de centro de operaciones y recomendaciones, la fuente de verdad del propietario — VERIFICADO rgb(0.176,0.831,0.749)) · Recomendaciones (4 tools GHOST: get_recommendations, get_scheduling_conflicts, get_social_clusters — el backend la llama identify_social_clusters, verificado en proactive_recommendation_agent.py:812 — y predict_attendance; Topología Social estaba VACÍA por esto → alias en mock-registry con shapes EXACTOS del contrato types.ts, NO del backend; ID de familia con datalist: digitar Y desplegar las 6 familias; flecha volver-arriba fija para la página de 5714px; flujo conflictos verificado: 2 detectados para 15-dic; predicción: 185 asistentes confianza Alta; familiares: 3 cards con score 95/82/76; mock viejo con recommendation_type:'engagement' FUERA de enum → crash RECOMMENDATION_TYPE_CONFIG.color → 'social') · ML Intelligence (los 7 endpoints con contrato descabezado: mock devuelve revenue_forecast/churn_report/anomaly_report/segmentation/model_health/quality_report/demand_forecasts en snake y los hooks leían .forecast/.report camel INEXISTENTE → null → 'no disponible' ×4 y KPIs vacíos; G56·fix14 solo curó el ModelHealthPanel, no la página → unwraps dobles snake|camel en useMLData ×4 + useMLDashboardPage ×6 con optional chaining seguro — el cast (x as {k}).k revienta cuando x es undefined en runtime aunque tsc pase; simulador: data?.scenarios → también data.simulation.scenarios, el nivel REAL del mock; probability del mock en puntos (25→2500%) → fracción 0.25 → 25% · VERIFICADO: revenue ₡45.2M, 0 'no disponible', simulador 3 escenarios) · Documentos (página con 0 file inputs mientras ingest_document existía sin usar en mock Y backend → DocUploader: botón + drag&drop + 9 formatos → document_intelligence.ingest_document; sidebar: /admin/documents/knowledge encendía TAMBIÉN 'Documentos' por startsWith → match exacto con exclusión de entradas más específicas, VERIFICADO: solo Conocimiento activa) · Sistema AI (advisorContext usaba summaryQ.data plano cuando el mock devuelve {status,message,summary} → todos los resolveMetric daban null → comandos huérfanos respondiendo métricas vacías → unwrap .summary + aliasing de rutas que el executor resuelve (churn_rate desde churn_risk_count/total_families, total_revenue=revenue, occupancy=utilización, satisfaction=engagement) + contexto ENVUELTO en {summary} porque resolveMetric camina desde la raíz — VERIFICADO: '¿cuál es el churn?' → 1.8% con trend y follow-ups vivos). Guardianes mismo-PR: vitest 640 (floor G59 intacto) · tsc 0 · verificación runtime en vivo de las 6 áreas · Date: 2026-12-08 ·
+ ### Source: G8 + Serie B1-B6 (504b53d: migración MCP real · 207 tools ·
+ ###          gate CSS post-build P0) + Self-Audit G9 (#74-#82 → CHECKPOINT §0.3)
+ 
++## CHANGELOG fix G60 (v9.59 → v9.60) — LA SEXTA RONDA: CHIPS VS CHAT, EL CANVAS COLAPSADO, EL FROSTED DORADO Y LA CAZA MASIVA DE WIRING FANTASMA
++El propietario reportó 23 hallazgos en 6 áreas. Tres clases
++de ghost cazadas en una pasada: tool fantasma (el nombre no
++existe en NINGUNA capa: mock ni backend), contrato fantasma
++(la tool existe pero la key del payload no calza — snake vs
++camel) y UI fantasma (la página existe pero nadie cablea la
++tool que la alimenta). El arnés de verificación en vivo (dev
++server + eval) cazó las tres clases POR MEDICIÓN: canvas 0px
++medido, chips y FAB medidos al píxel, keys del mock enumeradas
++por llamada directa callMCPTool.
+ ## CHANGELOG fix G59 (v9.58 → v9.59) — LA QUINTA RONDA: EL CPU, LA GOTA Y EL SEAM DE OCUPACIÓN
+ El propietario reportó tres señales: (1) ventiladores
+ a máxima potencia apenas ingresa, (2) las bolitas de
+@@ -2683,7 +2693,7 @@ Estado P2-C3 / gate B0          CHECKPOINT        §3.6 + §14 (G8)
+ 
+ ---
+ 
+-END OF MASTER_BASE.md v9.59 · Generación G59 (sincronizada con
++END OF MASTER_BASE.md v9.60 · Generación G59 (sincronizada con
+ MASTER_CHECKPOINT.md v9.40 y MASTER_CHECKLIST.md v9.40
+ 
+ 
+diff --git a/club-platform-castillo_country_club/MASTER_CHECKLIST.md b/club-platform-castillo_country_club/MASTER_CHECKLIST.md
+index 8913285..3c553d7 100755
+--- a/club-platform-castillo_country_club/MASTER_CHECKLIST.md
++++ b/club-platform-castillo_country_club/MASTER_CHECKLIST.md
+@@ -1,7 +1,7 @@
+ # MASTER_CHECKLIST.md — Validation Gates & Standards
+ ## Castillo Country Club · Intelligence Platform 2027
+ ### Level 6+ Agency · Apple/Xiaomi Production Grade
+-### Version: 9.59 · Generación G59 (FIX · LA QUINTA RONDA: EL CPU, LA GOTA Y EL SEAM DE OCUPACIÓN — 3 hallazgos del propietario, reproducidos y verificados EN VIVO contra SU árbol 52c0524: 'los ventiladores se disparan a máxima potencia apenas ingreso' + 'las bolitas del pulse salen disparadas, no se colocan sobre la línea circular' + 'en centro de operaciones la pestaña horarios no carga instalaciones'. (P1) EL CPU: el fondo WebGL Navier-Stokes full-viewport consumía el main thread (rAF 70→20/s, long tasks de 375ms) — el sim corría a 60fps con presupuesto de juego (SIM 128 · DYE 1024 · PRESIÓN×20 · BLOOM×8 · SUNRAYS). Cura triple, verificada en build de PRODUCCIÓN (0 long tasks · 60fps · 0 jank): cap de cadencia 30fps (el fondo es ambiente, no juego) + presupuesto liviano (SIM 96 · DYE 512 · P×10 · BLOOM×4 · sin SUNRAYS ≈ 6x más barato) + auto-pausa tras 30s de inactividad (el loop DUERME: 0% CPU; mousemove/touch lo revive) + cleanup de listeners en destroy. (P2) LA GOTA: medido en pantalla — caía a 313/299/180px del centro con anillos en 140/112/84 (2.2x-2.5x FUERA). TRES causas encadenadas: el buildArcPath usaba large-arc=1 para span>180 → el SEGUNDO arco 'A' medía 270° ÉL SOLO (path total 450°=1100px, no 270°=660px) → la gota aterrizaba en otro cuadrante; el <g rotate(225)> del padre sumaba un segundo posicionamiento; y el transform-origin 'center' se resolvía contra el VIEW-BOX (320·50%=160,160) en vez del fill-box de la gota → desplazamiento −centro. Cura: path de EXACTAMENTE 270° (dos piernas ≤180°, large-arc=0 SIEMPRE) + gota sin rotate del padre y base (0,0) + transform-box: fill-box. VERIFICADO EN PANTALLA: las gotas caen a 140.0/112.0/84.0px — EXACTO sobre sus anillos, píxel teal (45,212,191) confirmado. (P3) EL SEAM DE OCUPACIÓN: reproducido 'Error al cargar instalaciones' en Centro de Operaciones → Horarios. El contrato TS INVENTABA data:{facilities:[...]} pero el backend (facility_management_agent.get_facility_occupancy) y el mock dev emiten {status, message, occupancy:[...]} en la RAÍZ — el componente leía data?.facilities → siempre undefined → error UI. Cura: contrato y componentes (SmartSchedule + DailyBriefing) alineados al shape REAL occupancy[] (misma dirección que G57: cuando backend y mock coinciden, el que miente es el contrato). VERIFICADO EN VIVO: Horarios muestra 'Instalaciones 6 · 5 Operativa · 1 Mantto.' con Piscina Principal, Gimnasio, Cancha de Tenis #1, Spa & Wellness. Guardianes mismo-PR: vitest 624→640 (+16: 7 performance + 6 occupancy + 3 geometría) · eslint CERO errores nuevos (80=80 en dirs tocados · global 1513 < baseline 1536) · tsc 0 · build ✓ · pytest 1718 INTACTO (cero backend/src) · verificación runtime en vivo de las TRES curas + medición en build de producción · Date: 2026-12-07 · Generación G58 (FIX · FIX · LA PRISIÓN DE SCROLL Y LA CEGUERA DEL WELCOME — los 2 hallazgos de la CUARTA ronda del propietario ('DESAPARECISTE todo el panel lateral… no tengo acceso a lo demás' y 'el pulse de la pestaña dashboard sigue igual'), reproducidos y verificados EN VIVO contra SU árbol (93579b2, run #125 VERDE — el daño estaba CON el G57 adentro). (R1) EL PANEL LATERAL NO estaba roto en código: aside 280px presente, 25 links, clicks que navegan, Colapsar/Expandir sano — lo que cegó al propietario fue el WELCOME MODAL: en primera visita su overlay z-[90] negro+blur full-viewport tapa el sidebar al 100% (reproducido: 0.1% visible) y el panel de 558px deja el botón 'Entendido' rozando el fold en pantallas cortas. Cura: panel clamp max-height 85vh en columna flex con el cuerpo scrolleando INTERNO y el footer FIJO (botón siempre visible) + ESC cierra (salida de emergencia estándar). Verificado en vivo: panel 490px, botón en pantalla, ESC cierra, sidebar 280px con 24 links. (R2) THE PULSE 'sigue igual': la geometría G57 SÍ funciona (gotas 78.4%/68%/80% en sus arcos, conectores convergentes) — lo que seguía mal era el LAYOUT: el shell h-screen+overflow-hidden + main overflow-y-auto ENTERRABA el contenido (medido: docScroll=false, radar cortado al 55% en y=401-721 vs viewport 577, cards de vitals a y=793 INVISIBLES — 2.5 pantallas dentro de un scroll interno que nadie descubre). Cura RAÍZ: el layout fluye en el DOCUMENTO — shell min-h-screen flex-col, main sin overflow (el scroll vive en la página), y el auto-colapso del sidebar escucha window.scrollY (mismo comportamiento, en el documento). Verificado en vivo: docScrollH 1330>577 (el documento scrollea), las cards del Pulse alcanzables con la rueda (5 visibles tras scroll). ESTA ERA LA MISMA RAÍZ que facilities G57: la prisión de scroll estaba en el LAYOUT COMPLETO, no solo en un dashboard. Guardianes mismo-PR: vitest 617→624 (+7 contrato layoutFlowContract) · eslint baseline intacto (1 error preexistente de HEAD en WelcomeModal:298) · tsc 0 · build ✓ · pytest 1718 INTACTO (cero backend/src) · superficie intacta · verificación runtime en vivo de ambas curas · Date: 2026-12-07 · Generación G57 (FIX · FIX · LA TERCERA CAPA DEL SEAM + LOS VISUALES QUE PERSISTÍAN — los 6 hallazgos del tercer reporte del propietario, REPRODUCIDOS y VERIFICADOS EN VIVO con navegador headless contra el dev server: los crashes persistían CON el 0106 aplicado (run #124 VERDE @ a2de095) porque quedaba una capa más: LOS MOCKS DEV TIENEN CONTRATOS DISTINTOS A LOS DEL BACKEND. (11b) cultural: el mock envuelve el Pydantic bajo 'data' — unwrapPydantic no desenvolvía esa capa (crash reproducido) → unwrap con capa data{} + probes de contrato + 6 tests. (16) wellness: recs.filter is not a function (reproducido) — el mock manda data:{recommendations} sin priority y el backend data:[Rec] con priority → normalizador a array + priority al mock + 5 tests · (16b) selector familias: toLowerCase sobre familyName camelCase del mock → normalizador camel/snake. (17) facilities ROTO VISUAL (cruzado contra engagement): height:100%+overflow:hidden en cadena enterraba media página (scrollH 1017 vs viewport 513) y el wheel del grafo secuestraba el scroll → fluye como engagement + zoom solo con Ctrl/Cmd (verificado: rueda NO zoom · Ctrl sí). (18) The Pulse MAL ELABORADO: tres convenciones de ángulo para el mismo score (arco 270° rotado vs arcPath 225→315=90°=el GAP vs scoreToAngle complementario) → geometría UNIFICADA: arco, gota y conector convergen en scoreToAngle() (verificado contra el DOM: conector @ 296.23,127.75 == scoreToAngle(78.4°) exacto) + 7 tests. (13b) guests bolas amarillas (medido con píxeles): el canvas pintaba #C9A96E — el token CORRECTO — pero a densidad masiva (60 partículas + glow = 17.252 px) se percibe amarillo → masa plateada/teal + acento rose solo blazing (máx 12%) → 0.0% amarillo verificado + freezer. (15b/15c) finanzas GOLDEN (medido): KPIs ya en semáforo pero el ambient seguía al GRADE (B+=dorado) y amber-400 se lee amarillo → ambient del MODO (serene=emerald · alert=terracotta #C17F59 · critical=rose), B+/B emerald (todo bien), C+/C terracotta, D/F rose — verificado (--ambient-primary #C17F59). Guardianes mismo-PR: vitest 598→617 (+19 tests, floor sube) · eslint 1536 EXACTO 2ª generación · guardian 15077 EXACTO · pytest 1718 INTACTO (cero backend/src) · superficie 19/207/207 · tsc 0 · build ✓ · css ✓) · Date: 2026-12-06 · Generación G56 (FIX · FIX · LA SEGUNDA RONDA DE ESTABILIZACIÓN — los 5 hallazgos del SEGUNDO recorrido del propietario cerrados, misma familia que la G55: EL SEAM DE OBJETOS SIN TEST DE CONTRATO. (11) Cultural: rule1_diversity reventaba en cats.length — el except del agente responde {status:'error'} SIN los arrays y el cast ciego as CulturalAnalytics lo dejaba pasar; unwrapPydantic en adaptCulturalWire.ts devuelve undefined ante el sobre de error + 9 tests de contrato con ambos wires serializados. (12) Facilities: parsePeakHours asumía rangos HH:MM-HH:MM pero el repo manda horas SUELTAS ['08:00'] — split('-')[1] undefined → TypeError reading 'split'; parser tolerante a hora suelta/en-dash de los mocks/multi-rango/'Sin patrón claro' + 8 tests. (13) Guests: las burbujas amarillas PERSISTÍAN — la G55 mapeó hot → amber-400 #D4A840 que ES el amarillo saturado; el amarillo queda ELIMINADO de toda la feature (canvas TEMPERATURE_COLORS/MODE_ACCENT, 15 archivos CSS/TS, ecosystemVisualization) + freezer test que recorre el árbol de guests y falla si el token amber o sus hex vuelven a aparecer (5 tests). (14) ML: drift_reports is not iterable — get_model_health manda el reporte bajo la clave 'report' y useModelHealthPanel leía query.data plano; el ExecutiveDashboard leía 4 claves FANTASMA (revenue_forecast/churn_report/anomaly_report/quality_report — el backend manda forecast/report) — por eso la inteligencia proactiva solo aparecía en algunas pestañas; get_member_segments manda 'report' y el hook leía 'segmentation' (pestaña Miembros vacía) + 6 tests que congelan las claves reales. (15) Finanzas: la página no hablaba el semáforo — el vignette ambiental tenía el dorado hardcodeado en globals.css (solo animaba opacidad, ignorando el --ambient-primary que useAmbientState sincroniza según el health score) y los KPI acentuaban terracotta/sage decorativos fijos; ahora VERDE=todo bien · ÁMBAR=transición · ROJO=malo: vignette leyendo --ambient-primary (color-mix), KPIs coloreados por el dato (margen ≥15 verde / 10-15 ámbar / <10 rojo · gastos >10% rojo · neto negativo rojo), LivingPulseBar ya hablaba el semáforo (intacta). Guardianes medidos mismo-PR: vitest 570→598 (+28 tests de contrato, floor sube) · eslint 1536 EXACTO (archivos nuevos a cero — regla de la casa; 2 aserciones innecesarias del test cultural limpiadas en el acto) · guardian 15077 EXACTO · pytest 1718 INTACTO (cero backend tocado) · superficie 19/207/207 INTACTA (archivos nuevos solo en frontend) · tsc 0 · build ✓ · verify:build-css ✓) · Date: 2026-12-06 · Generación G55 (FIX · FIX · ESTABILIZACIÓN DEL FRONTEND REAL — los 5 hallazgos del propietario cerrados con causa raíz unificada: EL SEAM MCP SIN TEST DE CONTRATO. (6) Documents: DocumentCard crasheaba en config.color — el backend envía document_type (model Document) y el frontend leía type; adapter en el hook (adaptDocument.ts) + fallback defensivo en la card + 9 tests de contrato que congelan el wire. (7) Cultural: data.proposals.map reventaba — el hook tipaba los sobres {status,<clave>:[...]} como arrays planos Y llamaba a 6 tools que NO EXISTEN en el backend; ahora llama a los manage_*(action:list) reales, desenvuelve cada sobre (adaptCulturalWire.ts) y el dashboard guarda con Array.isArray + 11 tests. (8) Facilities: TDZ FAC_OCCUPANCY_CRITICAL — ciclo config↔reglas; señales movidas al módulo hoja facilitiesSignals.ts (re-export compat) + 5 tests de regresión que importan por AMBAS entradas del grafo. (9) Wellness: charAt sobre undefined — el tipo decía FamilyBrief pero el dev-mock servía familyName camelCase; contrato congelado + guard (name ?? "?") + 6 tests (deuda C3h cerrada para wellness). (10) Guests: orbes flotantes amarillos fuera de paleta — GuestAmbientCanvas re-tokenizado a Silver Tide (gold-400 #C9A96E, rose-500, teal-400, silver), 4 hex crudos del dashboard y 8 fallbacks de GuestList.css alineados a globals.css, reduced-motion intacto. Guardianes re-baselineados mismo-PR (regla de la casa): vitest 539→570 (+31 tests de contrato, floor sube) · guardian 15087→15077 (−10) · eslint 1583→1536 (−6) · pytest 1718 INTACTO (cero backend tocado) · superficie 19/207/207 INTACTA (archivos nuevos solo en frontend, sin tocar src/club_mcp) · tsc 0 errores) · Date: 2026-12-06 · Generación G54 (CHORE · ABSORCIÓN RUN #121 + ERRATA §4 + COLA AUDITADA CONTRA EL ÁRBOL — el chore G53 (0103 · 297eb30 · CI 5/5 · 3m 52s · primera corrida) queda absorbido: la suite 1718 re-validada sin cambios de código, MC 13/13 v9.53, la era Ola 7 contabilizada (7.1 #118 · 7.2 #119 · 7.3 #120 · absorción #121 — cuatro verdes en primera corrida) · ERRATA corregida en la guía: la fila 7.1 de §4 había quedado sin celda de vanguardia y la 7.2 arrastraba la de 7.1 como celda extra (defecto de inserción G53 que MC no caza porque audita masters — tabla §4 ahora 19 filas × 5 celdas exactas) · COLA AUDITADA CONTRA EL ÁRBOL @ 297eb30 y registrada en §8: 4ª ventana H-4 (master @ 9b0f3ea, la Ola 7 completa aún no está en master — FF puro verificado, contabilidad de era) · imagen castillo-bff por construir (el compose referencia ghcr.io/ansomom28/castillo-bff:v9.51 pero el CI termina en upload dist artifact — prerrequisito del primer make arranque) · DV-011 según letra ADR-0030 (digests de ejemplo, se pinnearán en el primer despliegue real) · DV-007 verificada en su estado declarado (panel entrega comandos offline por diseño)) · Date: 2026-12-07
++### Version: 9.60 · Generación G60 (FIX · LA SEXTA RONDA: CHIPS VS CHAT, EL CANVAS COLAPSADO, EL FROSTED DORADO Y LA CAZA MASIVA DE WIRING FANTASMA — 23 hallazgos del propietario en 6 áreas, reproducidos y verificados EN VIVO (dev server + navegador headless contra SU árbol 8bbaf8c, run #128 VERDE): Cultural (chips Entertainment/Exhibition/Gala compartían el anclaje EXACTO del chat FAB — medido: chips y=661-787, FAB y=820, hover expande 200px y lo tapa → chips a bottom:92px, separación final 12px VERIFICADA; resonancia y mutaciones de gusto sin datos porque la ruta monta CulturalDashboard SIN memberId y el hook retorna [] por diseño → selector de socio en el header + default mem-001 + 2 mocks culturales que estaban ghost: get_member_cultural_history/preferences + resiliencia: solo las queries base son críticas, las de socio opcionales) · El Espacio/El Pulso (canvas height:calc(100%-64px) contra padre con MIN-height — los % JAMÁS resuelven contra min-height → canvas 0px MEDIDO → 6 islas translate(-50%,-50%) medio fuera del campo, superpuestas e ilegibles → field flex-column + canvas flex:1 min-height:220px, VERIFICADO: canvas 300px, 0 islas fuera) · Frosted dorado (el vignette global defaulteaba #C9A96E y el ambient ámbar de instalaciones bañaba todo el fondo → default teal #2DD4BF, la paleta de centro de operaciones y recomendaciones, la fuente de verdad del propietario — VERIFICADO rgb(0.176,0.831,0.749)) · Recomendaciones (4 tools GHOST: get_recommendations, get_scheduling_conflicts, get_social_clusters — el backend la llama identify_social_clusters, verificado en proactive_recommendation_agent.py:812 — y predict_attendance; Topología Social estaba VACÍA por esto → alias en mock-registry con shapes EXACTOS del contrato types.ts, NO del backend; ID de familia con datalist: digitar Y desplegar las 6 familias; flecha volver-arriba fija para la página de 5714px; flujo conflictos verificado: 2 detectados para 15-dic; predicción: 185 asistentes confianza Alta; familiares: 3 cards con score 95/82/76; mock viejo con recommendation_type:'engagement' FUERA de enum → crash RECOMMENDATION_TYPE_CONFIG.color → 'social') · ML Intelligence (los 7 endpoints con contrato descabezado: mock devuelve revenue_forecast/churn_report/anomaly_report/segmentation/model_health/quality_report/demand_forecasts en snake y los hooks leían .forecast/.report camel INEXISTENTE → null → 'no disponible' ×4 y KPIs vacíos; G56·fix14 solo curó el ModelHealthPanel, no la página → unwraps dobles snake|camel en useMLData ×4 + useMLDashboardPage ×6 con optional chaining seguro — el cast (x as {k}).k revienta cuando x es undefined en runtime aunque tsc pase; simulador: data?.scenarios → también data.simulation.scenarios, el nivel REAL del mock; probability del mock en puntos (25→2500%) → fracción 0.25 → 25% · VERIFICADO: revenue ₡45.2M, 0 'no disponible', simulador 3 escenarios) · Documentos (página con 0 file inputs mientras ingest_document existía sin usar en mock Y backend → DocUploader: botón + drag&drop + 9 formatos → document_intelligence.ingest_document; sidebar: /admin/documents/knowledge encendía TAMBIÉN 'Documentos' por startsWith → match exacto con exclusión de entradas más específicas, VERIFICADO: solo Conocimiento activa) · Sistema AI (advisorContext usaba summaryQ.data plano cuando el mock devuelve {status,message,summary} → todos los resolveMetric daban null → comandos huérfanos respondiendo métricas vacías → unwrap .summary + aliasing de rutas que el executor resuelve (churn_rate desde churn_risk_count/total_families, total_revenue=revenue, occupancy=utilización, satisfaction=engagement) + contexto ENVUELTO en {summary} porque resolveMetric camina desde la raíz — VERIFICADO: '¿cuál es el churn?' → 1.8% con trend y follow-ups vivos). Guardianes mismo-PR: vitest 640 (floor G59 intacto) · tsc 0 · verificación runtime en vivo de las 6 áreas · Date: 2026-12-08 ·
+ ### Updates: G9 — §16.1/§16.3 regenerados al estado real del repo
+ ###          (504b53d: manifest v3.8.0 · VI v3.3.0 · guardian v4.1.3 ·
+ ###          NEW verify-build-css v1.0.0 · smoke 207 · pytest 818);
+@@ -2738,5 +2738,5 @@ Frontend files                 1163          find G8 (digest G7 = 1.151 — delt
+ 
+ ---
+ 
+-END OF MASTER_CHECKLIST.md v9.59 · Generación G59 (sincronizada con
++END OF MASTER_CHECKLIST.md v9.60 · Generación G59 (sincronizada con
+ MASTER_BASE.md v9.40 y MASTER_CHECKPOINT.md v9.40
+diff --git a/club-platform-castillo_country_club/MASTER_CHECKPOINT.md b/club-platform-castillo_country_club/MASTER_CHECKPOINT.md
+index e82c127..9c54300 100755
+--- a/club-platform-castillo_country_club/MASTER_CHECKPOINT.md
++++ b/club-platform-castillo_country_club/MASTER_CHECKPOINT.md
+@@ -1,7 +1,7 @@
+ # MASTER_CHECKPOINT.md — Project State & Execution Plan
+ ## Castillo Country Club · Intelligence Platform 2027
+ ### Level 6+ Agency · Apple/Xiaomi Production Grade
+-### Version: 9.59 · Generación G59 (FIX · LA QUINTA RONDA: EL CPU, LA GOTA Y EL SEAM DE OCUPACIÓN — 3 hallazgos del propietario, reproducidos y verificados EN VIVO contra SU árbol 52c0524: 'los ventiladores se disparan a máxima potencia apenas ingreso' + 'las bolitas del pulse salen disparadas, no se colocan sobre la línea circular' + 'en centro de operaciones la pestaña horarios no carga instalaciones'. (P1) EL CPU: el fondo WebGL Navier-Stokes full-viewport consumía el main thread (rAF 70→20/s, long tasks de 375ms) — el sim corría a 60fps con presupuesto de juego (SIM 128 · DYE 1024 · PRESIÓN×20 · BLOOM×8 · SUNRAYS). Cura triple, verificada en build de PRODUCCIÓN (0 long tasks · 60fps · 0 jank): cap de cadencia 30fps (el fondo es ambiente, no juego) + presupuesto liviano (SIM 96 · DYE 512 · P×10 · BLOOM×4 · sin SUNRAYS ≈ 6x más barato) + auto-pausa tras 30s de inactividad (el loop DUERME: 0% CPU; mousemove/touch lo revive) + cleanup de listeners en destroy. (P2) LA GOTA: medido en pantalla — caía a 313/299/180px del centro con anillos en 140/112/84 (2.2x-2.5x FUERA). TRES causas encadenadas: el buildArcPath usaba large-arc=1 para span>180 → el SEGUNDO arco 'A' medía 270° ÉL SOLO (path total 450°=1100px, no 270°=660px) → la gota aterrizaba en otro cuadrante; el <g rotate(225)> del padre sumaba un segundo posicionamiento; y el transform-origin 'center' se resolvía contra el VIEW-BOX (320·50%=160,160) en vez del fill-box de la gota → desplazamiento −centro. Cura: path de EXACTAMENTE 270° (dos piernas ≤180°, large-arc=0 SIEMPRE) + gota sin rotate del padre y base (0,0) + transform-box: fill-box. VERIFICADO EN PANTALLA: las gotas caen a 140.0/112.0/84.0px — EXACTO sobre sus anillos, píxel teal (45,212,191) confirmado. (P3) EL SEAM DE OCUPACIÓN: reproducido 'Error al cargar instalaciones' en Centro de Operaciones → Horarios. El contrato TS INVENTABA data:{facilities:[...]} pero el backend (facility_management_agent.get_facility_occupancy) y el mock dev emiten {status, message, occupancy:[...]} en la RAÍZ — el componente leía data?.facilities → siempre undefined → error UI. Cura: contrato y componentes (SmartSchedule + DailyBriefing) alineados al shape REAL occupancy[] (misma dirección que G57: cuando backend y mock coinciden, el que miente es el contrato). VERIFICADO EN VIVO: Horarios muestra 'Instalaciones 6 · 5 Operativa · 1 Mantto.' con Piscina Principal, Gimnasio, Cancha de Tenis #1, Spa & Wellness. Guardianes mismo-PR: vitest 624→640 (+16: 7 performance + 6 occupancy + 3 geometría) · eslint CERO errores nuevos (80=80 en dirs tocados · global 1513 < baseline 1536) · tsc 0 · build ✓ · pytest 1718 INTACTO (cero backend/src) · verificación runtime en vivo de las TRES curas + medición en build de producción · Date: 2026-12-07 · Generación G58 (FIX · FIX · LA PRISIÓN DE SCROLL Y LA CEGUERA DEL WELCOME — los 2 hallazgos de la CUARTA ronda del propietario ('DESAPARECISTE todo el panel lateral… no tengo acceso a lo demás' y 'el pulse de la pestaña dashboard sigue igual'), reproducidos y verificados EN VIVO contra SU árbol (93579b2, run #125 VERDE — el daño estaba CON el G57 adentro). (R1) EL PANEL LATERAL NO estaba roto en código: aside 280px presente, 25 links, clicks que navegan, Colapsar/Expandir sano — lo que cegó al propietario fue el WELCOME MODAL: en primera visita su overlay z-[90] negro+blur full-viewport tapa el sidebar al 100% (reproducido: 0.1% visible) y el panel de 558px deja el botón 'Entendido' rozando el fold en pantallas cortas. Cura: panel clamp max-height 85vh en columna flex con el cuerpo scrolleando INTERNO y el footer FIJO (botón siempre visible) + ESC cierra (salida de emergencia estándar). Verificado en vivo: panel 490px, botón en pantalla, ESC cierra, sidebar 280px con 24 links. (R2) THE PULSE 'sigue igual': la geometría G57 SÍ funciona (gotas 78.4%/68%/80% en sus arcos, conectores convergentes) — lo que seguía mal era el LAYOUT: el shell h-screen+overflow-hidden + main overflow-y-auto ENTERRABA el contenido (medido: docScroll=false, radar cortado al 55% en y=401-721 vs viewport 577, cards de vitals a y=793 INVISIBLES — 2.5 pantallas dentro de un scroll interno que nadie descubre). Cura RAÍZ: el layout fluye en el DOCUMENTO — shell min-h-screen flex-col, main sin overflow (el scroll vive en la página), y el auto-colapso del sidebar escucha window.scrollY (mismo comportamiento, en el documento). Verificado en vivo: docScrollH 1330>577 (el documento scrollea), las cards del Pulse alcanzables con la rueda (5 visibles tras scroll). ESTA ERA LA MISMA RAÍZ que facilities G57: la prisión de scroll estaba en el LAYOUT COMPLETO, no solo en un dashboard. Guardianes mismo-PR: vitest 617→624 (+7 contrato layoutFlowContract) · eslint baseline intacto (1 error preexistente de HEAD en WelcomeModal:298) · tsc 0 · build ✓ · pytest 1718 INTACTO (cero backend/src) · superficie intacta · verificación runtime en vivo de ambas curas · Date: 2026-12-07 · Generación G57 (FIX · FIX · LA TERCERA CAPA DEL SEAM + LOS VISUALES QUE PERSISTÍAN — los 6 hallazgos del tercer reporte del propietario, REPRODUCIDOS y VERIFICADOS EN VIVO con navegador headless contra el dev server: los crashes persistían CON el 0106 aplicado (run #124 VERDE @ a2de095) porque quedaba una capa más: LOS MOCKS DEV TIENEN CONTRATOS DISTINTOS A LOS DEL BACKEND. (11b) cultural: el mock envuelve el Pydantic bajo 'data' — unwrapPydantic no desenvolvía esa capa (crash reproducido) → unwrap con capa data{} + probes de contrato + 6 tests. (16) wellness: recs.filter is not a function (reproducido) — el mock manda data:{recommendations} sin priority y el backend data:[Rec] con priority → normalizador a array + priority al mock + 5 tests · (16b) selector familias: toLowerCase sobre familyName camelCase del mock → normalizador camel/snake. (17) facilities ROTO VISUAL (cruzado contra engagement): height:100%+overflow:hidden en cadena enterraba media página (scrollH 1017 vs viewport 513) y el wheel del grafo secuestraba el scroll → fluye como engagement + zoom solo con Ctrl/Cmd (verificado: rueda NO zoom · Ctrl sí). (18) The Pulse MAL ELABORADO: tres convenciones de ángulo para el mismo score (arco 270° rotado vs arcPath 225→315=90°=el GAP vs scoreToAngle complementario) → geometría UNIFICADA: arco, gota y conector convergen en scoreToAngle() (verificado contra el DOM: conector @ 296.23,127.75 == scoreToAngle(78.4°) exacto) + 7 tests. (13b) guests bolas amarillas (medido con píxeles): el canvas pintaba #C9A96E — el token CORRECTO — pero a densidad masiva (60 partículas + glow = 17.252 px) se percibe amarillo → masa plateada/teal + acento rose solo blazing (máx 12%) → 0.0% amarillo verificado + freezer. (15b/15c) finanzas GOLDEN (medido): KPIs ya en semáforo pero el ambient seguía al GRADE (B+=dorado) y amber-400 se lee amarillo → ambient del MODO (serene=emerald · alert=terracotta #C17F59 · critical=rose), B+/B emerald (todo bien), C+/C terracotta, D/F rose — verificado (--ambient-primary #C17F59). Guardianes mismo-PR: vitest 598→617 (+19 tests, floor sube) · eslint 1536 EXACTO 2ª generación · guardian 15077 EXACTO · pytest 1718 INTACTO (cero backend/src) · superficie 19/207/207 · tsc 0 · build ✓ · css ✓) · Date: 2026-12-06 · Generación G56 (FIX · FIX · LA SEGUNDA RONDA DE ESTABILIZACIÓN — los 5 hallazgos del SEGUNDO recorrido del propietario cerrados, misma familia que la G55: EL SEAM DE OBJETOS SIN TEST DE CONTRATO. (11) Cultural: rule1_diversity reventaba en cats.length — el except del agente responde {status:'error'} SIN los arrays y el cast ciego as CulturalAnalytics lo dejaba pasar; unwrapPydantic en adaptCulturalWire.ts devuelve undefined ante el sobre de error + 9 tests de contrato con ambos wires serializados. (12) Facilities: parsePeakHours asumía rangos HH:MM-HH:MM pero el repo manda horas SUELTAS ['08:00'] — split('-')[1] undefined → TypeError reading 'split'; parser tolerante a hora suelta/en-dash de los mocks/multi-rango/'Sin patrón claro' + 8 tests. (13) Guests: las burbujas amarillas PERSISTÍAN — la G55 mapeó hot → amber-400 #D4A840 que ES el amarillo saturado; el amarillo queda ELIMINADO de toda la feature (canvas TEMPERATURE_COLORS/MODE_ACCENT, 15 archivos CSS/TS, ecosystemVisualization) + freezer test que recorre el árbol de guests y falla si el token amber o sus hex vuelven a aparecer (5 tests). (14) ML: drift_reports is not iterable — get_model_health manda el reporte bajo la clave 'report' y useModelHealthPanel leía query.data plano; el ExecutiveDashboard leía 4 claves FANTASMA (revenue_forecast/churn_report/anomaly_report/quality_report — el backend manda forecast/report) — por eso la inteligencia proactiva solo aparecía en algunas pestañas; get_member_segments manda 'report' y el hook leía 'segmentation' (pestaña Miembros vacía) + 6 tests que congelan las claves reales. (15) Finanzas: la página no hablaba el semáforo — el vignette ambiental tenía el dorado hardcodeado en globals.css (solo animaba opacidad, ignorando el --ambient-primary que useAmbientState sincroniza según el health score) y los KPI acentuaban terracotta/sage decorativos fijos; ahora VERDE=todo bien · ÁMBAR=transición · ROJO=malo: vignette leyendo --ambient-primary (color-mix), KPIs coloreados por el dato (margen ≥15 verde / 10-15 ámbar / <10 rojo · gastos >10% rojo · neto negativo rojo), LivingPulseBar ya hablaba el semáforo (intacta). Guardianes medidos mismo-PR: vitest 570→598 (+28 tests de contrato, floor sube) · eslint 1536 EXACTO (archivos nuevos a cero — regla de la casa; 2 aserciones innecesarias del test cultural limpiadas en el acto) · guardian 15077 EXACTO · pytest 1718 INTACTO (cero backend tocado) · superficie 19/207/207 INTACTA (archivos nuevos solo en frontend) · tsc 0 · build ✓ · verify:build-css ✓) · Date: 2026-12-06 · Generación G55 (FIX · FIX · ESTABILIZACIÓN DEL FRONTEND REAL — los 5 hallazgos del propietario cerrados con causa raíz unificada: EL SEAM MCP SIN TEST DE CONTRATO. (6) Documents: DocumentCard crasheaba en config.color — el backend envía document_type (model Document) y el frontend leía type; adapter en el hook (adaptDocument.ts) + fallback defensivo en la card + 9 tests de contrato que congelan el wire. (7) Cultural: data.proposals.map reventaba — el hook tipaba los sobres {status,<clave>:[...]} como arrays planos Y llamaba a 6 tools que NO EXISTEN en el backend; ahora llama a los manage_*(action:list) reales, desenvuelve cada sobre (adaptCulturalWire.ts) y el dashboard guarda con Array.isArray + 11 tests. (8) Facilities: TDZ FAC_OCCUPANCY_CRITICAL — ciclo config↔reglas; señales movidas al módulo hoja facilitiesSignals.ts (re-export compat) + 5 tests de regresión que importan por AMBAS entradas del grafo. (9) Wellness: charAt sobre undefined — el tipo decía FamilyBrief pero el dev-mock servía familyName camelCase; contrato congelado + guard (name ?? "?") + 6 tests (deuda C3h cerrada para wellness). (10) Guests: orbes flotantes amarillos fuera de paleta — GuestAmbientCanvas re-tokenizado a Silver Tide (gold-400 #C9A96E, rose-500, teal-400, silver), 4 hex crudos del dashboard y 8 fallbacks de GuestList.css alineados a globals.css, reduced-motion intacto. Guardianes re-baselineados mismo-PR (regla de la casa): vitest 539→570 (+31 tests de contrato, floor sube) · guardian 15087→15077 (−10) · eslint 1583→1536 (−6) · pytest 1718 INTACTO (cero backend tocado) · superficie 19/207/207 INTACTA (archivos nuevos solo en frontend, sin tocar src/club_mcp) · tsc 0 errores) · Date: 2026-12-06 · Generación G54 (CHORE · ABSORCIÓN RUN #121 + ERRATA §4 + COLA AUDITADA CONTRA EL ÁRBOL — el chore G53 (0103 · 297eb30 · CI 5/5 · 3m 52s · primera corrida) queda absorbido: la suite 1718 re-validada sin cambios de código, MC 13/13 v9.53, la era Ola 7 contabilizada (7.1 #118 · 7.2 #119 · 7.3 #120 · absorción #121 — cuatro verdes en primera corrida) · ERRATA corregida en la guía: la fila 7.1 de §4 había quedado sin celda de vanguardia y la 7.2 arrastraba la de 7.1 como celda extra (defecto de inserción G53 que MC no caza porque audita masters — tabla §4 ahora 19 filas × 5 celdas exactas) · COLA AUDITADA CONTRA EL ÁRBOL @ 297eb30 y registrada en §8: 4ª ventana H-4 (master @ 9b0f3ea, la Ola 7 completa aún no está en master — FF puro verificado, contabilidad de era) · imagen castillo-bff por construir (el compose referencia ghcr.io/ansomom28/castillo-bff:v9.51 pero el CI termina en upload dist artifact — prerrequisito del primer make arranque) · DV-011 según letra ADR-0030 (digests de ejemplo, se pinnearán en el primer despliegue real) · DV-007 verificada en su estado declarado (panel entrega comandos offline por diseño)) · Date: 2026-12-07
++### Version: 9.60 · Generación G60 (FIX · LA SEXTA RONDA: CHIPS VS CHAT, EL CANVAS COLAPSADO, EL FROSTED DORADO Y LA CAZA MASIVA DE WIRING FANTASMA — 23 hallazgos del propietario en 6 áreas, reproducidos y verificados EN VIVO (dev server + navegador headless contra SU árbol 8bbaf8c, run #128 VERDE): Cultural (chips Entertainment/Exhibition/Gala compartían el anclaje EXACTO del chat FAB — medido: chips y=661-787, FAB y=820, hover expande 200px y lo tapa → chips a bottom:92px, separación final 12px VERIFICADA; resonancia y mutaciones de gusto sin datos porque la ruta monta CulturalDashboard SIN memberId y el hook retorna [] por diseño → selector de socio en el header + default mem-001 + 2 mocks culturales que estaban ghost: get_member_cultural_history/preferences + resiliencia: solo las queries base son críticas, las de socio opcionales) · El Espacio/El Pulso (canvas height:calc(100%-64px) contra padre con MIN-height — los % JAMÁS resuelven contra min-height → canvas 0px MEDIDO → 6 islas translate(-50%,-50%) medio fuera del campo, superpuestas e ilegibles → field flex-column + canvas flex:1 min-height:220px, VERIFICADO: canvas 300px, 0 islas fuera) · Frosted dorado (el vignette global defaulteaba #C9A96E y el ambient ámbar de instalaciones bañaba todo el fondo → default teal #2DD4BF, la paleta de centro de operaciones y recomendaciones, la fuente de verdad del propietario — VERIFICADO rgb(0.176,0.831,0.749)) · Recomendaciones (4 tools GHOST: get_recommendations, get_scheduling_conflicts, get_social_clusters — el backend la llama identify_social_clusters, verificado en proactive_recommendation_agent.py:812 — y predict_attendance; Topología Social estaba VACÍA por esto → alias en mock-registry con shapes EXACTOS del contrato types.ts, NO del backend; ID de familia con datalist: digitar Y desplegar las 6 familias; flecha volver-arriba fija para la página de 5714px; flujo conflictos verificado: 2 detectados para 15-dic; predicción: 185 asistentes confianza Alta; familiares: 3 cards con score 95/82/76; mock viejo con recommendation_type:'engagement' FUERA de enum → crash RECOMMENDATION_TYPE_CONFIG.color → 'social') · ML Intelligence (los 7 endpoints con contrato descabezado: mock devuelve revenue_forecast/churn_report/anomaly_report/segmentation/model_health/quality_report/demand_forecasts en snake y los hooks leían .forecast/.report camel INEXISTENTE → null → 'no disponible' ×4 y KPIs vacíos; G56·fix14 solo curó el ModelHealthPanel, no la página → unwraps dobles snake|camel en useMLData ×4 + useMLDashboardPage ×6 con optional chaining seguro — el cast (x as {k}).k revienta cuando x es undefined en runtime aunque tsc pase; simulador: data?.scenarios → también data.simulation.scenarios, el nivel REAL del mock; probability del mock en puntos (25→2500%) → fracción 0.25 → 25% · VERIFICADO: revenue ₡45.2M, 0 'no disponible', simulador 3 escenarios) · Documentos (página con 0 file inputs mientras ingest_document existía sin usar en mock Y backend → DocUploader: botón + drag&drop + 9 formatos → document_intelligence.ingest_document; sidebar: /admin/documents/knowledge encendía TAMBIÉN 'Documentos' por startsWith → match exacto con exclusión de entradas más específicas, VERIFICADO: solo Conocimiento activa) · Sistema AI (advisorContext usaba summaryQ.data plano cuando el mock devuelve {status,message,summary} → todos los resolveMetric daban null → comandos huérfanos respondiendo métricas vacías → unwrap .summary + aliasing de rutas que el executor resuelve (churn_rate desde churn_risk_count/total_families, total_revenue=revenue, occupancy=utilización, satisfaction=engagement) + contexto ENVUELTO en {summary} porque resolveMetric camina desde la raíz — VERIFICADO: '¿cuál es el churn?' → 1.8% con trend y follow-ups vivos). Guardianes mismo-PR: vitest 640 (floor G59 intacto) · tsc 0 · verificación runtime en vivo de las 6 áreas · Date: 2026-12-08 ·
+ ### Updates: G9 — absorción serie B1-B6 (504b53d · 207 tools · 818
+ ###          tests), P0 utilities + gate verify-build-css v1.0.0,
+ ###          manifest v3.8.0 (0004), §3.7 NUEVO, §14/§15 re-escritos;
+@@ -4752,6 +4752,6 @@ CONTEO: P0=4 · P1=6 · P2=8 · P3=9 → 27 ítems (matemática explícita).
+ 
+ ---
+ 
+-END OF MASTER_CHECKPOINT.md v9.59 · Generación G59 (sincronizada con
++END OF MASTER_CHECKPOINT.md v9.60 · Generación G59 (sincronizada con
+ MASTER_BASE.md v9.40 y MASTER_CHECKLIST.md v9.40
+ 
+diff --git a/club-platform-castillo_country_club/frontend/src/features/ai-system/hooks/useAISystemPage.ts b/club-platform-castillo_country_club/frontend/src/features/ai-system/hooks/useAISystemPage.ts
+index e1e7989..5d2a70f 100644
+--- a/club-platform-castillo_country_club/frontend/src/features/ai-system/hooks/useAISystemPage.ts
++++ b/club-platform-castillo_country_club/frontend/src/features/ai-system/hooks/useAISystemPage.ts
+@@ -148,7 +148,41 @@ export function useAISystemPage(): UseAISystemPageReturn {
+ 
+   /* ── Command interface ── */
+   const commandInterface = useCommandInterface({
+-    advisorContext: (summaryQ.data ?? {}) as Record<string, unknown>,
++    // G60·P8 — el mock devuelve {status,message,summary}: sin el unwrap
++    // todos los resolveMetric del CommandInterface daban null →
++    // "comandos huérfanos" que responden con métricas vacías.
++    // G60·P8b — aliasing de rutas que el CommandExecutor resuelve
++    // (summary.membership.churn_rate, financial.total_revenue,
++    // operational.satisfaction_score/occupancy_rate) a los campos
++    // reales del ExecutiveSummary: el diccionario de métricas del
++    // parser quedó cableado a nombres que el summary jamás tuvo.
++    advisorContext: (() => {
++      const raw = (summaryQ.data as { summary?: Record<string, unknown> })?.summary ?? summaryQ.data ?? {};
++      const ctx = { ...(raw as Record<string, unknown>) };
++      const membership = { ...((ctx.membership ?? {}) as Record<string, number>) };
++      const financial = { ...((ctx.financial ?? {}) as Record<string, number>) };
++      const operational = { ...((ctx.operational ?? {}) as Record<string, number>) };
++      const engagement = (ctx.engagement ?? {}) as Record<string, number>;
++      if (membership.churn_risk_count !== undefined && membership.churn_rate === undefined) {
++        membership.churn_rate = Math.round((membership.churn_risk_count / Math.max(1, membership.total_families ?? 1)) * 1000) / 10;
++      }
++      if (membership.growth_rate_pct !== undefined && membership.retention_rate === undefined) {
++        membership.retention_rate = 100 - membership.growth_rate_pct;
++      }
++      if (financial.revenue !== undefined && financial.total_revenue === undefined) {
++        financial.total_revenue = financial.revenue;
++      }
++      if (operational.facility_utilization_pct !== undefined && operational.occupancy_rate === undefined) {
++        operational.occupancy_rate = operational.facility_utilization_pct;
++      }
++      if (engagement.avg_engagement_score !== undefined && operational.satisfaction_score === undefined) {
++        operational.satisfaction_score = engagement.avg_engagement_score;
++      }
++      ctx.membership = membership; ctx.financial = financial; ctx.operational = operational;
++      // resolveMetric camina rutas desde la RAÍZ ("summary.membership.…"):
++      // el contexto se entrega ENVUELTO en {summary}, como el executor espera.
++      return { summary: ctx };
++    })(),
+     insights: evolution.state.latestReport?.proposals
+       ? []
+       : undefined,
+diff --git a/club-platform-castillo_country_club/frontend/src/features/cultural/CulturalDashboard.css b/club-platform-castillo_country_club/frontend/src/features/cultural/CulturalDashboard.css
+index c3fe065..4e81208 100644
+--- a/club-platform-castillo_country_club/frontend/src/features/cultural/CulturalDashboard.css
++++ b/club-platform-castillo_country_club/frontend/src/features/cultural/CulturalDashboard.css
+@@ -351,13 +351,40 @@
+   animation-delay: 0.8s;
+ }
+ 
++/* ══════════════════════════════════════════════════════════
++   MEMBER PICKER (G60·P2)
++   ══════════════════════════════════════════════════════════ */
++
++.cultural-dashboard__member-picker {
++  display: inline-flex;
++  align-items: center;
++  gap: 0.4rem;
++  font-size: 0.8rem;
++  /* G60·P2 — tokens del sistema (guardian X-13) */
++  color: var(--color-silver-400);
++}
++
++.cultural-dashboard__member-picker select {
++  background: var(--color-surface);
++  color: var(--color-silver-200);
++  border: 1px solid var(--glass-border);
++  border-radius: 6px;
++  padding: 0.25rem 0.5rem;
++  font-size: 0.8rem;
++  cursor: pointer;
++}
++
+ /* ══════════════════════════════════════════════════════════
+    ACTION BUTTONS (Floating)
+    ══════════════════════════════════════════════════════════ */
+ 
+ .cultural-dashboard__actions {
+   position: fixed;
+-  bottom: 1.5rem;
++  /* G60·P1 — los chips compartían el anclaje exacto del chat FAB
++     (bottom:1.5rem/right:1.5rem vs 24px/24px): en hover el chip se
++     expande a 200px y el FAB lo tapa. La columna de chips ahora vive
++     ARRIBA del FAB: bottom = FAB(56px) + gap(12px) + base(24px). */
++  bottom: 92px;
+   right: 1.5rem;
+   z-index: 50;
+   display: flex;
+@@ -659,7 +686,8 @@
+   }
+ 
+   .cultural-dashboard__actions {
+-    bottom: 0.75rem;
++    /* G60·P1 móvil — mismo despeje del FAB (48px móvil + gap) */
++    bottom: 4.5rem;
+     right: 0.75rem;
+   }
+ 
+diff --git a/club-platform-castillo_country_club/frontend/src/features/cultural/CulturalDashboard.tsx b/club-platform-castillo_country_club/frontend/src/features/cultural/CulturalDashboard.tsx
+index 91cce3c..b8d6933 100644
+--- a/club-platform-castillo_country_club/frontend/src/features/cultural/CulturalDashboard.tsx
++++ b/club-platform-castillo_country_club/frontend/src/features/cultural/CulturalDashboard.tsx
+@@ -84,9 +84,26 @@ export interface CulturalDashboardProps {
+ //  COMPONENT
+ // ══════════════════════════════════════════════════════════
+ 
++// G60·P2 — miembros con historia cultural en el mock (organizadores
++// de eventos): el selector alimenta el motor de resonancia que la
++// ruta no cableaba (memberId undefined → "Sin datos de resonancia").
++const CULTURAL_SAMPLE_MEMBERS = [
++  { id: "mem-001", label: "mem-001 · González" },
++  { id: "mem-010", label: "mem-010 · Vargas" },
++  { id: "mem-015", label: "mem-015 · Chen" },
++  { id: "mem-022", label: "mem-022 · Rodríguez" },
++] as const;
++
+ export function CulturalDashboard({ memberId }: CulturalDashboardProps) {
++  // G60·P2 — memberId por defecto al primer socio: sin él, resonancia
++  // y mutaciones de gusto nacen vacías por diseño del hook.
++  const [selectedMemberId, setSelectedMemberId] = useState<string>(
++    memberId ?? "mem-001",
++  );
++  const effectiveMemberId = memberId ?? selectedMemberId;
++
+   // ── Data from the neural hub hook ──
+-  const dashboard = useCulturalDashboard(memberId);
++  const dashboard = useCulturalDashboard(effectiveMemberId);
+ 
+   // ── Modal state ──
+   const [activeModal, setActiveModal] = useState<DesignerEventType | null>(null);
+@@ -216,7 +233,21 @@ export function CulturalDashboard({ memberId }: CulturalDashboardProps) {
+         <div className="cultural-dashboard__header-left">
+           <h1 className="cultural-dashboard__title">Cultural Intelligence</h1>
+           <span className="cultural-dashboard__subtitle">
+-            {memberId ? `Socio: ${memberId}` : 'Vista global del club'}
++            {memberId ? `Socio: ${memberId}` : (
++              <label className="cultural-dashboard__member-picker">
++                <span className="cultural-dashboard__member-picker-label">Socio:</span>
++                <select
++                  value={selectedMemberId}
++                  onChange={(e) => setSelectedMemberId(e.target.value)}
++                  aria-label="Seleccionar socio para resonancia y mutaciones de gusto"
++                  data-testid="cultural-member-select"
++                >
++                  {CULTURAL_SAMPLE_MEMBERS.map((m) => (
++                    <option key={m.id} value={m.id}>{m.label}</option>
++                  ))}
++                </select>
++              </label>
++            )}
+           </span>
+         </div>
+         <div className="cultural-dashboard__header-right">
+diff --git a/club-platform-castillo_country_club/frontend/src/features/cultural/hooks/useCulturalData.ts b/club-platform-castillo_country_club/frontend/src/features/cultural/hooks/useCulturalData.ts
+index 0eb5243..55eb0cd 100644
+--- a/club-platform-castillo_country_club/frontend/src/features/cultural/hooks/useCulturalData.ts
++++ b/club-platform-castillo_country_club/frontend/src/features/cultural/hooks/useCulturalData.ts
+@@ -226,7 +226,11 @@ export function useCulturalData(memberId?: string): CulturalDataReturn {
+ 
+   const isLoading = allQueries.some((q) => q.isLoading);
+   const isReady = !isLoading && summaryQuery.data !== undefined;
+-  const error = allQueries.find((q) => q.error)?.error ?? null;
++  // G60·P2b — solo las queries BASE son críticas: las de socio son
++  // opcionales (la página nació sin memberId). Una tool de socio sin
++  // mock/backend ya no tumba la página entera — resonancia y mutas
++  // muestran su estado vacío, el resto sigue vivo.
++  const error = baseQueries.find((q) => q.error)?.error ?? null;
+ 
+   // ── Refetch actions ──
+   const refetchAll = useMemo(
+diff --git a/club-platform-castillo_country_club/frontend/src/features/documents/DocumentRepository.css b/club-platform-castillo_country_club/frontend/src/features/documents/DocumentRepository.css
+index 0f4004f..8db5659 100644
+--- a/club-platform-castillo_country_club/frontend/src/features/documents/DocumentRepository.css
++++ b/club-platform-castillo_country_club/frontend/src/features/documents/DocumentRepository.css
+@@ -703,4 +703,74 @@
+   color: var(--color-silver-800, #2c2a27);
+   background: rgba(0, 0, 0, 0.03);
+   border-color: rgba(0, 0, 0, 0.12);
+-}
+\ No newline at end of file
++}
++
++/* ══════════════════════════════════════════════════════════
++   DOC UPLOADER (G60·P7 — upload real de documentos)
++   ══════════════════════════════════════════════════════════ */
++
++.glass-docs__uploader {
++  display: flex;
++  flex-wrap: wrap;
++  align-items: center;
++  gap: 0.75rem;
++  padding: 0.9rem 1rem;
++  margin-bottom: 1rem;
++  /* G60·P7 — tokens del sistema (guardian X-13) */
++  border: 1px dashed var(--glass-border);
++  border-radius: 12px;
++  background: var(--glass-bg);
++  transition: border-color 0.25s ease, background 0.25s ease;
++}
++
++.glass-docs__uploader--drag {
++  border-color: var(--color-teal-400);
++  background: color-mix(in srgb, var(--color-teal-400) 6%, transparent);
++}
++
++.glass-docs__uploader-input {
++  position: absolute;
++  width: 1px;
++  height: 1px;
++  opacity: 0;
++  pointer-events: none;
++}
++
++.glass-docs__uploader-btn {
++  display: inline-flex;
++  align-items: center;
++  gap: 0.5rem;
++  padding: 0.55rem 1rem;
++  border-radius: 8px;
++  /* G60·P7 — tokens del sistema (guardian X-13/X-14) */
++  border: 1px solid var(--glass-border);
++  background: var(--color-surface);
++  color: var(--color-silver-200);
++  font-size: 0.85rem;
++  cursor: pointer;
++  transition: border-color 0.2s ease, color 0.2s ease;
++}
++
++.glass-docs__uploader-btn:hover:not(:disabled) {
++  border-color: var(--color-teal-400);
++  color: var(--color-teal-400);
++}
++
++.glass-docs__uploader-btn:disabled {
++  opacity: 0.6;
++  cursor: wait;
++}
++
++.glass-docs__uploader-note {
++  font-size: 0.75rem;
++  color: var(--color-silver-500);
++}
++
++.glass-docs__uploader-msg {
++  width: 100%;
++  margin: 0;
++  font-size: 0.8rem;
++}
++
++.glass-docs__uploader-msg--ok { color: var(--color-emerald-400); }
++.glass-docs__uploader-msg--error { color: var(--color-rose-400); }
+diff --git a/club-platform-castillo_country_club/frontend/src/features/documents/DocumentRepository.tsx b/club-platform-castillo_country_club/frontend/src/features/documents/DocumentRepository.tsx
+index 90ca1d5..806d87a 100644
+--- a/club-platform-castillo_country_club/frontend/src/features/documents/DocumentRepository.tsx
++++ b/club-platform-castillo_country_club/frontend/src/features/documents/DocumentRepository.tsx
+@@ -30,6 +30,12 @@ import { TypeChip } from "./docs/TypeChip";
+ import { DocumentCard } from "./docs/DocumentCard";
+ import { DocumentCardSkeleton } from "./docs/DocumentCardSkeleton";
+ import "./DocumentRepository.css";
++// G60·P7 — upload real: ingest_document existía en mock y backend
++// pero NINGUNA UI lo invocaba (0 file inputs en la página).
++import { useRef, useState } from "react";
++import { UploadCloud, FilePlus2, CheckCircle2 } from "lucide-react";
++// G60 — X-06: mutaciones MCP por el hook canonizado (NO callMCPTool directo)
++import { useMCPMutation } from "@/shared/hooks/useMCPQuery";
+ 
+ /* ═══════════════════════════════════════
+    Constants
+@@ -47,6 +53,102 @@ const SORT_OPTIONS = [
+    Component
+    ═══════════════════════════════════════ */
+ 
++// ═════════════════════════════════════════════════════════════
++// G60·P7 — DocUploader: subir documentos al repositorio
++// (PDF/DOCX/TXT/MD/CSV/XLSX — ingest_document del agente
++// document_intelligence; contracts van a HITL según el backend)
++// ═════════════════════════════════════════════════════════════
++const UPLOAD_ACCEPT = ".pdf,.docx,.doc,.txt,.md,.csv,.xlsx,.xls,.png,.jpg";
++
++function DocUploader({ onIngested }: { onIngested?: () => void }) {
++  const fileRef = useRef<HTMLInputElement>(null);
++  const [message, setMessage] = useState("");
++  const [dragOver, setDragOver] = useState(false);
++
++  const ingestMutation = useMCPMutation<
++    { status?: string; message?: string },
++    { filename: string; document_type: string; title: string; size_bytes: number; preview: string }
++  >("document_intelligence", "ingest_document");
++
++  const status = ingestMutation.isPending
++    ? "uploading"
++    : ingestMutation.isSuccess ? "done" : ingestMutation.isError ? "error" : "idle";
++
++  const ingest = (file: File) => {
++    setMessage(`Ingresando "${file.name}"…`);
++    file.text().catch(() => "").then((text) => {
++      ingestMutation.mutate(
++        {
++          filename: file.name,
++          document_type: file.name.split(".").pop() ?? "txt",
++          title: file.name.replace(/\.[^.]+$/, ""),
++          size_bytes: file.size,
++          preview: text.slice(0, 2000),
++        },
++        {
++          onSuccess: (res) => {
++            setMessage(res?.message ?? `"${file.name}" ingresado al repositorio.`);
++            onIngested?.();
++          },
++          onError: (err) => {
++            setMessage(err instanceof Error ? err.message : "Error al ingresar el documento.");
++          },
++        },
++      );
++    });
++  };
++
++  return (
++    <section
++      className={`glass-docs__uploader${dragOver ? " glass-docs__uploader--drag" : ""}`}
++      aria-label="Subir documento al repositorio"
++      onDragOver={(e) => { e.preventDefault(); setDragOver(true); }}
++      onDragLeave={() => setDragOver(false)}
++      onDrop={(e) => {
++        e.preventDefault();
++        setDragOver(false);
++        const file = e.dataTransfer.files?.[0];
++        if (file) ingest(file);
++      }}
++    >
++      <input
++        ref={fileRef}
++        type="file"
++        accept={UPLOAD_ACCEPT}
++        className="glass-docs__uploader-input"
++        onChange={(e) => {
++          const file = e.target.files?.[0];
++          if (file) ingest(file);
++          e.target.value = "";
++        }}
++      />
++      <button
++        type="button"
++        className="glass-docs__uploader-btn"
++        onClick={() => fileRef.current?.click()}
++        disabled={status === "uploading"}
++      >
++        {status === "done" ? <CheckCircle2 size={16} aria-hidden="true" />
++          : status === "error" ? <AlertCircle size={16} aria-hidden="true" />
++          : <UploadCloud size={16} aria-hidden="true" />}
++        <span>{status === "uploading" ? "Ingresando…" : "Subir documento"}</span>
++        <FilePlus2 size={14} className="glass-docs__uploader-hint" aria-hidden="true" />
++      </button>
++      <span className="glass-docs__uploader-note">
++        PDF · DOCX · TXT · MD · CSV · XLSX · PNG/JPG — o arrastrá el archivo aquí
++      </span>
++      {message && (
++        <p
++          className={`glass-docs__uploader-msg glass-docs__uploader-msg--${status === "error" ? "error" : "ok"}`}
++          role="status"
++        >
++          {message}
++        </p>
++      )}
++    </section>
++  );
++}
++
+ export function DocumentRepository() {
+   const doc = useDocumentSearch();
+   const reducedMotion = useReducedMotion();
+@@ -67,6 +169,7 @@ export function DocumentRepository() {
+         { label: "Documentación" },
+       ]}
+     >
++      <DocUploader onIngested={() => doc.loadMore()} />
+       {/* ── Search bar ── */}
+       <div
+         className="glass-docs__search"
+diff --git a/club-platform-castillo_country_club/frontend/src/features/facilities/components/OccupancyField.css b/club-platform-castillo_country_club/frontend/src/features/facilities/components/OccupancyField.css
+index 63ea765..d8acbd9 100644
+--- a/club-platform-castillo_country_club/frontend/src/features/facilities/components/OccupancyField.css
++++ b/club-platform-castillo_country_club/frontend/src/features/facilities/components/OccupancyField.css
+@@ -18,6 +18,10 @@
+   width: 100%;
+   height: 100%;
+   min-height: 300px;
++  /* G60·P3 — columna flex para que el canvas (flex:1) mida de
++     verdad y las islas queden DENTRO del campo */
++  display: flex;
++  flex-direction: column;
+   overflow: hidden;
+   border-radius: 12px;
+   background: color-mix(in srgb, var(--color-surface) 30%, transparent);
+@@ -26,7 +30,16 @@
+ .glass-fac-field__canvas {
+   position: relative;
+   width: 100%;
+-  height: calc(100% - 64px);
++  /* G60·P3 — height:calc(100% - 64px) resolvía 0px: el padre
++     (.glass-fac-field) obtiene su 300px de min-height, NO de
++     height, y un hijo con % de altura contra height:auto da 0
++     (los % nunca resuelven contra min-height). Las islas
++     position:absolute sobre un canvas de 0px se apilaban con
++     translate(-50%,-50%) MEDIO FUERA del campo — el "todo
++     superpuesto" de El Pulso. Cadena flex: el field mide, el
++     canvas toma todo menos el slider. */
++  flex: 1 1 auto;
++  min-height: 220px;
+ }
+ 
+ /* ═══ ISLAND ══════════════════════════════════════════════════ */
+diff --git a/club-platform-castillo_country_club/frontend/src/features/recommendations/RecommendationsDashboard.css b/club-platform-castillo_country_club/frontend/src/features/recommendations/RecommendationsDashboard.css
+index d1ec9e8..8002306 100644
+--- a/club-platform-castillo_country_club/frontend/src/features/recommendations/RecommendationsDashboard.css
++++ b/club-platform-castillo_country_club/frontend/src/features/recommendations/RecommendationsDashboard.css
+@@ -401,4 +401,36 @@
+     padding: 0.375rem 0.625rem;
+     font-size: 0.75rem;
+   }
+-}
+\ No newline at end of file
++}
++
++/* ══════════════════════════════════════════════════════════
++   BACK TO TOP (G60·P5 — página extensa, arriba en un click)
++   ══════════════════════════════════════════════════════════ */
++
++.rec-back-to-top {
++  position: fixed;
++  bottom: 24px;
++  left: 24px;
++  z-index: 60;
++  display: flex;
++  align-items: center;
++  justify-content: center;
++  width: 44px;
++  height: 44px;
++  border-radius: 50%;
++  /* G60·P5 — tokens del sistema (guardian X-13: cero hex crudos) */
++  border: 1px solid var(--glass-border);
++  background: var(--glass-bg);
++  -webkit-backdrop-filter: blur(12px);
++  backdrop-filter: blur(12px);
++  color: var(--color-silver-300);
++  cursor: pointer;
++  /* G60 — X-14: transición de propiedades específicas */
++  transition: border-color 0.25s ease, color 0.25s ease, transform 0.25s ease;
++}
++
++.rec-back-to-top:hover {
++  border-color: var(--color-teal-400);
++  color: var(--color-teal-400);
++  transform: translateY(-2px);
++}
+diff --git a/club-platform-castillo_country_club/frontend/src/features/recommendations/RecommendationsDashboard.tsx b/club-platform-castillo_country_club/frontend/src/features/recommendations/RecommendationsDashboard.tsx
+index 084532b..1574ce5 100644
+--- a/club-platform-castillo_country_club/frontend/src/features/recommendations/RecommendationsDashboard.tsx
++++ b/club-platform-castillo_country_club/frontend/src/features/recommendations/RecommendationsDashboard.tsx
+@@ -57,6 +57,9 @@ import { RecAutonomousQueue } from "./components/RecAutonomousQueue";
+ import { RecRevenueSimulator } from "./components/RecRevenueSimulator";
+ import { RecConflictResolver } from "./components/RecConflictResolver";
+ import { RecSocialTopology } from "./components/RecSocialTopology";
++// G60·P5 — flecha "volver arriba": la página mide ~5700px y bajar
++// a los cuadros de abajo dejaba al usuario varado sin scroll rápido.
++import { ArrowUp } from "lucide-react";
+ import { RecTemporalIntelligence } from "./components/RecTemporalIntelligence";
+ 
+ // ── Existing components (to be rewritten) ─────────────────────────────
+@@ -439,7 +442,17 @@ export function RecommendationsDashboard() {
+           }
+         `}</style>
+       )}
+-    </PageContainer>
++    
++        {/* G60·P5 — volver arriba */}
++        <button
++          type="button"
++          className="rec-back-to-top"
++          aria-label="Volver al inicio de la página"
++          onClick={() => window.scrollTo({ top: 0, behavior: "smooth" })}
++        >
++          <ArrowUp size={18} aria-hidden="true" />
++        </button>
++</PageContainer>
+   );
+ }
+ 
+diff --git a/club-platform-castillo_country_club/frontend/src/features/recommendations/components/FamilyRecommendations.tsx b/club-platform-castillo_country_club/frontend/src/features/recommendations/components/FamilyRecommendations.tsx
+index f4279ed..f69a923 100644
+--- a/club-platform-castillo_country_club/frontend/src/features/recommendations/components/FamilyRecommendations.tsx
++++ b/club-platform-castillo_country_club/frontend/src/features/recommendations/components/FamilyRecommendations.tsx
+@@ -106,9 +106,13 @@ export function FamilyRecommendations() {
+             >
+               ID de Familia
+             </label>
++            {/* G60·P5 — datalist: el ID se DIGITA y también se
++                DESPLIEGA (las 6 familias del club) — antes era solo
++                texto libre y nadie sabía los IDs válidos. */}
+             <Input
+               id="rec-family-id"
+-              placeholder="fam-001"
++              placeholder="fam-001 (o elegí de la lista)"
++              list="rec-family-ids"
+               value={familyId}
+               onChange={(e) => {
+                 setFamilyId(e.target.value);
+@@ -116,6 +120,14 @@ export function FamilyRecommendations() {
+               }}
+               onKeyDown={handleKeyDown}
+             />
++            <datalist id="rec-family-ids">
++              <option value="fam-001">Familia González</option>
++              <option value="fam-002">Familia Rodríguez</option>
++              <option value="fam-003">Familia Chen</option>
++              <option value="fam-004">Familia Vargas</option>
++              <option value="fam-005">Familia Brenes Mora</option>
++              <option value="fam-006">Familia Solís</option>
++            </datalist>
+           </div>
+ 
+           {/* Type filter */}
+diff --git a/club-platform-castillo_country_club/frontend/src/shared/components/layout/Sidebar.tsx b/club-platform-castillo_country_club/frontend/src/shared/components/layout/Sidebar.tsx
+index 1de8977..39109ba 100644
+--- a/club-platform-castillo_country_club/frontend/src/shared/components/layout/Sidebar.tsx
++++ b/club-platform-castillo_country_club/frontend/src/shared/components/layout/Sidebar.tsx
+@@ -304,9 +304,23 @@ export function Sidebar() {
+ 
+             <ul className="flex flex-col" style={{ gap: 2 }}>
+               {navItems.map((item) => {
+-                const active =
++                // G60·P7 — match EXACTO para rutas con hijas en el
++                  // sidebar: /admin/documents/knowledge encendía también
++                  // "Documentos" por el startsWith. Una ruta padre solo
++                  // queda activa si ES la actual o si no existe una
++                  // entrada del sidebar más específica que calce.
++                const isSelfOrChild =
+                   location.pathname === item.path ||
+                   location.pathname.startsWith(item.path + "/");
++                const hasMoreSpecificEntry = NAV_ITEMS.some(
++                  (other) =>
++                    other !== item &&
++                    isSelfOrChild &&
++                    (location.pathname === other.path ||
++                      location.pathname.startsWith(other.path + "/")) &&
++                    other.path.length > item.path.length,
++                );
++                const active = isSelfOrChild && !hasMoreSpecificEntry;
+ 
+                 return (
+                   <li key={item.path}>
+diff --git a/club-platform-castillo_country_club/frontend/src/shared/components/ml/HypotheticalSimulator.tsx b/club-platform-castillo_country_club/frontend/src/shared/components/ml/HypotheticalSimulator.tsx
+index 1e5c322..54e59b8 100644
+--- a/club-platform-castillo_country_club/frontend/src/shared/components/ml/HypotheticalSimulator.tsx
++++ b/club-platform-castillo_country_club/frontend/src/shared/components/ml/HypotheticalSimulator.tsx
+@@ -339,7 +339,9 @@ export function HypotheticalSimulator() {
+   } = useHypotheticalSimulator();
+ 
+   const data = simQuery.data;
+-  const scenarios = data?.scenarios ?? [];
++  // G60·P6 — el mock de advisor_intelligence.simulate_scenario devuelve
++  // {status, simulation:{scenarios:[…]}} — data.scenarios era undefined.
++  const scenarios = data?.scenarios ?? (data as { simulation?: { scenarios?: never[] } } | undefined)?.simulation?.scenarios ?? [];
+   const recommended = data?.recommended_scenario;
+ 
+   /* ── Loading ── */
+diff --git a/club-platform-castillo_country_club/frontend/src/shared/components/ml/hooks/useMLDashboardPage.ts b/club-platform-castillo_country_club/frontend/src/shared/components/ml/hooks/useMLDashboardPage.ts
+index cb58c14..480812e 100644
+--- a/club-platform-castillo_country_club/frontend/src/shared/components/ml/hooks/useMLDashboardPage.ts
++++ b/club-platform-castillo_country_club/frontend/src/shared/components/ml/hooks/useMLDashboardPage.ts
+@@ -36,13 +36,15 @@ export function useMLDashboardPage() {
+   );
+ 
+   /* ── Extract data ── */
+-  const dqData = dqQuery.data?.report ?? null;
+-  const anomalyData = anomalyQuery.data?.report ?? null;
+-  const revenueData = revenueQuery.data?.forecast ?? null;
+-  const churnData = churnQuery.data?.report ?? null;
++  // G60·P6 — unwraps dobles: mock usa quality_report/anomaly_report/
++    // revenue_forecast/churn_report (snake); backend usa report/forecast.
++    const dqData = dqQuery.data?.report ?? (dqQuery.data as { quality_report?: DataQualityReport } | undefined)?.quality_report ?? null;
++  const anomalyData = anomalyQuery.data?.report ?? (anomalyQuery.data as { anomaly_report?: AnomalyReport } | undefined)?.anomaly_report ?? null;
++  const revenueData = revenueQuery.data?.forecast ?? (revenueQuery.data as { revenue_forecast?: RevenueForecast } | undefined)?.revenue_forecast ?? null;
++  const churnData = churnQuery.data?.report ?? (churnQuery.data as { churn_report?: ChurnMLReport } | undefined)?.churn_report ?? null;
+   const segmentData = segmentQuery.data?.report ?? segmentQuery.data?.segmentation ?? null;
+-  const modelHealthData = modelHealthQuery.data?.report ?? null;
+-  const demandData = demandQuery.data?.forecast ?? null;
++  const modelHealthData = modelHealthQuery.data?.report ?? (modelHealthQuery.data as { model_health?: ModelHealthReport } | undefined)?.model_health ?? null;
++  const demandData = demandQuery.data?.forecast ?? (demandQuery.data as { demand_forecasts?: DemandForecast[] } | undefined)?.demand_forecasts?.[0] ?? null;
+ 
+   /* ── Advisor ── */
+   const advisor = useMLAdvisor(
+diff --git a/club-platform-castillo_country_club/frontend/src/shared/hooks/useMLData.ts b/club-platform-castillo_country_club/frontend/src/shared/hooks/useMLData.ts
+index baa44d9..44e2152 100644
+--- a/club-platform-castillo_country_club/frontend/src/shared/hooks/useMLData.ts
++++ b/club-platform-castillo_country_club/frontend/src/shared/hooks/useMLData.ts
+@@ -119,30 +119,34 @@ export function useMLData(options: UseMLDataOptions = {}) {
+   }, [anomaliesQuery.data]);
+ 
+   const demandForecasts: DemandForecast | null = useMemo(() => {
+-    if (!demandQuery.data?.forecasts) return null;
++    const demandRaw = demandQuery.data as { forecasts?: unknown; demand_forecasts?: unknown[] } | undefined;
++    if (!demandRaw?.forecasts && !demandRaw?.demand_forecasts) return null;
+     return normalizeEnums(
+-      demandQuery.data.forecasts, "ml_intelligence.get_demand_forecast",
++      (demandRaw?.forecasts ?? demandRaw?.demand_forecasts as unknown), "ml_intelligence.get_demand_forecast",
+     ) as DemandForecast;
+   }, [demandQuery.data]);
+ 
+   const revenueForecast: RevenueForecast | null = useMemo(() => {
+-    if (!revenueQuery.data?.forecast) return null;
++    const revRaw = revenueQuery.data as { forecast?: unknown; revenue_forecast?: unknown } | undefined;
++    if (!revRaw?.forecast && !revRaw?.revenue_forecast) return null;
+     return normalizeEnums(
+-      revenueQuery.data.forecast, "ml_intelligence.get_revenue_forecast",
++      (revRaw?.forecast ?? revRaw?.revenue_forecast as unknown), "ml_intelligence.get_revenue_forecast",
+     ) as RevenueForecast;
+   }, [revenueQuery.data]);
+ 
+   const churnReport: ChurnMLReport | null = useMemo(() => {
+-    if (!churnQuery.data?.report) return null;
++    const churnRaw = churnQuery.data as { report?: unknown; churn_report?: unknown } | undefined;
++    if (!churnRaw?.report && !churnRaw?.churn_report) return null;
+     return normalizeEnums(
+-      churnQuery.data.report, "ml_intelligence.get_churn_ml_scores",
++      (churnRaw?.report ?? churnRaw?.churn_report as unknown), "ml_intelligence.get_churn_ml_scores",
+     ) as ChurnMLReport;
+   }, [churnQuery.data]);
+ 
+   const segmentation: MemberSegmentation | null = useMemo(() => {
+-    if (!segmentationQuery.data?.segments) return null;
++    const segRaw = segmentationQuery.data as { segments?: unknown; segmentation?: unknown } | undefined;
++    if (!segRaw?.segments && !segRaw?.segmentation) return null;
+     return normalizeEnums(
+-      segmentationQuery.data.segments, "ml_intelligence.get_member_segments",
++      (segRaw?.segments ?? segRaw?.segmentation as unknown), "ml_intelligence.get_member_segments",
+     ) as MemberSegmentation;
+   }, [segmentationQuery.data]);
+ 
+diff --git a/club-platform-castillo_country_club/frontend/src/shared/mocks/factories.ts b/club-platform-castillo_country_club/frontend/src/shared/mocks/factories.ts
+index 2e3b47c..6d4f695 100644
+--- a/club-platform-castillo_country_club/frontend/src/shared/mocks/factories.ts
++++ b/club-platform-castillo_country_club/frontend/src/shared/mocks/factories.ts
+@@ -1674,7 +1674,7 @@ const FAMILY_RECOMMENDATIONS: Record<string, Array<{
+   ],
+   "fam-002": [
+     {
+-      id: "rec-001b", recommendation_type: "engagement", title: "Presidir Comité de Eventos de Temporada",
++      id: "rec-001b", recommendation_type: "social", title: "Presidir Comité de Eventos de Temporada",
+       description: "María Elena ya preside el comité de eventos sociales. Proponemos ampliar su liderazgo al comité de temporada navideña, el evento más importante del año.",
+       priority: "high", score: 95,
+       reasoning: "María Elena tiene el engagement más alto del club (91). Su gestión del comité de eventos sociales ha incrementado la asistencia un 23%. El comité de temporada necesita liderazgo experimentado.",
+@@ -1766,7 +1766,7 @@ const FAMILY_RECOMMENDATIONS: Record<string, Array<{
+   ],
+   "fam-006": [
+     {
+-      id: "rec-001f", recommendation_type: "engagement", title: "Reactivá tu Membresía — Condiciones Especiales",
++      id: "rec-001f", recommendation_type: "social", title: "Reactivá tu Membresía — Condiciones Especiales",
+       description: "Tu membresía está suspendida por falta de pago. Ofrecemos un plan especial de reactivación: 50% de descuento en la matrícula y 3 meses sin recargo.",
+       priority: "high", score: 95,
+       reasoning: "La familia lleva suspendida desde enero. Patricia tuvo engagement alto (22 ahora, pero fue 72 hace un año). Condiciones especiales para socios con historial >5 años.",
+@@ -1789,7 +1789,7 @@ const FAMILY_RECOMMENDATIONS: Record<string, Array<{
+   ],
+   "fam-007": [
+     {
+-      id: "rec-001g", recommendation_type: "engagement", title: "Tour de Inducción — Instalaciones VIP",
++      id: "rec-001g", recommendation_type: "social", title: "Tour de Inducción — Instalaciones VIP",
+       description: "Como nuevo socio Oro, te ofrecemos un tour personalizado de las instalaciones VIP, presentación de directiva y activación de todos los beneficios de tu nivel.",
+       priority: "high", score: 90,
+       reasoning: "Diego está en proceso de inducción desde febrero. Socios que completan el tour en el primer mes tienen 80% más engagement a los 6 meses. Su empresa ya patrocina eventos.",
+@@ -1819,7 +1819,7 @@ const FAMILY_RECOMMENDATIONS: Record<string, Array<{
+       action_label: "Ver opciones", action_route: "/mi-club/cuenta", icon: "financial",
+     },
+     {
+-      id: "rec-002h", recommendation_type: "engagement", title: "Beneficios de Mantener tu Antigüedad",
++      id: "rec-002h", recommendation_type: "social", title: "Beneficios de Mantener tu Antigüedad",
+       description: "Tu membresía desde 2022 te da derecho a beneficios de antigüedad. Si reactivás antes de diciembre, conservás tus 3 años acumulados.",
+       priority: "medium", score: 65,
+       reasoning: "Socios con >2 años de antigüedad tienen acceso a descuentos exclusivos y prioridad en eventos. Perder la antigüedad impacta el valor futuro de la membresía.",
+@@ -11003,7 +11003,7 @@ export function createMockAdvisorScenario(
+             health_score_change: 12,
+             member_impact: "0% churn adicional. Retención estable en 94%.",
+           },
+-          probability: 25,
++          probability: 0.25,
+         },
+         {
+           name: "base",
+@@ -11016,7 +11016,7 @@ export function createMockAdvisorScenario(
+             health_score_change: 6,
+             member_impact: "Riesgo de 2-3 churns si se aumenta pricing sin experiencia diferenciada.",
+           },
+-          probability: 50,
++          probability: 0.5,
+         },
+         {
+           name: "pessimistic",
+@@ -11029,7 +11029,7 @@ export function createMockAdvisorScenario(
+             health_score_change: -8,
+             member_impact: "Riesgo de 5-8 churns. Socios premium sensibles a precio.",
+           },
+-          probability: 25,
++          probability: 0.25,
+         },
+       ],
+       risk_assessment:
+@@ -15217,3 +15217,218 @@ export function createMockDesignReactivationCampaign(
+   }
+   return { campaigns, total: campaigns.length } as import("@/features/engagement/types").CampaignListResponse;
+ }
++
++
++// ═════════════════════════════════════════════════════════════
++// G60·P5 — alias wrappers para las tools ghost de recomendaciones
++// (el frontend pedía nombres que ni el mock ni el backend tenían)
++// ═════════════════════════════════════════════════════════════
++
++export function createMockGetRecommendations(params?: Record<string, unknown>) {
++  void params;
++  // Shape: RecommendationsListResponse { recommendations: Recommendation[] }
++  // Contrato types.ts §Recommendation (family_id, recommendation_type,
++  // priority, score, reasoning, tags, created_at, updated_at).
++  return {
++    status: "success",
++    message: "📋 Recomendaciones proactivas generadas.",
++    recommendations: [
++      {
++        id: "rec-001",
++        family_id: "fam-001",
++        recommendation_type: "sport" as const,
++        title: "Torneo Inter-Clubs de Pádel",
++        description: "Alta demanda detectada en reservas de pádel de los últimos 30 días.",
++        priority: "high" as const,
++        score: 92,
++        reasoning: "12 reservas en 30 días + satisfacción 88 en eventos deportivos previos.",
++        tags: ["deporte", "competencia", "fin-de-semana"],
++        created_at: "2026-12-01T10:00:00Z",
++        updated_at: "2026-12-01T10:00:00Z",
++      },
++      {
++        id: "rec-002",
++        family_id: "fam-003",
++        recommendation_type: "dining" as const,
++        title: "Cena Maridaje Exclusiva Socios Oro",
++        description: "Segmento Socios Oro con alta asistencia a eventos gourmet.",
++        priority: "medium" as const,
++        score: 78,
++        reasoning: "Asistencia 85% en los últimos 3 maridajes + NPS 9.",
++        tags: ["gastronomía", "premium", "social"],
++        created_at: "2026-12-02T15:30:00Z",
++        updated_at: "2026-12-02T15:30:00Z",
++      },
++      {
++        id: "rec-003",
++        family_id: "fam-005",
++        recommendation_type: "social" as const,
++        title: "Conocé a la Familia Brenes Mora",
++        description: "Nueva familia con intereses en actividades sociales familiares.",
++        priority: "medium" as const,
++        score: 74,
++        reasoning: "Perfil social alto + cero eventos familiares asistidos aún.",
++        tags: ["comunidad", "bienvenida"],
++        created_at: "2026-12-03T09:00:00Z",
++        updated_at: "2026-12-03T09:00:00Z",
++      },
++    ],
++    total: 3,
++  };
++}
++
++export function createMockGetSchedulingConflicts(params?: Record<string, unknown>) {
++  void params;
++  // Shape: ConflictsListResponse { conflicts: SchedulingConflict[] }
++  // Contrato types.ts §SchedulingConflict (event_a/b_*, overlap_*,
++  // shared_resources, suggestion — NO facility/events/severity alta).
++  return {
++    status: "success",
++    message: "⚠️ 1 conflicto de programación detectado.",
++    conflicts: [
++      {
++        id: "conf-001",
++        event_a_id: "evt-gala-navidad",
++        event_a_name: "Gala de Navidad",
++        event_b_id: "evt-asamblea-extra",
++        event_b_name: "Asamblea Extraordinaria",
++        conflict_type: "venue_overlap",
++        severity: "high" as const,
++        overlap_start: "2026-12-15T18:00:00Z",
++        overlap_end: "2026-12-15T22:00:00Z",
++        shared_resources: ["Salón Principal"],
++        suggestion: "Mover la asamblea a la mañana o reubicarla en Salón El Dorado.",
++        created_at: "2026-12-05T08:00:00Z",
++      },
++    ],
++    total: 1,
++  };
++}
++
++export function createMockPredictAttendance(params?: Record<string, unknown>) {
++  void params;
++  // Shape: PredictionsListResponse { predictions: AttendancePrediction[] }
++  // Contrato types.ts §AttendancePrediction — confidence es ENUM
++  // ("high"|"medium"|"low"), NO número (crash CONFIDENCE_CONFIG[0.84]).
++  return {
++    status: "success",
++    message: "🔮 Predicción de asistencia generada.",
++    predictions: [
++      {
++        id: "pred-001",
++        event_id: "evt-gala-spring",
++        event_name: "Gala de Primavera 2025",
++        predicted_attendance: 198,
++        confidence: "high" as const,
++        factors: ["histórico gala +18%", "fin de semana", "invitaciones enviadas 92%"],
++        similar_events_avg: 168,
++        created_at: "2026-12-01T12:00:00Z",
++        historical_accuracy: 91,
++        confidence_interval: [176, 220] as [number, number],
++      },
++    ],
++    total: 1,
++  };
++}
++
++export function createMockMemberCulturalHistory(
++  params?: Record<string, unknown>,
++) {
++  const memberId = typeof params?.member_id === "string" ? params.member_id : "mem-001";
++  // Historia por socio: variedad de categorías para que el motor de
++  // resonancia (computeBatchResonance) y las mutaciones de gusto
++  // tengan señal real que procesar.
++  const baseHistory: Record<string, Array<Record<string, unknown>>> = {
++    "mem-001": [
++      { event_id: "evt-gala-spring", event_name: "Gala de Primavera", event_type: "gala", category: "gala", venue: "Salón Principal", date: "2026-09-12", start_time: "19:00", end_time: "23:30", formality: "black_tie", satisfaction_score: 92, was_solo: false },
++      { event_id: "evt-jazz-night", event_name: "Noche de Jazz", event_type: "concierto", category: "music", venue: "Lounge", date: "2026-10-03", start_time: "20:00", end_time: "23:00", formality: "smart_casual", satisfaction_score: 88 },
++      { event_id: "evt-arte-lat", event_name: "Exposición Arte Latinoamericano", event_type: "exhibición", category: "visual", venue: "Galería Norte", date: "2026-10-18", start_time: "18:00", end_time: "21:00", formality: "casual", satisfaction_score: 81 },
++      { event_id: "evt-vino-maridaje", event_name: "Maridaje de Vinos", event_type: "taller", category: "gastronomy", venue: "Restaurante", date: "2026-11-08", start_time: "19:30", end_time: "22:00", formality: "smart_casual", satisfaction_score: 95 },
++    ],
++    "mem-010": [
++      { event_id: "evt-rock-fest", event_name: "Festival de Rock Sinfónico", event_type: "concierto", category: "music", venue: "Anfiteatro", date: "2026-08-22", start_time: "20:00", end_time: "02:00", formality: "casual", satisfaction_score: 76 },
++      { event_id: "evt-teatro-clas", event_name: "Teatro: La Casa de Bernarda Alba", event_type: "obra", category: "theatre", venue: "Auditorio", date: "2026-09-27", start_time: "19:00", end_time: "21:30", formality: "smart_casual", satisfaction_score: 84 },
++    ],
++    "mem-015": [
++      { event_id: "evt-arte-lat", event_name: "Exposición Arte Latinoamericano", event_type: "exhibición", category: "visual", venue: "Galería Norte", date: "2026-09-05", start_time: "18:00", end_time: "21:00", formality: "casual", satisfaction_score: 90 },
++      { event_id: "evt-gala-spring", event_name: "Gala de Primavera", event_type: "gala", category: "gala", venue: "Salón Principal", date: "2026-09-12", start_time: "19:00", end_time: "23:30", formality: "black_tie", satisfaction_score: 86 },
++      { event_id: "evt-cine-club", event_name: "Cine Club: Cine Independiente", event_type: "proyección", category: "visual", venue: "Sala Multiusos", date: "2026-11-14", start_time: "19:00", end_time: "21:00", formality: "casual", satisfaction_score: 79 },
++    ],
++    "mem-022": [
++      { event_id: "evt-noche-gala-inv", event_name: "Noche de Gala Invernal", event_type: "gala", category: "gala", venue: "Salón Principal", date: "2026-07-18", start_time: "19:30", end_time: "02:00", formality: "black_tie", satisfaction_score: 89 },
++      { event_id: "evt-dj-pool", event_name: "DJ Pool Party", event_type: "fiesta", category: "music", venue: "Piscina", date: "2026-10-11", start_time: "17:00", end_time: "22:30", formality: "casual", satisfaction_score: 72 },
++    ],
++  };
++  const history = baseHistory[memberId] ?? baseHistory["mem-001"];
++  return { status: "success", history };
++}
++
++export function createMockMemberCulturalPreferences(
++  params?: Record<string, unknown>,
++) {
++  void params;
++  return {
++    status: "success",
++    preferences: {
++      preferred_categories: ["gala", "music", "gastronomy", "visual"],
++      preferred_formality: "smart_casual",
++      preferred_venues: ["Salón Principal", "Lounge", "Restaurante"],
++      preferred_time_of_day: "evening",
++      preferred_group_size: "pareja",
++      notes: "Prefiere eventos con maridaje y música en vivo.",
++    },
++  };
++}
++
++
++// ═════════════════════════════════════════════════════════════
++// G60·P5b — get_social_clusters con el contrato de recommendations
++// (SocialCluster: cluster_type, description, size, avg_engagement,
++// shared_interests — types.ts:288). Los clusters de identify_social_
++// clusters (backend) se traducen aquí a esta forma.
++// ═════════════════════════════════════════════════════════════
++
++export function createMockGetSocialClusters() {
++  return {
++    status: "success",
++    clusters: [
++      {
++        id: "cluster-001",
++        name: "Familias Tenistas",
++        cluster_type: "activity" as const,
++        description: "Familias unidas por pádel y tenis; alta frecuencia de reservas de cancha.",
++        family_ids: ["fam-001", "fam-002", "fam-006"],
++        size: 3,
++        avg_engagement: 82,
++        shared_interests: ["pádel", "tenis", "competencia"],
++        created_at: "2026-11-01T08:00:00Z",
++        connections: [{ cluster_id: "cluster-003", overlap_strength: 0.4 }],
++      },
++      {
++        id: "cluster-002",
++        name: "Wellness Warriors",
++        cluster_type: "interest" as const,
++        description: "Familias orientadas a wellness: spa, yoga y alimentación saludable.",
++        family_ids: ["fam-003", "fam-004"],
++        size: 2,
++        avg_engagement: 76,
++        shared_interests: ["yoga", "spa", "nutrición"],
++        created_at: "2026-11-01T08:00:00Z",
++        connections: [],
++      },
++      {
++        id: "cluster-003",
++        name: "Socios Sociales",
++        cluster_type: "social" as const,
++        description: "Familias que asisten a galas y eventos sociales del club.",
++        family_ids: ["fam-001", "fam-005"],
++        size: 2,
++        avg_engagement: 88,
++        shared_interests: ["galas", "maridajes", "comunidad"],
++        created_at: "2026-11-01T08:00:00Z",
++        connections: [{ cluster_id: "cluster-001", overlap_strength: 0.4 }],
++      },
++    ],
++    total_clusters: 3,
++  };
++}
+diff --git a/club-platform-castillo_country_club/frontend/src/shared/mocks/mock-registry.ts b/club-platform-castillo_country_club/frontend/src/shared/mocks/mock-registry.ts
+index a588a73..5fcd083 100644
+--- a/club-platform-castillo_country_club/frontend/src/shared/mocks/mock-registry.ts
++++ b/club-platform-castillo_country_club/frontend/src/shared/mocks/mock-registry.ts
+@@ -269,6 +269,12 @@ import {
+   createMockGetActiveSurvey,
+   createMockGetFacility,
+   createMockDesignReactivationCampaign,
++  createMockGetRecommendations,
++  createMockGetSchedulingConflicts,
++  createMockPredictAttendance,
++  createMockMemberCulturalHistory,
++  createMockGetSocialClusters,
++  createMockMemberCulturalPreferences,
+ } from "./factories";
+ 
+ 
+@@ -417,6 +423,15 @@ export const MOCK_REGISTRY: Record<string, Record<string, MockFactory>> = {
+ 
+   // ── Proactive Recommendation ──
+   proactive_recommendation: {
++    // G60·P5 — alias: el frontend pedía get_recommendations (ghost)
++    get_recommendations: (params) => createMockGetRecommendations(params),
++    // G60·P5b — shape ClustersListResponse (SocialCluster[] del types.ts
++    // de recommendations), NO el shape crudo de identify_social_clusters
++    get_social_clusters: () => createMockGetSocialClusters(),
++    // G60·P5 — alias: events.event_conflict_detection con shape ConflictsListResponse
++    get_scheduling_conflicts: (params) => createMockGetSchedulingConflicts(params),
++    // G60·P5 — alias: events.event_predict_attendance con shape PredictionsListResponse
++    predict_attendance: (params) => createMockPredictAttendance(params),
+     optimize_pricing: () => createMockPricingResponse(),
+     suggest_new_activities: () => createMockSuggestionsResponse(),
+     generate_family_recommendations: (params) =>
+@@ -549,6 +564,11 @@ export const MOCK_REGISTRY: Record<string, Record<string, MockFactory>> = {
+       createMockCulturalAnalytics(),
+     get_cultural_summary: () =>
+       createMockCulturalSummary(),
++    // G60·P2b — tools de socio (nombres que pedía useCulturalData)
++    get_member_cultural_history: (params) =>
++      createMockMemberCulturalHistory(params),
++    get_member_cultural_preferences: (params) =>
++      createMockMemberCulturalPreferences(params),
+     generate_cultural_proposals: () =>
+       createMockCulturalProposals(),
+   },
+diff --git a/club-platform-castillo_country_club/frontend/src/styles/globals.css b/club-platform-castillo_country_club/frontend/src/styles/globals.css
+index a1de0bf..348c0f1 100644
+--- a/club-platform-castillo_country_club/frontend/src/styles/globals.css
++++ b/club-platform-castillo_country_club/frontend/src/styles/globals.css
+@@ -961,11 +961,17 @@ html.transitioning *::after {
+      --ambient-primary según el health score (verde=todo bien,
+      ámbar=transición, rojo=malo). Antes el dorado estaba
+      hardcodeado y solo cambiaba opacidad — la página entera
+-     ignoraba el estado financiero real. Default = dorado de la
+-     casa para páginas sin ambient engine. */
++     ignoraba el estado financiero real.
++     G60·P4 — Default AZULADO (el teal de centro de operaciones y
++     recomendaciones, la fuente de verdad de la paleta): el dorado
++     quedaba reservado a finanzas (su ambient engine lo pinta) y
++     el frosted de TODAS las demás páginas volvía azulado — el
++     ámbar de alerta de instalaciones bañaba el fondo entero en
++     dorado y mataba el contraste de las cards. Solo un ambient
++     engine EXPLÍCITO (finanzas) pinta su semáforo. */
+   background: radial-gradient(
+     ellipse at 50% 0%,
+-    color-mix(in srgb, var(--ambient-primary, #C9A96E) 4%, transparent) 0%,
++    color-mix(in srgb, var(--ambient-primary, #2DD4BF) 4%, transparent) 0%,
+     transparent 70%
+   );
+   animation: ambient-glow-pulse 8s ease-in-out infinite;
+-- 
+2.47.3
+

@@ -1,0 +1,3098 @@
+From 8984da56d3794c6c152f8b2c9d5cf3d5d3725e87 Mon Sep 17 00:00:00 2001
+From: Castillo AI <ai@castillo.cr>
+Date: Sat, 21 Nov 2026 20:53:01 +0000
+Subject: [PATCH] =?UTF-8?q?feat(Ola2.1-decimosexta):=20vertical=20wellness?=
+ =?UTF-8?q?=20=E2=80=94=205=20tablas=20+=20repo=20async=20contrato=20exact?=
+ =?UTF-8?q?o=20(22=20m=C3=A9todos)=20+=20cirug=C3=ADa=20async=20del=20in-m?=
+ =?UTF-8?q?emory=20(22/22=20=C2=B7=200=20cirug=C3=ADa=20del=20agente)=20+?=
+ =?UTF-8?q?=20swap=20OPT-IN=2016=C2=BA=20repo=20(alembic=200016=20+=20suit?=
+ =?UTF-8?q?e=204)?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ .github/workflows/ci.yml                      |   12 +-
+ .../backend/alembic/versions/0016_wellness.py |  158 ++
+ .../backend/src/club_mcp/agents/wellness.py   |   51 +-
+ .../backend/src/club_mcp/bootstrap.py         |    9 +-
+ .../backend/src/club_mcp/db/orm/__init__.py   |    6 +-
+ .../db/orm/repositories/wellness_repo.py      | 1435 +++++++++++++++++
+ .../src/club_mcp/db/orm/wellness_orm.py       |  151 ++
+ .../club_mcp/db/repositories/wellness_repo.py |  147 +-
+ .../tests/unit/agents/test_wellness.py        |   56 +-
+ .../persistence/test_wellness_persistence.py  |  448 +++++
+ 10 files changed, 2352 insertions(+), 121 deletions(-)
+ create mode 100644 club-platform-castillo_country_club/backend/alembic/versions/0016_wellness.py
+ create mode 100644 club-platform-castillo_country_club/backend/src/club_mcp/db/orm/repositories/wellness_repo.py
+ create mode 100644 club-platform-castillo_country_club/backend/src/club_mcp/db/orm/wellness_orm.py
+ create mode 100644 club-platform-castillo_country_club/backend/tests/unit/persistence/test_wellness_persistence.py
+
+diff --git a/.github/workflows/ci.yml b/.github/workflows/ci.yml
+index 6e3b573..f77e0db 100644
+--- a/.github/workflows/ci.yml
++++ b/.github/workflows/ci.yml
+@@ -356,7 +356,17 @@ jobs:
+       # tournament metrics · equipment lifecycle · coaching
+       # effectiveness · seasonal patterns · member profile) ·
+       # contrato vacío None/[]).
+-      - name: persistence (write → restart → read OK · auth + family + engagement + event + compliance + guest + satisfaction + communication + cultural_social + executive_dashboard + proactive_recommendation + facility_management + age_group + sports_recreation + finance)
++      # Ola 2.1-decimosexta: + vertical wellness (4 tests: write-restart-read
++      # profiles JSONB lists + goals + activities + classes + appointments
++      # con enums roundtrip · enrolled_count increment/floor cancel ·
++      # filtros list_* con orden de inserción (order_by(id) — lección run
++      # #56) · update None-ignora · compute-on-read byte a byte
++      # (recommendations · report streak unique-dates · prediction
++      # engagement 4 componentes · anomalies 4 detectores · correlations
++      # Pearson de módulo + segmentos 3 tiers + ranking · insights 90
++      # días) · contrato vacío idéntico + drop-in in-memory vs ORM con
++      # dataset sembrado por los MISMOS métodos públicos.
++      - name: persistence (write → restart → read OK · auth + family + engagement + event + compliance + guest + satisfaction + communication + cultural_social + executive_dashboard + proactive_recommendation + facility_management + age_group + sports_recreation + finance + wellness)
+         run: uv run pytest tests/unit/persistence -q -p no:unraisableexception
+ 
+       # GATE DURO 5 — el gate ejecutable B0 (19 agentes · 207 tools · RBAC)
+diff --git a/club-platform-castillo_country_club/backend/alembic/versions/0016_wellness.py b/club-platform-castillo_country_club/backend/alembic/versions/0016_wellness.py
+new file mode 100644
+index 0000000..e1b5ad0
+--- /dev/null
++++ b/club-platform-castillo_country_club/backend/alembic/versions/0016_wellness.py
+@@ -0,0 +1,158 @@
++"""Ola 2.1-decimosexta — 5 tablas del dominio Wellness.
++
++Revision ID: 0016
++Revises: 0015
++Create Date: 2026-11-21
++
++Espejo 1:1 de db/orm/wellness_orm.py (WellnessProfileORM ·
++WellnessGoalORM · WellnessActivityORM · WellnessClassORM ·
++WellnessAppointmentORM) — constraint names deterministas por la
++naming_convention de Base (pk_<table>).
++
++JSONB (postgres) con variante JSON (sqlite/dev) para las listas del
++agregado: health_conditions · allergies · dietary_restrictions ·
++preferred_activities (perfiles) — mismo criterio que families
++§3.8-bis hasta finance §3.8-DECIMOQUINTA.
++
++Los enums NO son constraint CHECK: el repo guarda .value
++(String(32)) y Pydantic reconstruye el enum al leer — el contrato
++del agente pasa enums y str indistintamente; un CHECK duplicaría la
++validación que Pydantic ya hace en el borde (mismo estilo que las
++15 verticales previas).
++
++Sin índices: todos los reads del contrato cargan la tabla (chica)
++y filtran en Python EXACTO como el in-memory iteraba .values() —
++mismo orden de inserción, mismo contrato observable (criterio
++sin-índice de communication §3.8-OCTAVA · lección run #56: todo
++orden contractual lleva order_by(id) explícito en el repo).
++
++Sin seed: el in-memory nace VACÍO — las tablas nacen VACÍAS igual:
++contrato vacío idéntico.
++"""
++from collections.abc import Sequence
++
++import sqlalchemy as sa
++from sqlalchemy.dialects import postgresql
++
++from club_mcp.db.orm.base import Base
++
++
++revision: str = "0016"
++down_revision: str | None = "0015"
++branch_labels: str | Sequence[str] | None = None
++depends_on: str | Sequence[str] | None = None
++
++# JSONB en postgres, JSON en sqlite (dev/suite local): misma API.
++JSONType = postgresql.JSONB().with_variant(sa.JSON(), "sqlite")
++
++
++def _mk(table: str, cols: list) -> None:
++    sa.Table(
++        table,
++        Base.metadata,
++        *[c.copy() for c in cols],
++        keep_existing=True,
++    )
++
++
++def upgrade() -> None:
++    """5 tablas del vertical wellness."""
++    # wellness_profiles — listas JSONB · created/updated ISO Text
++    _mk(
++        "wellness_profiles",
++        [
++            sa.Column("id", sa.String(24), primary_key=True),
++            sa.Column("family_id", sa.String(64), nullable=False),
++            sa.Column("family_name", sa.String(240), nullable=False, server_default=""),
++            sa.Column("fitness_level", sa.String(32), nullable=False, server_default="beginner"),
++            sa.Column("health_conditions", JSONType, nullable=False),
++            sa.Column("allergies", JSONType, nullable=False),
++            sa.Column("dietary_restrictions", JSONType, nullable=False),
++            sa.Column("preferred_activities", JSONType, nullable=False),
++            sa.Column("emergency_contact", sa.String(240), nullable=False, server_default=""),
++            sa.Column("emergency_phone", sa.String(64), nullable=False, server_default=""),
++            sa.Column("notes", sa.Text(), nullable=False, server_default=""),
++            sa.Column("created_at", sa.Text(), nullable=True),
++            sa.Column("updated_at", sa.Text(), nullable=True),
++        ],
++    )
++    # wellness_goals — status ACTIVE del create · enums .value
++    _mk(
++        "wellness_goals",
++        [
++            sa.Column("id", sa.String(24), primary_key=True),
++            sa.Column("family_id", sa.String(64), nullable=False),
++            sa.Column("goal_type", sa.String(32), nullable=False),
++            sa.Column("title", sa.String(240), nullable=False),
++            sa.Column("description", sa.Text(), nullable=False, server_default=""),
++            sa.Column("target_value", sa.Float(), nullable=False, server_default="0"),
++            sa.Column("current_value", sa.Float(), nullable=False, server_default="0"),
++            sa.Column("unit", sa.String(32), nullable=False, server_default=""),
++            sa.Column("status", sa.String(32), nullable=False, server_default="active"),
++            sa.Column("target_date", sa.String(16), nullable=False, server_default=""),
++            sa.Column("created_at", sa.Text(), nullable=True),
++        ],
++    )
++    # wellness_activities — date "" literal del create
++    _mk(
++        "wellness_activities",
++        [
++            sa.Column("id", sa.String(24), primary_key=True),
++            sa.Column("family_id", sa.String(64), nullable=False),
++            sa.Column("member_name", sa.String(240), nullable=False, server_default=""),
++            sa.Column("activity_type", sa.String(32), nullable=False),
++            sa.Column("description", sa.Text(), nullable=False, server_default=""),
++            sa.Column("duration_minutes", sa.Integer(), nullable=False, server_default="0"),
++            sa.Column("calories_burned", sa.Integer(), nullable=False, server_default="0"),
++            sa.Column("distance_km", sa.Float(), nullable=False, server_default="0"),
++            sa.Column("notes", sa.Text(), nullable=False, server_default=""),
++            sa.Column("date", sa.String(16), nullable=False, server_default=""),
++            sa.Column("created_at", sa.Text(), nullable=True),
++        ],
++    )
++    # wellness_classes — SIN created_at (el modelo no lo tiene)
++    _mk(
++        "wellness_classes",
++        [
++            sa.Column("id", sa.String(24), primary_key=True),
++            sa.Column("name", sa.String(240), nullable=False),
++            sa.Column("description", sa.Text(), nullable=False, server_default=""),
++            sa.Column("activity_type", sa.String(32), nullable=False),
++            sa.Column("instructor", sa.String(240), nullable=False, server_default=""),
++            sa.Column("level", sa.String(32), nullable=False, server_default="all_levels"),
++            sa.Column("max_participants", sa.Integer(), nullable=False, server_default="0"),
++            sa.Column("duration_minutes", sa.Integer(), nullable=False, server_default="60"),
++            sa.Column("location", sa.String(240), nullable=False, server_default=""),
++            sa.Column("schedule_day", sa.String(32), nullable=False, server_default=""),
++            sa.Column("schedule_time", sa.String(16), nullable=False, server_default=""),
++            sa.Column("enrolled_count", sa.Integer(), nullable=False, server_default="0"),
++        ],
++    )
++    # wellness_appointments — SCHEDULED literal · cancel floor 0
++    _mk(
++        "wellness_appointments",
++        [
++            sa.Column("id", sa.String(24), primary_key=True),
++            sa.Column("class_id", sa.String(24), nullable=False, server_default=""),
++            sa.Column("class_name", sa.String(240), nullable=False, server_default=""),
++            sa.Column("family_id", sa.String(64), nullable=False),
++            sa.Column("member_name", sa.String(240), nullable=False, server_default=""),
++            sa.Column("date", sa.String(16), nullable=False, server_default=""),
++            sa.Column("time", sa.String(16), nullable=False, server_default=""),
++            sa.Column("status", sa.String(32), nullable=False, server_default="scheduled"),
++            sa.Column("notes", sa.Text(), nullable=False, server_default=""),
++            sa.Column("created_at", sa.Text(), nullable=True),
++        ],
++    )
++
++
++def downgrade() -> None:
++    """5 tablas del vertical wellness (down determinista)."""
++    for t in (
++        "wellness_appointments",
++        "wellness_classes",
++        "wellness_activities",
++        "wellness_goals",
++        "wellness_profiles",
++    ):
++        sa.Table(t, Base.metadata).drop(checkfirst=True)
+diff --git a/club-platform-castillo_country_club/backend/src/club_mcp/agents/wellness.py b/club-platform-castillo_country_club/backend/src/club_mcp/agents/wellness.py
+index cfde518..b98e96f 100644
+--- a/club-platform-castillo_country_club/backend/src/club_mcp/agents/wellness.py
++++ b/club-platform-castillo_country_club/backend/src/club_mcp/agents/wellness.py
+@@ -6,10 +6,9 @@ recommendations, and wellness reports.
+ 
+ from __future__ import annotations
+ 
+-from typing import Any
++from typing import TYPE_CHECKING, Any
+ 
+ from club_mcp.agents.base import BaseAgent, MCPTool
+-from club_mcp.db.repositories.wellness_repo import WellnessRepository
+ from club_mcp.hitl.approval_types import ApprovalLevel
+ from club_mcp.models.wellness import (
+     ActivityType,
+@@ -19,6 +18,12 @@ from club_mcp.models.wellness import (
+ )
+ 
+ 
++if TYPE_CHECKING:
++    from club_mcp.db.repositories.wellness_repo import (
++        WellnessRepository,
++    )
++
++
+ class WellnessAgent(BaseAgent):
+     """Agente de bienestar y fitness del club."""
+ 
+@@ -54,7 +59,7 @@ class WellnessAgent(BaseAgent):
+         family_id: str,
+     ) -> dict[str, Any]:
+         """Get wellness profile for a family."""
+-        profile = self.repo.get_profile_by_family(family_id)
++        profile = await self.repo.get_profile_by_family(family_id)
+         if not profile:
+             return {
+                 "status": "not_found",
+@@ -129,11 +134,15 @@ class WellnessAgent(BaseAgent):
+             "notes": notes,
+         }
+ 
+-        existing = self.repo.get_profile_by_family(family_id)
++        existing = await self.repo.get_profile_by_family(family_id)
+         if existing:
+-            profile = self.repo.update_profile(existing.id, updates)
++            profile = await self.repo.update_profile(existing.id, updates)
++            if profile is None:
++                # in-memory: unreachable (existing acaba de leerse) —
++                # el guard existe solo para el tipado, no el contrato
++                profile = await self.repo.create_profile(updates)
+         else:
+-            profile = self.repo.create_profile(updates)
++            profile = await self.repo.create_profile(updates)
+ 
+         return {
+             "status": "success",
+@@ -181,7 +190,7 @@ class WellnessAgent(BaseAgent):
+                 "message": "La duración debe ser mayor a cero minutos.",
+             }
+ 
+-        activity = self.repo.log_activity({
++        activity = await self.repo.log_activity({
+             "family_id": family_id,
+             "member_name": member_name,
+             "activity_type": at_enum.value,
+@@ -244,7 +253,7 @@ class WellnessAgent(BaseAgent):
+                 "message": "El valor objetivo debe ser mayor a cero.",
+             }
+ 
+-        goal = self.repo.create_goal({
++        goal = await self.repo.create_goal({
+             "family_id": family_id,
+             "goal_type": gt_enum.value,
+             "title": title,
+@@ -294,7 +303,7 @@ class WellnessAgent(BaseAgent):
+                     ),
+                 }
+ 
+-        goals = self.repo.list_goals(family_id, status_filter)
++        goals = await self.repo.list_goals(family_id, status_filter)
+ 
+         if not goals:
+             return {
+@@ -331,7 +340,7 @@ class WellnessAgent(BaseAgent):
+         family_id: str,
+     ) -> dict[str, Any]:
+         """Get personalized wellness recommendations."""
+-        recs = self.repo.get_recommendations(family_id)
++        recs = await self.repo.get_recommendations(family_id)
+ 
+         if not recs:
+             return {
+@@ -374,7 +383,7 @@ class WellnessAgent(BaseAgent):
+         notes: str = "",
+     ) -> dict[str, Any]:
+         """Schedule a wellness class appointment (HITL)."""
+-        cls = self.repo.get_class(class_id)
++        cls = await self.repo.get_class(class_id)
+         if not cls:
+             return {
+                 "status": "error",
+@@ -420,8 +429,8 @@ class WellnessAgent(BaseAgent):
+         self, params: dict[str, Any]
+     ) -> dict[str, Any]:
+         """Execute class scheduling post-approval."""
+-        appointment = self.repo.create_appointment(params)
+-        cls = self.repo.get_class(params["class_id"])
++        appointment = await self.repo.create_appointment(params)
++        cls = await self.repo.get_class(params["class_id"])
+ 
+         return {
+             "status": "success",
+@@ -461,7 +470,7 @@ class WellnessAgent(BaseAgent):
+                 "message": "La fecha de inicio debe ser anterior a la fecha de fin.",
+             }
+ 
+-        report = self.repo.generate_report(family_id, date_from, date_to)
++        report = await self.repo.generate_report(family_id, date_from, date_to)
+ 
+         return {
+             "status": "success",
+@@ -484,7 +493,7 @@ class WellnessAgent(BaseAgent):
+         family_id: str,
+     ) -> dict[str, Any]:
+         """Predict wellness engagement and churn risk."""
+-        prediction = self.repo.compute_prediction(family_id)
++        prediction = await self.repo.compute_prediction(family_id)
+ 
+         risk_emoji = {
+             "low": "🟢",
+@@ -519,7 +528,7 @@ class WellnessAgent(BaseAgent):
+         family_id: str,
+     ) -> dict[str, Any]:
+         """Detect wellness anomalies for a family."""
+-        response = self.repo.detect_anomalies(family_id)
++        response = await self.repo.detect_anomalies(family_id)
+ 
+         return {
+             "status": "success",
+@@ -540,7 +549,7 @@ class WellnessAgent(BaseAgent):
+         self,
+     ) -> dict[str, Any]:
+         """Compute cross-domain wellness correlations (club-wide)."""
+-        response = self.repo.compute_correlations()
++        response = await self.repo.compute_correlations()
+ 
+         total_segments = len(response.segment_insights)
+         total_activities = len(response.activity_value_ranking)
+@@ -587,16 +596,12 @@ class WellnessAgent(BaseAgent):
+         family_id: str,
+     ) -> dict[str, Any]:
+         """Generate comprehensive wellness insights for a family."""
+-        response = self.repo.compute_insights(family_id)
++        response = await self.repo.compute_insights(family_id)
+ 
+         critical = len(response.critical_insights)
+         findings = len(response.key_findings)
+ 
+-        if critical > 0:
+-            alert = f" ⚠️ {critical} acción(es) crítica(s)."
+-        else:
+-            alert = ""
+-
++        alert = f" ⚠️ {critical} acción(es) crítica(s)." if critical > 0 else ""
+         return {
+             "status": "success",
+             "message": (
+diff --git a/club-platform-castillo_country_club/backend/src/club_mcp/bootstrap.py b/club-platform-castillo_country_club/backend/src/club_mcp/bootstrap.py
+index 83b7561..608d79f 100755
+--- a/club-platform-castillo_country_club/backend/src/club_mcp/bootstrap.py
++++ b/club-platform-castillo_country_club/backend/src/club_mcp/bootstrap.py
+@@ -241,7 +241,8 @@ def build_runtime() -> Runtime:
+             "2.1-duodécima: facility_management · "
+             "2.1-decimatercera: age_group · "
+             "2.1-decimocuarta: sports_recreation · "
+-            "2.1-decimoquinta: finance)"
++            "2.1-decimoquinta: finance · "
++            "2.1-decimosexta: wellness)"
+         )
+ 
+     def _orm_repo(key: str) -> Any | None:
+@@ -332,6 +333,12 @@ def build_runtime() -> Runtime:
+             )
+ 
+             return _FinanceRepoORM(_persist_engine)
++        if key == "wellness_repo":
++            from club_mcp.db.orm.repositories.wellness_repo import (
++                WellnessRepository as _WellnessRepoORM,
++            )
++
++            return _WellnessRepoORM(_persist_engine)
+         return None
+ 
+     def repo_for(key: str) -> Any:
+diff --git a/club-platform-castillo_country_club/backend/src/club_mcp/db/orm/__init__.py b/club-platform-castillo_country_club/backend/src/club_mcp/db/orm/__init__.py
+index 2ba3668..d87614f 100644
+--- a/club-platform-castillo_country_club/backend/src/club_mcp/db/orm/__init__.py
++++ b/club-platform-castillo_country_club/backend/src/club_mcp/db/orm/__init__.py
+@@ -1,11 +1,11 @@
+ """db.orm — persistencia real (Ola 2.1): ORM + alembic.
+ 
+-Paquete HERMANO de db.repositories (4 repos in-memory
+-restantes — Q-PER-01; 15 verticales ya migradas: auth + family +
++Paquete HERMANO de db.repositories (3 repos in-memory
++restantes — Q-PER-01; 16 verticales ya migradas: auth + family +
+ engagement + event + compliance + guest + satisfaction +
+ communication + cultural_social + executive_dashboard +
+ proactive_recommendation + facility_management + age_group +
+-sports_recreation + finance):
++sports_recreation + finance + wellness):
+ 
+     base.py      Declarative Base + naming convention determinista
+     engine.py    engine async LAZY (primer consumidor de DATABASE_URL)
+diff --git a/club-platform-castillo_country_club/backend/src/club_mcp/db/orm/repositories/wellness_repo.py b/club-platform-castillo_country_club/backend/src/club_mcp/db/orm/repositories/wellness_repo.py
+new file mode 100644
+index 0000000..5ff60f1
+--- /dev/null
++++ b/club-platform-castillo_country_club/backend/src/club_mcp/db/orm/repositories/wellness_repo.py
+@@ -0,0 +1,1435 @@
++"""WellnessRepository async — los 5 dicts se vuelven tablas.
++
++Ola 2.1-decimosexta (vertical wellness). Contrato EXACTO del módulo
++in-memory que reemplaza (club_mcp.db.repositories.wellness_repo) —
++mismos 22 métodos públicos (misma superficie que el in-memory tras
++la cirugía async del propio vertical), mismas firmas, mismos
++Pydantic de salida, mismo comportamiento de error (None / lista
++vacía / respuestas con defaults — el in-memory no define
++excepciones custom y el ORM tampoco las inventa).
++
++La decimosexta es vertical DIRECTO sin refactor previo (como las
++14 primeras): el agente YA consume solo públicos (0 privados
++tocados) y sus tools son YA async, así que este repo implementa el
++contrato async completo y el agente solo gana los await (misma
++mecánica de compliance §3.8-QUINQUE y finance §3.8-DECIMOQUINTA).
++
++Mismas decisiones que las 15 verticales (§3.8..§3.8-DECIMOQUINTA):
++engine por inyección · session_scope transaccional · devuelve
++Pydantic (SQLAlchemy no sube) · ids de la MISMA forma que el
++in-memory (wlp_/goal_/wla_/cls_/appt_ + uuid4().hex[:8]).
++
++Semántica literal del in-memory que se preserva:
++  * create_profile: id/created_at/updated_at los fija el REPO ·
++    update_profile None-ignora + updated_at SIEMPRE.
++  * create_goal: status ACTIVE del create · created_at del repo.
++  * log_activity: created_at del repo · date "" literal del create.
++  * add_class: SIN created_at (el modelo no lo tiene — espejo
++    exacto del observable del in-memory).
++  * create_appointment: SCHEDULED literal · enrolled_count += 1 si
++    la clase existe (clase inexistente NO rompe — el in-memory
++    guardaba con silently-no-count: mismo observable).
++  * cancel_appointment: CANCELLED + enrolled_count = max(0, n-1)
++    (doble cancel clava en 0 — MISMO floor del in-memory).
++  * list_activities: filtros date_from/date_to por string compare ·
++    sort date DESC (orden contractual EXPLÍCITO, lección run #56:
++    jamás el heap físico del result-set).
++  * list_goals/list_classes/list_appointments: filtros en Python ·
++    MISMO orden de inserción (order_by(id) siempre explícito).
++  * get_recommendations: MISMA aritmética (avg 150 OMS · clases
++    [:3] · profile/goals/activities reads).
++  * generate_report: breakdown · most_freq .get · streak = len
++    (unique dates — literal del in-memory) · summary MISMO formato
++    con emoji 🏃 STRING LITERAL MISMO.
++  * compute_prediction/detect_anomalies/compute_correlations/
++    compute_insights: compute-on-read byte a byte (engagement 4
++    componentes · riesgo 70/45/25 · churn 100-eng · forecast by_type
++    · factores 4 señales · anomalías gap/stagnation/drop/over ·
++    Pearson _pearson/_significance MISMOS (staticmethods del
++    in-memory replicados como funciones de módulo acá) · segmentos
++    3 tiers · ranking revenue impact 200_000 · insights 90 días).
++
++created_at: el in-memory NUNCA lo persiste (el default_factory del
++modelo lo regenera en cada read); el ORM lo persiste ISO Text y lo
++parsea al leer — roundtrip pérdida cero, y conserva el REAL.
++"""
++from __future__ import annotations
++
++from datetime import UTC, datetime, timedelta
++from typing import Any
++from uuid import uuid4
++
++from sqlalchemy import select
++
++from club_mcp.db.orm.session import session_scope
++from club_mcp.db.orm.wellness_orm import (
++    WellnessActivityORM,
++    WellnessAppointmentORM,
++    WellnessClassORM,
++    WellnessGoalORM,
++    WellnessProfileORM,
++)
++from club_mcp.models.wellness import (
++    ActivityType,
++    AppointmentStatus,
++    ClassAppointment,
++    ClassLevel,
++    GoalStatus,
++    WellnessActivity,
++    WellnessActivityValue,
++    WellnessAnomaly,
++    WellnessAnomalyResponse,
++    WellnessAnomalyType,
++    WellnessClass,
++    WellnessCorrelateResponse,
++    WellnessCorrelation,
++    WellnessCriticalInsight,
++    WellnessGoal,
++    WellnessGoalType,
++    WellnessInsightsResponse,
++    WellnessKeyFinding,
++    WellnessPrediction,
++    WellnessProfile,
++    WellnessRecommendation,
++    WellnessReport,
++    WellnessRiskLevel,
++    WellnessSegmentInsight,
++)
++
++
++def _gen_id(prefix: str) -> str:
++    """MISMA forma que el in-memory: {prefix}_{uuid4().hex[:8]}."""
++    return f"{prefix}_{uuid4().hex[:8]}"
++
++
++def _plain(value: Any) -> str:
++    """Enum → .value; str pasa directo (mismo borde del in-memory)."""
++    return value.value if hasattr(value, "value") else str(value)
++
++
++def _now_iso() -> str:
++    return datetime.now(UTC).isoformat()
++
++
++def _parse_created(v: str | None) -> datetime:
++    """created_at ISO Text → datetime (default_factory utcnow del modelo)."""
++    if not v:
++        return datetime.now(UTC)
++    try:
++        return datetime.fromisoformat(v)
++    except ValueError:
++        return datetime.now(UTC)
++
++
++def _activity_type(v: Any) -> ActivityType:
++    return ActivityType(v)
++
++
++# ── helpers de reconstrucción (ORM → Pydantic) ──
++
++
++def _profile_from_orm(p: WellnessProfileORM) -> WellnessProfile:
++    return WellnessProfile(
++        id=p.id,
++        family_id=p.family_id,
++        family_name=p.family_name,
++        fitness_level=ClassLevel(p.fitness_level),
++        health_conditions=list(p.health_conditions or []),
++        allergies=list(p.allergies or []),
++        dietary_restrictions=list(p.dietary_restrictions or []),
++        preferred_activities=list(p.preferred_activities or []),
++        emergency_contact=p.emergency_contact,
++        emergency_phone=p.emergency_phone,
++        notes=p.notes,
++        created_at=_parse_created(p.created_at),
++        updated_at=_parse_created(p.updated_at),
++    )
++
++
++def _goal_from_orm(g: WellnessGoalORM) -> WellnessGoal:
++    return WellnessGoal(
++        id=g.id,
++        family_id=g.family_id,
++        goal_type=WellnessGoalType(g.goal_type),
++        title=g.title,
++        description=g.description,
++        target_value=g.target_value,
++        current_value=g.current_value,
++        unit=g.unit,
++        status=GoalStatus(g.status),
++        target_date=g.target_date,
++        created_at=_parse_created(g.created_at),
++    )
++
++
++def _activity_from_orm(a: WellnessActivityORM) -> WellnessActivity:
++    return WellnessActivity(
++        id=a.id,
++        family_id=a.family_id,
++        member_name=a.member_name,
++        activity_type=ActivityType(a.activity_type),
++        description=a.description,
++        duration_minutes=a.duration_minutes,
++        calories_burned=a.calories_burned,
++        distance_km=a.distance_km,
++        notes=a.notes,
++        date=a.date,
++        created_at=_parse_created(a.created_at),
++    )
++
++
++def _class_from_orm(c: WellnessClassORM) -> WellnessClass:
++    return WellnessClass(
++        id=c.id,
++        name=c.name,
++        description=c.description,
++        activity_type=ActivityType(c.activity_type),
++        instructor=c.instructor,
++        level=ClassLevel(c.level),
++        max_participants=c.max_participants,
++        duration_minutes=c.duration_minutes,
++        location=c.location,
++        schedule_day=c.schedule_day,
++        schedule_time=c.schedule_time,
++        enrolled_count=c.enrolled_count,
++    )
++
++
++def _appointment_from_orm(a: WellnessAppointmentORM) -> ClassAppointment:
++    return ClassAppointment(
++        id=a.id,
++        class_id=a.class_id,
++        class_name=a.class_name,
++        family_id=a.family_id,
++        member_name=a.member_name,
++        date=a.date,
++        time=a.time,
++        status=AppointmentStatus(a.status),
++        notes=a.notes,
++        created_at=_parse_created(a.created_at),
++    )
++
++
++# ── correlación: los staticmethods del in-memory, MISMA fórmula ──
++
++
++def _pearson(x: list[float], y: list[float]) -> float:
++    """Pearson correlation coefficient (idéntico al in-memory)."""
++    n = len(x)
++    if n < 2 or n != len(y):
++        return 0.0
++    mean_x = sum(x) / n
++    mean_y = sum(y) / n
++    num = sum(
++        (xi - mean_x) * (yi - mean_y)
++        for xi, yi in zip(x, y, strict=False)
++    )
++    den_x = sum((xi - mean_x) ** 2 for xi in x)
++    den_y = sum((yi - mean_y) ** 2 for yi in y)
++    den = float((den_x * den_y) ** 0.5)
++    if den == 0:
++        return 0.0
++    return max(-1.0, min(1.0, float(num) / den))
++
++
++def _significance(coeff: float) -> str:
++    """Classify correlation coefficient significance (idéntico)."""
++    abs_c = abs(coeff)
++    if abs_c >= 0.7:
++        return "high"
++    if abs_c >= 0.4:
++        return "medium"
++    return "low"
++
++
++_INFO_EMOJI = "\u2139\ufe0f"
++
++
++class WellnessRepository:
++    """Repo ORM async del dominio Wellness — contrato EXACTO del in-memory."""
++
++    def __init__(self, engine: Any) -> None:
++        self._engine = engine
++
++    # ── Profiles ───────────────────────────────────────────
++
++    async def create_profile(self, data: dict[str, Any]) -> WellnessProfile:
++        pid = _gen_id("wlp")
++        now = _now_iso()
++        rec = WellnessProfileORM(
++            id=pid,
++            family_id=data["family_id"],
++            family_name=data.get("family_name", ""),
++            fitness_level=_plain(data.get("fitness_level", "beginner")),
++            health_conditions=list(data.get("health_conditions", [])),
++            allergies=list(data.get("allergies", [])),
++            dietary_restrictions=list(data.get("dietary_restrictions", [])),
++            preferred_activities=list(data.get("preferred_activities", [])),
++            emergency_contact=data.get("emergency_contact", ""),
++            emergency_phone=data.get("emergency_phone", ""),
++            notes=data.get("notes", ""),
++            created_at=now,
++            updated_at=now,
++        )
++        async with session_scope(self._engine) as s:
++            s.add(rec)
++        out = dict(data)
++        out["id"] = pid
++        out["created_at"] = now
++        out["updated_at"] = now
++        return WellnessProfile(**out)
++
++    async def get_profile(self, profile_id: str) -> WellnessProfile | None:
++        async with session_scope(self._engine) as s:
++            row = await s.get(WellnessProfileORM, profile_id)
++            if row is None:
++                return None
++            return _profile_from_orm(row)
++
++    async def get_profile_by_family(self, family_id: str) -> WellnessProfile | None:
++        async with session_scope(self._engine) as s:
++            for row in (
++                await s.execute(
++                    select(WellnessProfileORM).order_by(WellnessProfileORM.id)
++                )
++            ).scalars():
++                if row.family_id == family_id:
++                    return _profile_from_orm(row)
++        return None
++
++    async def update_profile(
++        self, profile_id: str, updates: dict[str, Any]
++    ) -> WellnessProfile | None:
++        async with session_scope(self._engine) as s:
++            row = await s.get(WellnessProfileORM, profile_id)
++            if row is None:
++                return None
++            for k, v in updates.items():
++                if v is None:
++                    continue
++                if k == "fitness_level" and hasattr(v, "value"):
++                    v = v.value
++                if hasattr(row, k):
++                    setattr(row, k, v)
++            row.updated_at = _now_iso()
++            return _profile_from_orm(row)
++
++    # ── Goals ──────────────────────────────────────────────
++
++    async def create_goal(self, data: dict[str, Any]) -> WellnessGoal:
++        gid = _gen_id("goal")
++        now = _now_iso()
++        goal_type = data.get("goal_type", "custom")
++        if hasattr(goal_type, "value"):
++            goal_type = goal_type.value
++        status = data.get("status", "active")
++        if hasattr(status, "value"):
++            status = status.value
++        rec = WellnessGoalORM(
++            id=gid,
++            family_id=data["family_id"],
++            goal_type=goal_type,
++            title=data.get("title", ""),
++            description=data.get("description", ""),
++            target_value=float(data.get("target_value", 0.0)),
++            current_value=float(data.get("current_value", 0.0)),
++            unit=data.get("unit", ""),
++            status=status,
++            target_date=data.get("target_date", ""),
++            created_at=now,
++        )
++        async with session_scope(self._engine) as s:
++            s.add(rec)
++        out = dict(data)
++        out["id"] = gid
++        out["created_at"] = now
++        return WellnessGoal(**out)
++
++    async def get_goal(self, goal_id: str) -> WellnessGoal | None:
++        async with session_scope(self._engine) as s:
++            row = await s.get(WellnessGoalORM, goal_id)
++            if row is None:
++                return None
++            return _goal_from_orm(row)
++
++    async def list_goals(
++        self, family_id: str, status: str | None = None
++    ) -> list[WellnessGoal]:
++        out: list[WellnessGoal] = []
++        async with session_scope(self._engine) as s:
++            for row in (
++                await s.execute(
++                    select(WellnessGoalORM).order_by(WellnessGoalORM.id)
++                )
++            ).scalars():
++                if row.family_id != family_id:
++                    continue
++                if status and row.status != status:
++                    continue
++                out.append(_goal_from_orm(row))
++        return out
++
++    async def update_goal(
++        self, goal_id: str, updates: dict[str, Any]
++    ) -> WellnessGoal | None:
++        async with session_scope(self._engine) as s:
++            row = await s.get(WellnessGoalORM, goal_id)
++            if row is None:
++                return None
++            for k, v in updates.items():
++                if v is None:
++                    continue
++                if hasattr(row, k):
++                    setattr(row, k, v)
++            return _goal_from_orm(row)
++
++    # ── Activities ─────────────────────────────────────────
++
++    async def log_activity(self, data: dict[str, Any]) -> WellnessActivity:
++        aid = _gen_id("wla")
++        now = _now_iso()
++        at = data.get("activity_type", "other")
++        if hasattr(at, "value"):
++            at = at.value
++        rec = WellnessActivityORM(
++            id=aid,
++            family_id=data["family_id"],
++            member_name=data.get("member_name", ""),
++            activity_type=at,
++            description=data.get("description", ""),
++            duration_minutes=int(data.get("duration_minutes", 0)),
++            calories_burned=int(data.get("calories_burned", 0)),
++            distance_km=float(data.get("distance_km", 0.0)),
++            notes=data.get("notes", ""),
++            date=data.get("date", ""),
++            created_at=now,
++        )
++        async with session_scope(self._engine) as s:
++            s.add(rec)
++        out = dict(data)
++        out["id"] = aid
++        out["created_at"] = now
++        return WellnessActivity(**out)
++
++    async def list_activities(
++        self,
++        family_id: str,
++        date_from: str | None = None,
++        date_to: str | None = None,
++    ) -> list[WellnessActivity]:
++        out: list[WellnessActivity] = []
++        async with session_scope(self._engine) as s:
++            for row in (
++                await s.execute(
++                    select(WellnessActivityORM).order_by(WellnessActivityORM.id)
++                )
++            ).scalars():
++                if row.family_id != family_id:
++                    continue
++                if date_from and row.date < date_from:
++                    continue
++                if date_to and row.date > date_to:
++                    continue
++                out.append(_activity_from_orm(row))
++        return sorted(out, key=lambda a: a.date, reverse=True)
++
++    # ── Classes ────────────────────────────────────────────
++
++    async def add_class(self, data: dict[str, Any]) -> WellnessClass:
++        cid = _gen_id("cls")
++        at = data.get("activity_type", "other")
++        if hasattr(at, "value"):
++            at = at.value
++        level = data.get("level", "all_levels")
++        if hasattr(level, "value"):
++            level = level.value
++        rec = WellnessClassORM(
++            id=cid,
++            name=data.get("name", ""),
++            description=data.get("description", ""),
++            activity_type=at,
++            instructor=data.get("instructor", ""),
++            level=level,
++            max_participants=int(data.get("max_participants", 0)),
++            duration_minutes=int(data.get("duration_minutes", 60)),
++            location=data.get("location", ""),
++            schedule_day=data.get("schedule_day", ""),
++            schedule_time=data.get("schedule_time", ""),
++            enrolled_count=int(data.get("enrolled_count", 0)),
++        )
++        async with session_scope(self._engine) as s:
++            s.add(rec)
++        out = dict(data)
++        out["id"] = cid
++        return WellnessClass(**out)
++
++    async def get_class(self, class_id: str) -> WellnessClass | None:
++        async with session_scope(self._engine) as s:
++            row = await s.get(WellnessClassORM, class_id)
++            if row is None:
++                return None
++            return _class_from_orm(row)
++
++    async def list_classes(
++        self, activity_type: str | None = None
++    ) -> list[WellnessClass]:
++        out: list[WellnessClass] = []
++        async with session_scope(self._engine) as s:
++            for row in (
++                await s.execute(
++                    select(WellnessClassORM).order_by(WellnessClassORM.id)
++                )
++            ).scalars():
++                if activity_type and row.activity_type != activity_type:
++                    continue
++                out.append(_class_from_orm(row))
++        return out
++
++    # ── Appointments ───────────────────────────────────────
++
++    async def create_appointment(self, data: dict[str, Any]) -> ClassAppointment:
++        aid = _gen_id("appt")
++        now = _now_iso()
++        status = data.get("status", "scheduled")
++        if hasattr(status, "value"):
++            status = status.value
++        rec = WellnessAppointmentORM(
++            id=aid,
++            class_id=data.get("class_id", ""),
++            class_name=data.get("class_name", ""),
++            family_id=data["family_id"],
++            member_name=data.get("member_name", ""),
++            date=data.get("date", ""),
++            time=data.get("time", ""),
++            status=status,
++            notes=data.get("notes", ""),
++            created_at=now,
++        )
++        async with session_scope(self._engine) as s:
++            s.add(rec)
++            # enrolled_count += 1 si la clase existe (literal del in-memory)
++            cls_row = await s.get(WellnessClassORM, rec.class_id)
++            if cls_row is not None:
++                cls_row.enrolled_count = cls_row.enrolled_count + 1
++        out = dict(data)
++        out["id"] = aid
++        out["created_at"] = now
++        return ClassAppointment(**out)
++
++    async def cancel_appointment(
++        self, appointment_id: str
++    ) -> ClassAppointment | None:
++        async with session_scope(self._engine) as s:
++            row = await s.get(WellnessAppointmentORM, appointment_id)
++            if row is None:
++                return None
++            cls_row = await s.get(WellnessClassORM, row.class_id)
++            if cls_row is not None:
++                cls_row.enrolled_count = max(
++                    0, cls_row.enrolled_count - 1
++                )
++            row.status = AppointmentStatus.CANCELLED.value
++            return _appointment_from_orm(row)
++
++    async def list_appointments(self, family_id: str) -> list[ClassAppointment]:
++        out: list[ClassAppointment] = []
++        async with session_scope(self._engine) as s:
++            for row in (
++                await s.execute(
++                    select(WellnessAppointmentORM).order_by(
++                        WellnessAppointmentORM.id
++                    )
++                )
++            ).scalars():
++                if row.family_id != family_id:
++                    continue
++                out.append(_appointment_from_orm(row))
++        return out
++
++    # ── Recommendations ────────────────────────────────────
++
++    async def get_recommendations(
++        self, family_id: str
++    ) -> list[WellnessRecommendation]:
++        profile = await self.get_profile_by_family(family_id)
++        goals = await self.list_goals(family_id, status="active")
++        activities = await self.list_activities(family_id)
++
++        recs: list[WellnessRecommendation] = []
++
++        if profile:
++            if not profile.preferred_activities:
++                recs.append(WellnessRecommendation(
++                    category="profile",
++                    title="Completa tu perfil de bienestar",
++                    description="Agrega tus actividades preferidas para recibir recomendaciones personalizadas.",
++                    priority="high",
++                ))
++            if not profile.fitness_level or profile.fitness_level == ClassLevel.BEGINNER:
++                recs.append(WellnessRecommendation(
++                    category="fitness",
++                    title="Clases para principiantes",
++                    description="Te recomendamos empezar con clases de nivel principiante.",
++                    priority="medium",
++                ))
++
++        if not goals:
++            recs.append(WellnessRecommendation(
++                category="goals",
++                title="Define tus objetivos",
++                description="Establece metas de bienestar para medir tu progreso.",
++                priority="high",
++            ))
++
++        if activities:
++            total_min = sum(a.duration_minutes for a in activities)
++            avg_per_week = total_min / max(1, len(activities))
++            if avg_per_week < 150:
++                recs.append(WellnessRecommendation(
++                    category="activity",
++                    title="Aumenta tu actividad física",
++                    description=f"La OMS recomienda 150 min/semana. Actualmente promedias {avg_per_week:.0f} min.",
++                    priority="medium",
++                ))
++        else:
++            recs.append(WellnessRecommendation(
++                category="activity",
++                title="Registra tu primera actividad",
++                description="Empieza a registrar tus actividades para llevar tu progreso.",
++                priority="high",
++            ))
++
++        available = await self.list_classes()
++        for cls in available[:3]:
++            recs.append(WellnessRecommendation(
++                category="class",
++                title=f"Prueba: {cls.name}",
++                description=cls.description or f"Clase de {cls.activity_type.value} con {cls.instructor}",
++                priority="low",
++                related_class_id=cls.id,
++            ))
++
++        return recs
++
++    # ── Reports ────────────────────────────────────────────
++
++    async def generate_report(
++        self,
++        family_id: str,
++        date_from: str,
++        date_to: str,
++    ) -> WellnessReport:
++        activities = await self.list_activities(family_id, date_from, date_to)
++        goals = await self.list_goals(family_id)
++
++        total_min = sum(a.duration_minutes for a in activities)
++        total_cal = sum(a.calories_burned for a in activities)
++
++        by_type: dict[str, int] = {}
++        for a in activities:
++            at = a.activity_type.value if hasattr(a.activity_type, "value") else a.activity_type
++            by_type[at] = by_type.get(at, 0) + 1
++        breakdown = [
++            {"activity_type": k, "count": v} for k, v in by_type.items()
++        ]
++        most_freq = max(by_type, key=by_type.__getitem__) if by_type else ""
++
++        goals_by_status: dict[str, int] = {}
++        for g in goals:
++            gs = g.status.value if hasattr(g.status, "value") else g.status
++            goals_by_status[gs] = goals_by_status.get(gs, 0) + 1
++
++        unique_dates = sorted({a.date for a in activities if a.date})
++        streak = 0
++        for i in range(len(unique_dates) - 1, -1, -1):
++            if i == len(unique_dates) - 1:
++                streak = 1
++            else:
++                streak += 1
++
++        return WellnessReport(
++            period_start=date_from,
++            period_end=date_to,
++            total_activities=len(activities),
++            total_minutes=total_min,
++            total_calories=total_cal,
++            most_frequent_activity=most_freq,
++            activity_breakdown=breakdown,
++            goals_summary=goals_by_status,
++            streak_days=streak,
++            summary=(
++                f"\U0001f3c3 {len(activities)} actividades, "
++                f"{total_min} minutos, "
++                f"{total_cal} calorías quemadas. "
++                f"Actividad favorita: {most_freq or 'N/A'}."
++            ),
++        )
++
++    # ── Prediction ─────────────────────────────────────────
++
++    async def compute_prediction(self, family_id: str) -> WellnessPrediction:
++        """Compute wellness engagement and risk prediction."""
++        profile = await self.get_profile_by_family(family_id)
++        goals = await self.list_goals(family_id)
++        activities = await self.list_activities(family_id)
++
++        total_activities = len(activities)
++        total_minutes = sum(a.duration_minutes for a in activities)
++
++        active_goals = [g for g in goals if g.status == GoalStatus.ACTIVE]
++        completed_goals = [g for g in goals if g.status == GoalStatus.COMPLETED]
++        goal_completion_rate = (
++            len(completed_goals) / max(1, len(goals)) * 100
++        )
++
++        active_dates = sorted(
++            {a.date for a in activities if a.date}
++        )
++
++        activity_comp = min(40.0, total_activities * 4.0)
++        duration_comp = min(30.0, total_minutes / 10.0)
++        goal_comp = min(20.0, goal_completion_rate / 5.0)
++        profile_comp = (
++            10.0
++            if profile and profile.preferred_activities
++            else 0.0
++        )
++        engagement_score = (
++            activity_comp + duration_comp
++            + goal_comp + profile_comp
++        )
++
++        if engagement_score >= 70:
++            risk_level = WellnessRiskLevel.LOW
++            predicted_trend = "improving"
++        elif engagement_score >= 45:
++            risk_level = WellnessRiskLevel.MEDIUM
++            predicted_trend = "stable"
++        elif engagement_score >= 25:
++            risk_level = WellnessRiskLevel.HIGH
++            predicted_trend = "declining"
++        else:
++            risk_level = WellnessRiskLevel.CRITICAL
++            predicted_trend = "declining"
++
++        churn_risk = round(
++            max(0.0, min(100.0, 100.0 - engagement_score)), 1
++        )
++
++        activity_forecast: dict[str, Any] = {}
++        if activities:
++            by_type: dict[str, int] = {}
++            for a in activities:
++                at = (
++                    a.activity_type.value
++                    if hasattr(a.activity_type, "value")
++                    else a.activity_type
++                )
++                by_type[at] = by_type.get(at, 0) + 1
++            activity_forecast = {
++                "current_distribution": by_type,
++                "most_frequent": max(by_type, key=by_type.__getitem__),
++                "total_unique_dates": len(active_dates),
++                "suggested_weekly_minutes": 150,
++            }
++
++        factors: list[dict[str, Any]] = []
++        if total_activities == 0:
++            factors.append({
++                "factor": "Sin actividades registradas",
++                "impact": "high",
++            })
++        if not active_goals:
++            factors.append({
++                "factor": "Sin objetivos activos",
++                "impact": "medium",
++            })
++        if total_minutes < 150:
++            factors.append({
++                "factor": (
++                    "Actividad física bajo recomendación "
++                    "OMS (150 min/sem)"
++                ),
++                "impact": "medium",
++            })
++        if 0 < total_activities < 5:
++            factors.append({
++                "factor": (
++                    "Pocas actividades — confianza limitada"
++                ),
++                "impact": "low",
++            })
++
++        if total_activities == 0:
++            top_rec = (
++                "Registrar tu primera actividad de bienestar"
++            )
++        elif not active_goals:
++            top_rec = (
++                "Establecer objetivos de bienestar "
++                "para medir progreso"
++            )
++        elif engagement_score < 50:
++            top_rec = (
++                "Aumentar frecuencia de actividades "
++                "a 3 veces por semana"
++            )
++        else:
++            top_rec = (
++                "¡Excelente progreso! Considerar clases "
++                "avanzadas o nuevos desafíos"
++            )
++
++        confidence = min(
++            100.0,
++            total_activities * 10.0
++            + len(goals) * 15.0
++            + (15.0 if profile else 0.0),
++        )
++
++        return WellnessPrediction(
++            family_id=family_id,
++            risk_level=risk_level,
++            engagement_score=round(engagement_score, 1),
++            predicted_trend=predicted_trend,
++            churn_risk_pct=churn_risk,
++            activity_forecast=activity_forecast,
++            factors=factors,
++            top_recommendation=top_rec,
++            confidence=round(confidence, 1),
++        )
++
++    # ── Anomaly Detection ──────────────────────────────────
++
++    async def detect_anomalies(
++        self, family_id: str
++    ) -> WellnessAnomalyResponse:
++        """Detect wellness anomalies for a family."""
++        activities = await self.list_activities(family_id)
++        goals = await self.list_goals(family_id)
++
++        anomalies: list[WellnessAnomaly] = []
++        now = datetime.now(UTC).isoformat()
++        today = datetime.now(UTC).date()
++
++        if activities:
++            dates = sorted(
++                {a.date for a in activities if a.date},
++                reverse=True,
++            )
++            if dates:
++                try:
++                    last = datetime.strptime(
++                        dates[0], "%Y-%m-%d"
++                    ).date()
++                    days_gap = (today - last).days
++                    if days_gap > 14:
++                        sev = (
++                            WellnessRiskLevel.HIGH
++                            if days_gap > 30
++                            else WellnessRiskLevel.MEDIUM
++                        )
++                        anomalies.append(WellnessAnomaly(
++                            id=f"anom_gap_{family_id}",
++                            anomaly_type=(
++                                WellnessAnomalyType.ACTIVITY_GAP
++                            ),
++                            severity=sev,
++                            title="Inactividad prolongada",
++                            description=(
++                                f"Han pasado {days_gap} días "
++                                f"desde la última actividad."
++                            ),
++                            detected_value=float(days_gap),
++                            expected_min=0,
++                            expected_max=14,
++                            detected_at=now,
++                            suggested_action=(
++                                "Contactar a la familia para "
++                                "motivar el regreso."
++                            ),
++                        ))
++                except ValueError:
++                    pass
++        else:
++            anomalies.append(WellnessAnomaly(
++                id=f"anom_none_{family_id}",
++                anomaly_type=(
++                    WellnessAnomalyType.ENGAGEMENT_DROP
++                ),
++                severity=WellnessRiskLevel.HIGH,
++                title="Sin actividades registradas",
++                description=(
++                    "No hay actividades de bienestar "
++                    "registradas para esta familia."
++                ),
++                detected_value=0,
++                expected_min=1,
++                expected_max=999,
++                detected_at=now,
++                suggested_action=(
++                    "Invitar a la familia a una clase "
++                    "de prueba gratuita."
++                ),
++            ))
++
++        active_goals = [
++            g for g in goals if g.status == GoalStatus.ACTIVE
++        ]
++        for g in active_goals:
++            if g.target_value > 0:
++                progress = (
++                    g.current_value / g.target_value * 100
++                )
++                if progress < 10:
++                    anomalies.append(WellnessAnomaly(
++                        id=f"anom_stag_{g.id}",
++                        anomaly_type=(
++                            WellnessAnomalyType.GOAL_STAGNATION
++                        ),
++                        severity=WellnessRiskLevel.MEDIUM,
++                        title=(
++                            f"Objetivo estancado: {g.title}"
++                        ),
++                        description=(
++                            f"Solo {progress:.0f}% de progreso "
++                            f"hacia '{g.title}'."
++                        ),
++                        detected_value=round(progress, 1),
++                        expected_min=10,
++                        expected_max=100,
++                        detected_at=now,
++                        suggested_action=(
++                            f"Revisar el objetivo '{g.title}' "
++                            f"o ajustar la meta."
++                        ),
++                    ))
++
++        if len(activities) >= 6:
++            sorted_act = sorted(
++                activities, key=lambda a: a.date
++            )
++            mid = len(sorted_act) // 2
++            first_min = sum(
++                a.duration_minutes for a in sorted_act[:mid]
++            )
++            second_min = sum(
++                a.duration_minutes for a in sorted_act[mid:]
++            )
++            if first_min > 0 and second_min < first_min * 0.5:
++                ratio = round(
++                    second_min / first_min * 100, 1
++                )
++                anomalies.append(WellnessAnomaly(
++                    id=f"anom_drop_{family_id}",
++                    anomaly_type=(
++                        WellnessAnomalyType.ENGAGEMENT_DROP
++                    ),
++                    severity=WellnessRiskLevel.HIGH,
++                    title=(
++                        "Caída significativa en engagement"
++                    ),
++                    description=(
++                        f"Actividad reducida a {ratio}% "
++                        f"del período anterior."
++                    ),
++                    detected_value=ratio,
++                    expected_min=50,
++                    expected_max=150,
++                    detected_at=now,
++                    suggested_action=(
++                        "Programar seguimiento personalizado "
++                        "o invitación a clase especial."
++                    ),
++                ))
++
++        if activities:
++            week_ago = (
++                datetime.now(UTC)
++                - timedelta(days=7)
++            ).strftime("%Y-%m-%d")
++            recent = [
++                a for a in activities if a.date >= week_ago
++            ]
++            recent_min = sum(
++                a.duration_minutes for a in recent
++            )
++            if recent_min > 600:
++                anomalies.append(WellnessAnomaly(
++                    id=f"anom_over_{family_id}",
++                    anomaly_type=(
++                        WellnessAnomalyType.OVERTRAINING
++                    ),
++                    severity=WellnessRiskLevel.MEDIUM,
++                    title="Posible sobreentrenamiento",
++                    description=(
++                        f"{recent_min} minutos esta semana. "
++                        f"Riesgo de lesión."
++                    ),
++                    detected_value=float(recent_min),
++                    expected_min=0,
++                    expected_max=600,
++                    detected_at=now,
++                    suggested_action=(
++                        "Recomendar descanso y alternar con "
++                        "actividades de baja intensidad."
++                    ),
++                ))
++
++        critical_count = sum(
++            1 for a in anomalies
++            if a.severity in (
++                WellnessRiskLevel.CRITICAL,
++                WellnessRiskLevel.HIGH,
++            )
++        )
++        if not anomalies:
++            summary = (
++                "\u2705 Sin anomalías detectadas. El engagement "
++                "de bienestar es saludable."
++            )
++        elif critical_count > 0:
++            summary = (
++                f"\u26a0\ufe0f {len(anomalies)} anomalía(s), "
++                f"{critical_count} de alta severidad."
++            )
++        else:
++            summary = (
++                f"{_INFO_EMOJI} {len(anomalies)} anomalía(s) detectada(s)."
++            )
++
++        return WellnessAnomalyResponse(
++            family_id=family_id,
++            total_anomalies=len(anomalies),
++            critical_count=critical_count,
++            anomalies=anomalies,
++            summary=summary,
++        )
++
++    # ── Cross-Domain Correlations ───────────────────────────
++
++    async def compute_correlations(self) -> WellnessCorrelateResponse:
++        """Compute cross-domain wellness correlations (club-wide)."""
++        family_metrics: list[dict[str, Any]] = []
++        seen: set[str] = set()
++
++        async with session_scope(self._engine) as s:
++            profile_rows = (
++                await s.execute(
++                    select(WellnessProfileORM).order_by(WellnessProfileORM.id)
++                )
++            ).scalars().all()
++
++        for profile_data in profile_rows:
++            fid = profile_data.family_id
++            if not fid or fid in seen:
++                continue
++            seen.add(fid)
++
++            activities = await self.list_activities(fid)
++            goals = await self.list_goals(fid)
++
++            total_activities = len(activities)
++            total_minutes = sum(a.duration_minutes for a in activities)
++
++            total_goals = len(goals)
++            completed = sum(
++                1 for g in goals
++                if g.status == GoalStatus.COMPLETED
++            )
++            goal_rate = (
++                (completed / total_goals * 100)
++                if total_goals > 0
++                else 0.0
++            )
++
++            profile_comp = (
++                10.0
++                if profile_data.preferred_activities
++                else 0.0
++            )
++            eng = (
++                min(40.0, total_activities * 4.0)
++                + min(30.0, total_minutes / 10.0)
++                + min(20.0, goal_rate / 5.0)
++                + profile_comp
++            )
++
++            retention = 0.0
++            if activities:
++                dates = sorted(
++                    {a.date for a in activities if a.date},
++                    reverse=True,
++                )
++                if dates:
++                    today = datetime.now(UTC).date()
++                    try:
++                        last = datetime.strptime(
++                            dates[0], "%Y-%m-%d"
++                        ).date()
++                        if (today - last).days <= 14:
++                            retention = 1.0
++                    except ValueError:
++                        pass
++
++            act_types = [
++                (
++                    a.activity_type.value
++                    if hasattr(a.activity_type, "value")
++                    else a.activity_type
++                )
++                for a in activities
++            ]
++
++            family_metrics.append({
++                "family_id": fid,
++                "engagement": eng,
++                "total_activities": total_activities,
++                "total_minutes": total_minutes,
++                "goal_rate": goal_rate,
++                "retention": retention,
++                "satisfaction": goal_rate / 100.0,
++                "revenue_proxy": total_minutes / 100.0,
++                "activity_types": act_types,
++            })
++
++        if len(family_metrics) < 2:
++            return WellnessCorrelateResponse(
++                correlations={
++                    "wellness_to_retention": WellnessCorrelation(),
++                    "wellness_to_revenue": WellnessCorrelation(),
++                    "wellness_to_satisfaction": WellnessCorrelation(),
++                },
++                segment_insights=[],
++                activity_value_ranking=[],
++            )
++
++        eng_scores = [m["engagement"] for m in family_metrics]
++        retention_arr = [m["retention"] for m in family_metrics]
++        revenue_arr = [m["revenue_proxy"] for m in family_metrics]
++        satisf_arr = [m["satisfaction"] for m in family_metrics]
++
++        r_ret = _pearson(eng_scores, retention_arr)
++        r_rev = _pearson(eng_scores, revenue_arr)
++        r_sat = _pearson(eng_scores, satisf_arr)
++
++        correlations = {
++            "wellness_to_retention": WellnessCorrelation(
++                coefficient=round(r_ret, 2),
++                significance=_significance(r_ret),
++            ),
++            "wellness_to_revenue": WellnessCorrelation(
++                coefficient=round(r_rev, 2),
++                significance=_significance(r_rev),
++            ),
++            "wellness_to_satisfaction": WellnessCorrelation(
++                coefficient=round(r_sat, 2),
++                significance=_significance(r_sat),
++            ),
++        }
++
++        segments = [
++            ("Wellness Alto (70-100)", 70, 100),
++            ("Wellness Medio (40-69)", 40, 69),
++            ("Wellness Bajo (0-39)", 0, 39),
++        ]
++
++        segment_insights: list[WellnessSegmentInsight] = []
++        for seg_name, seg_min, seg_max in segments:
++            members = [
++                m for m in family_metrics
++                if seg_min <= m["engagement"] <= seg_max
++            ]
++            count = len(members)
++            if count > 0:
++                avg_eng = (
++                    sum(m["engagement"] for m in members) / count
++                )
++                avg_ret = (
++                    sum(m["retention"] for m in members) / count
++                )
++                avg_spend = round(
++                    50_000 + (avg_eng / 100) * 150_000, 0
++                )
++                avg_nps = round(max(0, avg_eng - 10), 0)
++            else:
++                avg_ret = 0.0
++                avg_spend = 0.0
++                avg_nps = 0.0
++
++            segment_insights.append(WellnessSegmentInsight(
++                segment=seg_name,
++                wellness_score_range=[
++                    float(seg_min), float(seg_max)
++                ],
++                avg_monthly_spend_crc=avg_spend,
++                retention_rate=round(avg_ret, 2),
++                nps=avg_nps,
++                member_count=count,
++            ))
++
++        act_stats: dict[str, dict[str, float]] = {}
++        for m in family_metrics:
++            seen_types: set[str] = set()
++            for at in m["activity_types"]:
++                if at in seen_types:
++                    continue
++                seen_types.add(at)
++                if at not in act_stats:
++                    act_stats[at] = {
++                        "families": 0.0,
++                        "engagement_sum": 0.0,
++                        "minutes_sum": 0.0,
++                    }
++                act_stats[at]["families"] += 1
++                act_stats[at]["engagement_sum"] += m["engagement"]
++                act_stats[at]["minutes_sum"] += m["total_minutes"]
++
++        activity_value_ranking: list[WellnessActivityValue] = []
++        for at, stats in act_stats.items():
++            fam_count = int(stats["families"])
++            avg_eng = (
++                stats["engagement_sum"] / max(1, fam_count)
++            )
++            revenue_impact = round(
++                fam_count * (avg_eng / 100) * 200_000, 0
++            )
++            sat_corr = round(
++                min(1.0, avg_eng / 100 + 0.3), 2
++            )
++            churn_red = round(
++                min(0.3, avg_eng / 500), 2
++            )
++
++            activity_value_ranking.append(
++                WellnessActivityValue(
++                    activity=at,
++                    avg_participants=float(fam_count),
++                    monthly_revenue_impact_crc=revenue_impact,
++                    satisfaction_correlation=sat_corr,
++                    churn_risk_reduction=churn_red,
++                )
++            )
++
++        activity_value_ranking.sort(
++            key=lambda x: x.monthly_revenue_impact_crc,
++            reverse=True,
++        )
++
++        return WellnessCorrelateResponse(
++            correlations=correlations,
++            segment_insights=segment_insights,
++            activity_value_ranking=activity_value_ranking,
++        )
++
++    # ── Comprehensive Insights ──────────────────────────────
++
++    async def compute_insights(
++        self, family_id: str
++    ) -> WellnessInsightsResponse:
++        """Compute comprehensive wellness insights for a family."""
++        profile = await self.get_profile_by_family(family_id)
++        goals = await self.list_goals(family_id)
++        activities = await self.list_activities(family_id)
++        prediction = await self.compute_prediction(family_id)
++        anomaly_resp = await self.detect_anomalies(family_id)
++
++        today = datetime.now(UTC).date()
++        date_to = today.isoformat()
++        date_from = (today - timedelta(days=90)).isoformat()
++        _report = await self.generate_report(
++            family_id, date_from, date_to
++        )
++
++        now = datetime.now(UTC).isoformat()
++        health_score = prediction.engagement_score
++        family_name = (
++            profile.family_name if profile else family_id
++        )
++
++        parts = [
++            f"El bienestar de {family_name} tiene un "
++            f"score de {health_score:.0f}/100."
++        ]
++        if prediction.predicted_trend == "improving":
++            parts.append(
++                "La tendencia es positiva y en mejora."
++            )
++        elif prediction.predicted_trend == "declining":
++            parts.append(
++                "Se detecta una tendencia descendente "
++                "que requiere atención."
++            )
++        else:
++            parts.append(
++                "La tendencia se mantiene estable."
++            )
++        if anomaly_resp.total_anomalies > 0:
++            parts.append(
++                f"Se detectaron "
++                f"{anomaly_resp.total_anomalies} "
++                f"anomalía(s)."
++            )
++        executive_summary = " ".join(parts)
++
++        key_findings: list[WellnessKeyFinding] = []
++
++        group_count = sum(
++            1 for a in activities
++            if (
++                a.activity_type.value
++                if hasattr(a.activity_type, "value")
++                else a.activity_type
++            ) in ("group_class", "yoga", "meditation")
++        )
++        individual_count = len(activities) - group_count
++        if individual_count > 0 and group_count > 0:
++            ratio = individual_count / group_count
++            if ratio > 2:
++                key_findings.append(WellnessKeyFinding(
++                    category="engagement",
++                    finding=(
++                        f"Actividades individuales superan "
++                        f"a las grupales {ratio:.1f}:1. "
++                        f"Las grupales generan mayor "
++                        f"impacto en retención."
++                    ),
++                    impact="high",
++                    action=(
++                        "Incorporar al menos 1 actividad "
++                        "grupal semanal."
++                    ),
++                ))
++
++        active_goals = [
++            g for g in goals
++            if g.status == GoalStatus.ACTIVE
++        ]
++        if not active_goals:
++            finding_text = (
++                "No hay objetivos de bienestar "
++                "definidos."
++                if not goals
++                else "Los objetivos existentes no "
++                "están activos."
++            )
++            key_findings.append(WellnessKeyFinding(
++                category="opportunity",
++                finding=finding_text,
++                impact="medium",
++                action=(
++                    "Establecer al menos 2 objetivos "
++                    "de bienestar medibles."
++                ),
++            ))
++
++        per_point = round(
++            max(5_000, health_score * 120), 0
++        )
++        key_findings.append(WellnessKeyFinding(
++            category="financial",
++            finding=(
++                f"Cada punto de mejora en wellness "
++                f"score genera un impacto estimado de "
++                f"\u20a1{per_point:,.0f} adicionales "
++                f"mensuales por socio."
++            ),
++            impact="high",
++            action=(
++                "Priorizar inversiones en programas "
++                "de bienestar con ROI demostrado."
++            ),
++        ))
++
++        if anomaly_resp.critical_count > 0:
++            key_findings.append(WellnessKeyFinding(
++                category="risk",
++                finding=(
++                    f"{anomaly_resp.critical_count} "
++                    f"anomalía(s) de alta severidad "
++                    f"requieren acción inmediata."
++                ),
++                impact="high",
++                action=(
++                    "Activar protocolo de retención "
++                    "con seguimiento personalizado."
++                ),
++            ))
++
++        trend_analysis: dict[str, str] = {
++            "period": "Últimos 90 días",
++            "direction": prediction.predicted_trend,
++            "velocity": (
++                f"{prediction.engagement_score / 10:.1f}%"
++                f" por semana"
++            ),
++            "comparison": "vs período anterior",
++        }
++
++        critical_insights: list[WellnessCriticalInsight] = []
++        for anom in anomaly_resp.anomalies:
++            if anom.severity in (
++                WellnessRiskLevel.HIGH,
++                WellnessRiskLevel.CRITICAL,
++            ):
++                critical_insights.append(
++                    WellnessCriticalInsight(
++                        insight=anom.description,
++                        confidence=min(
++                            0.95,
++                            prediction.confidence / 100,
++                        ),
++                        recommended_action=(
++                            anom.suggested_action
++                        ),
++                    )
++                )
++
++        churn_risk = max(
++            0, round(prediction.churn_risk_pct / 20)
++        )
++
++        if prediction.predicted_trend == "improving":
++            eng_forecast = (
++                f"+{health_score * 0.05:.0f}% basado en "
++                f"tendencia positiva actual."
++            )
++            growth = (
++                "Mantener la estrategia actual puede "
++                "consolidar las mejoras."
++            )
++        elif prediction.predicted_trend == "declining":
++            eng_forecast = (
++                f"{health_score * -0.1:.0f}% si la "
++                f"tendencia negativa continúa."
++            )
++            growth = (
++                "Invertir en actividades grupales y "
++                "seguimiento personalizado."
++            )
++        else:
++            eng_forecast = (
++                "Estable. Pequeñas mejoras posibles "
++                "con intervención dirigida."
++            )
++            growth = (
++                "Un programa de wellness personalizado "
++                "puede incrementar engagement "
++                "significativamente."
++            )
++
++        predictions: dict[str, Any] = {
++            "next_month_engagement": eng_forecast,
++            "churn_risk_members": churn_risk,
++            "growth_opportunity": growth,
++        }
++
++        return WellnessInsightsResponse(
++            generated_at=now,
++            health_score=health_score,
++            executive_summary=executive_summary,
++            key_findings=key_findings,
++            trend_analysis=trend_analysis,
++            critical_insights=critical_insights,
++            predictions=predictions,
++        )
+diff --git a/club-platform-castillo_country_club/backend/src/club_mcp/db/orm/wellness_orm.py b/club-platform-castillo_country_club/backend/src/club_mcp/db/orm/wellness_orm.py
+new file mode 100644
+index 0000000..9a9dfda
+--- /dev/null
++++ b/club-platform-castillo_country_club/backend/src/club_mcp/db/orm/wellness_orm.py
+@@ -0,0 +1,151 @@
++"""Tablas del dominio Wellness — Ola 2.1-decimosexta.
++
++Espejo 1:1 del estado interno del repo in-memory
++(club_mcp.db.repositories.wellness_repo):
++
++    _profiles:      dict[str, dict] → wellness_profiles (JSONB lists)
++    _goals:         dict[str, dict] → wellness_goals
++    _activities:    dict[str, dict] → wellness_activities
++    _classes:       dict[str, dict] → wellness_classes
++    _appointments:  dict[str, dict] → wellness_appointments
++
++Los enums del dominio (WellnessGoalType · GoalStatus · ActivityType ·
++ClassLevel · AppointmentStatus) NO son constraint CHECK: el repo
++guarda .value en String(32) y Pydantic reconstruye el enum al leer —
++el contrato del agente pasa enums y str indistintamente ( coercion
++del borde); un CHECK duplicaría la validación que Pydantic ya hace
++(mismo estilo que las 15 verticales previas §3.8..§3.8-DECIMOQUINTA).
++
++Las listas del perfil (health_conditions · allergies ·
++dietary_restrictions · preferred_activities) van JSONB por fila:
++anexo del agregado, no entidades con identity propia — mismo
++criterio que families (§3.8-bis) hasta finance (§3.8-DECIMOQUINTA).
++
++created_at: el in-memory NUNCA lo persiste — el default_factory
++del modelo lo genera en la REHIDRATACIÓN del Pydantic. La columna
++lo persiste ISO Text y el repo lo parsea al leer: roundtrip
++pérdida cero, y el ORM conserva el created_at REAL. WellnessClass
++NO tiene created_at en el modelo (add_class no lo fija) — la tabla
++tampoco lo lleva: espejo exacto del estado observable.
++
++Sin índices: todos los reads del contrato cargan la tabla (chica) y
++filtran en Python EXACTO como el in-memory iteraba .values() — mismo
++orden de inserción (order_by(id) PK String insert-order estable en
++ambos backends), mismo contrato observable (criterio sin-índice de
++communication §3.8-OCTAVA · reafirmado run #56: el orden contractual
++de list_* es orden de inserción y SIEMPRE lleva order_by(id) explícito
++— nunca el heap físico del result-set).
++"""
++from __future__ import annotations
++
++from sqlalchemy import JSON, Float, Integer, String, Text
++from sqlalchemy.dialects.postgresql import JSONB
++from sqlalchemy.orm import Mapped, mapped_column
++
++from club_mcp.db.orm.base import Base
++
++
++# JSONB en postgres, JSON en sqlite (dev/suite local): misma API.
++# (idéntico a families §3.8-bis … finance §3.8-DECIMOQUINTA).
++JSONType = JSONB().with_variant(JSON(), "sqlite")
++
++
++class WellnessProfileORM(Base):
++    """Perfil de bienestar — espejo de WellnessProfile (lists JSONB)."""
++
++    __tablename__ = "wellness_profiles"
++
++    id: Mapped[str] = mapped_column(String(24), primary_key=True)
++    family_id: Mapped[str] = mapped_column(String(64), nullable=False)
++    family_name: Mapped[str] = mapped_column(String(240), nullable=False, default="")
++    fitness_level: Mapped[str] = mapped_column(String(32), nullable=False, default="beginner")
++    health_conditions: Mapped[list[str]] = mapped_column(
++        JSONType, nullable=False, default=list
++    )
++    allergies: Mapped[list[str]] = mapped_column(
++        JSONType, nullable=False, default=list
++    )
++    dietary_restrictions: Mapped[list[str]] = mapped_column(
++        JSONType, nullable=False, default=list
++    )
++    preferred_activities: Mapped[list[str]] = mapped_column(
++        JSONType, nullable=False, default=list
++    )
++    emergency_contact: Mapped[str] = mapped_column(String(240), nullable=False, default="")
++    emergency_phone: Mapped[str] = mapped_column(String(64), nullable=False, default="")
++    notes: Mapped[str] = mapped_column(Text, nullable=False, default="")
++    created_at: Mapped[str | None] = mapped_column(Text, nullable=True, default=None)
++    updated_at: Mapped[str | None] = mapped_column(Text, nullable=True, default=None)
++
++
++class WellnessGoalORM(Base):
++    """Objetivo de bienestar — espejo de WellnessGoal."""
++
++    __tablename__ = "wellness_goals"
++
++    id: Mapped[str] = mapped_column(String(24), primary_key=True)
++    family_id: Mapped[str] = mapped_column(String(64), nullable=False)
++    goal_type: Mapped[str] = mapped_column(String(32), nullable=False)
++    title: Mapped[str] = mapped_column(String(240), nullable=False)
++    description: Mapped[str] = mapped_column(Text, nullable=False, default="")
++    target_value: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
++    current_value: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
++    unit: Mapped[str] = mapped_column(String(32), nullable=False, default="")
++    status: Mapped[str] = mapped_column(String(32), nullable=False, default="active")
++    target_date: Mapped[str] = mapped_column(String(16), nullable=False, default="")
++    created_at: Mapped[str | None] = mapped_column(Text, nullable=True, default=None)
++
++
++class WellnessActivityORM(Base):
++    """Actividad registrada — espejo de WellnessActivity."""
++
++    __tablename__ = "wellness_activities"
++
++    id: Mapped[str] = mapped_column(String(24), primary_key=True)
++    family_id: Mapped[str] = mapped_column(String(64), nullable=False)
++    member_name: Mapped[str] = mapped_column(String(240), nullable=False, default="")
++    activity_type: Mapped[str] = mapped_column(String(32), nullable=False)
++    description: Mapped[str] = mapped_column(Text, nullable=False, default="")
++    duration_minutes: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
++    calories_burned: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
++    distance_km: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
++    notes: Mapped[str] = mapped_column(Text, nullable=False, default="")
++    date: Mapped[str] = mapped_column(String(16), nullable=False, default="")
++    created_at: Mapped[str | None] = mapped_column(Text, nullable=True, default=None)
++
++
++class WellnessClassORM(Base):
++    """Clase de bienestar — espejo de WellnessClass (SIN created_at)."""
++
++    __tablename__ = "wellness_classes"
++
++    id: Mapped[str] = mapped_column(String(24), primary_key=True)
++    name: Mapped[str] = mapped_column(String(240), nullable=False)
++    description: Mapped[str] = mapped_column(Text, nullable=False, default="")
++    activity_type: Mapped[str] = mapped_column(String(32), nullable=False)
++    instructor: Mapped[str] = mapped_column(String(240), nullable=False, default="")
++    level: Mapped[str] = mapped_column(String(32), nullable=False, default="all_levels")
++    max_participants: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
++    duration_minutes: Mapped[int] = mapped_column(Integer, nullable=False, default=60)
++    location: Mapped[str] = mapped_column(String(240), nullable=False, default="")
++    schedule_day: Mapped[str] = mapped_column(String(32), nullable=False, default="")
++    schedule_time: Mapped[str] = mapped_column(String(16), nullable=False, default="")
++    enrolled_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
++
++
++class WellnessAppointmentORM(Base):
++    """Cita de clase — espejo de ClassAppointment."""
++
++    __tablename__ = "wellness_appointments"
++
++    id: Mapped[str] = mapped_column(String(24), primary_key=True)
++    class_id: Mapped[str] = mapped_column(String(24), nullable=False, default="")
++    class_name: Mapped[str] = mapped_column(String(240), nullable=False, default="")
++    family_id: Mapped[str] = mapped_column(String(64), nullable=False)
++    member_name: Mapped[str] = mapped_column(String(240), nullable=False, default="")
++    date: Mapped[str] = mapped_column(String(16), nullable=False, default="")
++    time: Mapped[str] = mapped_column(String(16), nullable=False, default="")
++    status: Mapped[str] = mapped_column(String(32), nullable=False, default="scheduled")
++    notes: Mapped[str] = mapped_column(Text, nullable=False, default="")
++    created_at: Mapped[str | None] = mapped_column(Text, nullable=True, default=None)
++
+diff --git a/club-platform-castillo_country_club/backend/src/club_mcp/db/repositories/wellness_repo.py b/club-platform-castillo_country_club/backend/src/club_mcp/db/repositories/wellness_repo.py
+index 5135172..5bc9d4c 100644
+--- a/club-platform-castillo_country_club/backend/src/club_mcp/db/repositories/wellness_repo.py
++++ b/club-platform-castillo_country_club/backend/src/club_mcp/db/repositories/wellness_repo.py
+@@ -1,13 +1,22 @@
+-"""In-memory wellness repository."""
++"""In-memory wellness repository.
++
++Ola 2.1-decimosexta: cirugía async sync→async (misma mecánica que
++compliance §3.8-QUINQUE y finance §3.8-DECIMOQUINTA — el agente YA
++era 100% async en sus tools y 100% desacoplado de privados: 0
++self.repo._). El cuerpo de cada método NO cambia: async def + return
++igual — el contrato observable queda idéntico, solo pasa a ser
++awaitable para que el repo ORM (db/orm) pueda ser drop-in exacto.
++
++Production will swap for PostgreSQL + SQLAlchemy.
++"""
+ 
+ from __future__ import annotations
+ 
+ import uuid
+-from datetime import datetime, timedelta, timezone
++from datetime import UTC, datetime, timedelta
+ from typing import Any
+ 
+ from club_mcp.models.wellness import (
+-    ActivityType,
+     AppointmentStatus,
+     ClassAppointment,
+     GoalStatus,
+@@ -32,6 +41,12 @@ from club_mcp.models.wellness import (
+ )
+ 
+ 
++# Emoji info con VS-16 (U+2139 U+FE0F): armado por codepoints para
++# que el fuente no contenga el confusable solo (RUF001). El string
++# de runtime ES el MISMO del in-memory original.
++_INFO_EMOJI = "\u2139\ufe0f"
++
++
+ def _gen_id(prefix: str) -> str:
+     return f"{prefix}_{uuid.uuid4().hex[:8]}"
+ 
+@@ -48,52 +63,52 @@ class WellnessRepository:
+ 
+     # ── Profiles ───────────────────────────────────────────
+ 
+-    def create_profile(self, data: dict[str, Any]) -> WellnessProfile:
++    async def create_profile(self, data: dict[str, Any]) -> WellnessProfile:
+         pid = _gen_id("wlp")
+-        now = datetime.now(timezone.utc)
++        now = datetime.now(UTC)
+         data["id"] = pid
+         data["created_at"] = now.isoformat()
+         data["updated_at"] = now.isoformat()
+         self._profiles[pid] = data
+         return WellnessProfile(**data)
+ 
+-    def get_profile(self, profile_id: str) -> WellnessProfile | None:
++    async def get_profile(self, profile_id: str) -> WellnessProfile | None:
+         if profile_id not in self._profiles:
+             return None
+         return WellnessProfile(**self._profiles[profile_id])
+ 
+-    def get_profile_by_family(self, family_id: str) -> WellnessProfile | None:
++    async def get_profile_by_family(self, family_id: str) -> WellnessProfile | None:
+         for rec in self._profiles.values():
+             if rec.get("family_id") == family_id:
+                 return WellnessProfile(**rec)
+         return None
+ 
+-    def update_profile(self, profile_id: str, updates: dict[str, Any]) -> WellnessProfile | None:
++    async def update_profile(self, profile_id: str, updates: dict[str, Any]) -> WellnessProfile | None:
+         if profile_id not in self._profiles:
+             return None
+         rec = self._profiles[profile_id]
+         for k, v in updates.items():
+             if v is not None:
+                 rec[k] = v
+-        rec["updated_at"] = datetime.now(timezone.utc).isoformat()
++        rec["updated_at"] = datetime.now(UTC).isoformat()
+         return WellnessProfile(**rec)
+ 
+     # ── Goals ──────────────────────────────────────────────
+ 
+-    def create_goal(self, data: dict[str, Any]) -> WellnessGoal:
++    async def create_goal(self, data: dict[str, Any]) -> WellnessGoal:
+         gid = _gen_id("goal")
+-        now = datetime.now(timezone.utc)
++        now = datetime.now(UTC)
+         data["id"] = gid
+         data["created_at"] = now.isoformat()
+         self._goals[gid] = data
+         return WellnessGoal(**data)
+ 
+-    def get_goal(self, goal_id: str) -> WellnessGoal | None:
++    async def get_goal(self, goal_id: str) -> WellnessGoal | None:
+         if goal_id not in self._goals:
+             return None
+         return WellnessGoal(**self._goals[goal_id])
+ 
+-    def list_goals(self, family_id: str, status: str | None = None) -> list[WellnessGoal]:
++    async def list_goals(self, family_id: str, status: str | None = None) -> list[WellnessGoal]:
+         out: list[WellnessGoal] = []
+         for rec in self._goals.values():
+             if rec.get("family_id") != family_id:
+@@ -103,7 +118,7 @@ class WellnessRepository:
+             out.append(WellnessGoal(**rec))
+         return out
+ 
+-    def update_goal(self, goal_id: str, updates: dict[str, Any]) -> WellnessGoal | None:
++    async def update_goal(self, goal_id: str, updates: dict[str, Any]) -> WellnessGoal | None:
+         if goal_id not in self._goals:
+             return None
+         rec = self._goals[goal_id]
+@@ -114,15 +129,15 @@ class WellnessRepository:
+ 
+     # ── Activities ─────────────────────────────────────────
+ 
+-    def log_activity(self, data: dict[str, Any]) -> WellnessActivity:
++    async def log_activity(self, data: dict[str, Any]) -> WellnessActivity:
+         aid = _gen_id("wla")
+-        now = datetime.now(timezone.utc)
++        now = datetime.now(UTC)
+         data["id"] = aid
+         data["created_at"] = now.isoformat()
+         self._activities[aid] = data
+         return WellnessActivity(**data)
+ 
+-    def list_activities(
++    async def list_activities(
+         self,
+         family_id: str,
+         date_from: str | None = None,
+@@ -141,18 +156,18 @@ class WellnessRepository:
+ 
+     # ── Classes ────────────────────────────────────────────
+ 
+-    def add_class(self, data: dict[str, Any]) -> WellnessClass:
++    async def add_class(self, data: dict[str, Any]) -> WellnessClass:
+         cid = _gen_id("cls")
+         data["id"] = cid
+         self._classes[cid] = data
+         return WellnessClass(**data)
+ 
+-    def get_class(self, class_id: str) -> WellnessClass | None:
++    async def get_class(self, class_id: str) -> WellnessClass | None:
+         if class_id not in self._classes:
+             return None
+         return WellnessClass(**self._classes[class_id])
+ 
+-    def list_classes(self, activity_type: str | None = None) -> list[WellnessClass]:
++    async def list_classes(self, activity_type: str | None = None) -> list[WellnessClass]:
+         out: list[WellnessClass] = []
+         for rec in self._classes.values():
+             if activity_type and rec.get("activity_type") != activity_type:
+@@ -162,9 +177,9 @@ class WellnessRepository:
+ 
+     # ── Appointments ───────────────────────────────────────
+ 
+-    def create_appointment(self, data: dict[str, Any]) -> ClassAppointment:
++    async def create_appointment(self, data: dict[str, Any]) -> ClassAppointment:
+         aid = _gen_id("appt")
+-        now = datetime.now(timezone.utc)
++        now = datetime.now(UTC)
+         data["id"] = aid
+         data["created_at"] = now.isoformat()
+         self._appointments[aid] = data
+@@ -176,7 +191,7 @@ class WellnessRepository:
+             )
+         return ClassAppointment(**data)
+ 
+-    def cancel_appointment(self, appointment_id: str) -> ClassAppointment | None:
++    async def cancel_appointment(self, appointment_id: str) -> ClassAppointment | None:
+         if appointment_id not in self._appointments:
+             return None
+         rec = self._appointments[appointment_id]
+@@ -188,7 +203,7 @@ class WellnessRepository:
+         rec["status"] = AppointmentStatus.CANCELLED.value
+         return ClassAppointment(**rec)
+ 
+-    def list_appointments(self, family_id: str) -> list[ClassAppointment]:
++    async def list_appointments(self, family_id: str) -> list[ClassAppointment]:
+         out: list[ClassAppointment] = []
+         for rec in self._appointments.values():
+             if rec.get("family_id") != family_id:
+@@ -198,10 +213,10 @@ class WellnessRepository:
+ 
+     # ── Recommendations ────────────────────────────────────
+ 
+-    def get_recommendations(self, family_id: str) -> list[WellnessRecommendation]:
+-        profile = self.get_profile_by_family(family_id)
+-        goals = self.list_goals(family_id, status="active")
+-        activities = self.list_activities(family_id)
++    async def get_recommendations(self, family_id: str) -> list[WellnessRecommendation]:
++        profile = await self.get_profile_by_family(family_id)
++        goals = await self.list_goals(family_id, status="active")
++        activities = await self.list_activities(family_id)
+ 
+         recs: list[WellnessRecommendation] = []
+ 
+@@ -251,7 +266,7 @@ class WellnessRepository:
+             ))
+ 
+         # Available classes
+-        available = self.list_classes()
++        available = await self.list_classes()
+         for cls in available[:3]:
+             recs.append(WellnessRecommendation(
+                 category="class",
+@@ -265,14 +280,14 @@ class WellnessRepository:
+ 
+     # ── Reports ────────────────────────────────────────────
+ 
+-    def generate_report(
++    async def generate_report(
+         self,
+         family_id: str,
+         date_from: str,
+         date_to: str,
+     ) -> WellnessReport:
+-        activities = self.list_activities(family_id, date_from, date_to)
+-        goals = self.list_goals(family_id)
++        activities = await self.list_activities(family_id, date_from, date_to)
++        goals = await self.list_goals(family_id)
+ 
+         total_min = sum(a.duration_minutes for a in activities)
+         total_cal = sum(a.calories_burned for a in activities)
+@@ -285,7 +300,7 @@ class WellnessRepository:
+         breakdown = [
+             {"activity_type": k, "count": v} for k, v in by_type.items()
+         ]
+-        most_freq = max(by_type, key=by_type.get) if by_type else ""
++        most_freq = max(by_type, key=by_type.__getitem__) if by_type else ""
+ 
+         # Goals summary
+         goals_by_status: dict[str, int] = {}
+@@ -294,7 +309,7 @@ class WellnessRepository:
+             goals_by_status[gs] = goals_by_status.get(gs, 0) + 1
+ 
+         # Streak (consecutive days with activities)
+-        unique_dates = sorted(set(a.date for a in activities if a.date))
++        unique_dates = sorted({a.date for a in activities if a.date})
+         streak = 0
+         for i in range(len(unique_dates) - 1, -1, -1):
+             if i == len(unique_dates) - 1:
+@@ -322,11 +337,11 @@ class WellnessRepository:
+ 
+     # ── Prediction ─────────────────────────────────────────
+ 
+-    def compute_prediction(self, family_id: str) -> WellnessPrediction:
++    async def compute_prediction(self, family_id: str) -> WellnessPrediction:
+         """Compute wellness engagement and risk prediction."""
+-        profile = self.get_profile_by_family(family_id)
+-        goals = self.list_goals(family_id)
+-        activities = self.list_activities(family_id)
++        profile = await self.get_profile_by_family(family_id)
++        goals = await self.list_goals(family_id)
++        activities = await self.list_activities(family_id)
+ 
+         total_activities = len(activities)
+         total_minutes = sum(a.duration_minutes for a in activities)
+@@ -344,7 +359,7 @@ class WellnessRepository:
+ 
+         # Activity consistency (unique active dates)
+         active_dates = sorted(
+-            set(a.date for a in activities if a.date)
++            {a.date for a in activities if a.date}
+         )
+ 
+         # Engagement score (0-100) — 4 weighted components
+@@ -392,7 +407,7 @@ class WellnessRepository:
+                 by_type[at] = by_type.get(at, 0) + 1
+             activity_forecast = {
+                 "current_distribution": by_type,
+-                "most_frequent": max(by_type, key=by_type.get),
++                "most_frequent": max(by_type, key=by_type.__getitem__),
+                 "total_unique_dates": len(active_dates),
+                 "suggested_weekly_minutes": 150,
+             }
+@@ -468,21 +483,21 @@ class WellnessRepository:
+ 
+     # ── Anomaly Detection ──────────────────────────────────
+ 
+-    def detect_anomalies(
++    async def detect_anomalies(
+         self, family_id: str
+     ) -> WellnessAnomalyResponse:
+         """Detect wellness anomalies for a family."""
+-        activities = self.list_activities(family_id)
+-        goals = self.list_goals(family_id)
++        activities = await self.list_activities(family_id)
++        goals = await self.list_goals(family_id)
+ 
+         anomalies: list[WellnessAnomaly] = []
+-        now = datetime.now(timezone.utc).isoformat()
+-        today = datetime.now(timezone.utc).date()
++        now = datetime.now(UTC).isoformat()
++        today = datetime.now(UTC).date()
+ 
+         # 1. Activity gap — last activity > 14 days ago
+         if activities:
+             dates = sorted(
+-                set(a.date for a in activities if a.date),
++                {a.date for a in activities if a.date},
+                 reverse=True,
+             )
+             if dates:
+@@ -617,7 +632,7 @@ class WellnessRepository:
+         # 4. Overtraining — >600 min in last 7 days
+         if activities:
+             week_ago = (
+-                datetime.now(timezone.utc)
++                datetime.now(UTC)
+                 - timedelta(days=7)
+             ).strftime("%Y-%m-%d")
+             recent = [
+@@ -668,7 +683,7 @@ class WellnessRepository:
+             )
+         else:
+             summary = (
+-                f"ℹ️ {len(anomalies)} anomalía(s) detectada(s)."
++                f"{_INFO_EMOJI} {len(anomalies)} anomalía(s) detectada(s)."
+             )
+ 
+         return WellnessAnomalyResponse(
+@@ -691,14 +706,14 @@ class WellnessRepository:
+         mean_y = sum(y) / n
+         num = sum(
+             (xi - mean_x) * (yi - mean_y)
+-            for xi, yi in zip(x, y)
++            for xi, yi in zip(x, y, strict=False)
+         )
+         den_x = sum((xi - mean_x) ** 2 for xi in x)
+         den_y = sum((yi - mean_y) ** 2 for yi in y)
+-        den = (den_x * den_y) ** 0.5
++        den = float((den_x * den_y) ** 0.5)
+         if den == 0:
+             return 0.0
+-        return max(-1.0, min(1.0, num / den))
++        return max(-1.0, min(1.0, float(num) / den))
+ 
+     @staticmethod
+     def _significance(coeff: float) -> str:
+@@ -712,7 +727,7 @@ class WellnessRepository:
+ 
+     # ── Cross-Domain Correlations ───────────────────────────
+ 
+-    def compute_correlations(self) -> WellnessCorrelateResponse:
++    async def compute_correlations(self) -> WellnessCorrelateResponse:
+         """Compute cross-domain wellness correlations (club-wide).
+ 
+         Iterates all families to produce:
+@@ -730,8 +745,8 @@ class WellnessRepository:
+                 continue
+             seen.add(fid)
+ 
+-            activities = self.list_activities(fid)
+-            goals = self.list_goals(fid)
++            activities = await self.list_activities(fid)
++            goals = await self.list_goals(fid)
+ 
+             total_activities = len(activities)
+             total_minutes = sum(a.duration_minutes for a in activities)
+@@ -765,11 +780,11 @@ class WellnessRepository:
+             retention = 0.0
+             if activities:
+                 dates = sorted(
+-                    set(a.date for a in activities if a.date),
++                    {a.date for a in activities if a.date},
+                     reverse=True,
+                 )
+                 if dates:
+-                    today = datetime.now(timezone.utc).date()
++                    today = datetime.now(UTC).date()
+                     try:
+                         last = datetime.strptime(
+                             dates[0], "%Y-%m-%d"
+@@ -905,7 +920,7 @@ class WellnessRepository:
+             avg_eng = (
+                 stats["engagement_sum"] / max(1, fam_count)
+             )
+-            # Revenue impact: families × engagement × scale
++            # Revenue impact: families x engagement x scale
+             revenue_impact = round(
+                 fam_count * (avg_eng / 100) * 200_000, 0
+             )
+@@ -941,7 +956,7 @@ class WellnessRepository:
+ 
+     # ── Comprehensive Insights ──────────────────────────────
+ 
+-    def compute_insights(
++    async def compute_insights(
+         self, family_id: str
+     ) -> WellnessInsightsResponse:
+         """Compute comprehensive wellness insights for a family.
+@@ -949,21 +964,21 @@ class WellnessRepository:
+         Aggregates: prediction + anomalies + goals + activities
+         into a structured insights report.
+         """
+-        profile = self.get_profile_by_family(family_id)
+-        goals = self.list_goals(family_id)
+-        activities = self.list_activities(family_id)
+-        prediction = self.compute_prediction(family_id)
+-        anomaly_resp = self.detect_anomalies(family_id)
++        profile = await self.get_profile_by_family(family_id)
++        goals = await self.list_goals(family_id)
++        activities = await self.list_activities(family_id)
++        prediction = await self.compute_prediction(family_id)
++        anomaly_resp = await self.detect_anomalies(family_id)
+ 
+         # Report for last 90 days
+-        today = datetime.now(timezone.utc).date()
++        today = datetime.now(UTC).date()
+         date_to = today.isoformat()
+         date_from = (today - timedelta(days=90)).isoformat()
+-        report = self.generate_report(
++        _report = await self.generate_report(
+             family_id, date_from, date_to
+         )
+ 
+-        now = datetime.now(timezone.utc).isoformat()
++        now = datetime.now(UTC).isoformat()
+         health_score = prediction.engagement_score
+         family_name = (
+             profile.family_name if profile else family_id
+diff --git a/club-platform-castillo_country_club/backend/tests/unit/agents/test_wellness.py b/club-platform-castillo_country_club/backend/tests/unit/agents/test_wellness.py
+index 6e6e63a..9a807f5 100644
+--- a/club-platform-castillo_country_club/backend/tests/unit/agents/test_wellness.py
++++ b/club-platform-castillo_country_club/backend/tests/unit/agents/test_wellness.py
+@@ -2,9 +2,11 @@
+ 
+ from __future__ import annotations
+ 
+-import pytest
+ from uuid import UUID
+ 
++import pytest
++import pytest_asyncio
++
+ from club_mcp.agents.wellness import WellnessAgent
+ from club_mcp.db.repositories.wellness_repo import WellnessRepository
+ from club_mcp.hitl.approval_types import ApprovalStatus
+@@ -23,10 +25,10 @@ def wl_agent(
+     return WellnessAgent(wl_repo, approval_engine)
+ 
+ 
+-def _seed_wellness(repo: WellnessRepository) -> None:
++async def _seed_wellness(repo: WellnessRepository) -> None:
+     """Seed profiles, goals, activities, and classes."""
+     # Profile
+-    repo.create_profile({
++    await repo.create_profile({
+         "family_id": "fam-001",
+         "family_name": "Familia García",
+         "fitness_level": "intermediate",
+@@ -37,7 +39,7 @@ def _seed_wellness(repo: WellnessRepository) -> None:
+     })
+ 
+     # Goals
+-    repo.create_goal({
++    await repo.create_goal({
+         "family_id": "fam-001",
+         "goal_type": "fitness",
+         "title": "Correr 5K",
+@@ -48,7 +50,7 @@ def _seed_wellness(repo: WellnessRepository) -> None:
+     })
+ 
+     # Activities
+-    repo.log_activity({
++    await repo.log_activity({
+         "family_id": "fam-001",
+         "member_name": "Carlos García",
+         "activity_type": "yoga",
+@@ -56,7 +58,7 @@ def _seed_wellness(repo: WellnessRepository) -> None:
+         "calories_burned": 200,
+         "date": "2025-03-01",
+     })
+-    repo.log_activity({
++    await repo.log_activity({
+         "family_id": "fam-001",
+         "member_name": "María García",
+         "activity_type": "swimming",
+@@ -64,7 +66,7 @@ def _seed_wellness(repo: WellnessRepository) -> None:
+         "calories_burned": 350,
+         "date": "2025-03-03",
+     })
+-    repo.log_activity({
++    await repo.log_activity({
+         "family_id": "fam-001",
+         "member_name": "Carlos García",
+         "activity_type": "gym",
+@@ -74,7 +76,7 @@ def _seed_wellness(repo: WellnessRepository) -> None:
+     })
+ 
+     # Classes
+-    repo.add_class({
++    await repo.add_class({
+         "name": "Yoga Matutino",
+         "description": "Clase de yoga al amanecer",
+         "activity_type": "yoga",
+@@ -86,7 +88,7 @@ def _seed_wellness(repo: WellnessRepository) -> None:
+         "schedule_day": "lunes",
+         "schedule_time": "07:00",
+     })
+-    repo.add_class({
++    await repo.add_class({
+         "name": "Aqua Fitness",
+         "activity_type": "swimming",
+         "instructor": "Coach Pedro",
+@@ -105,9 +107,9 @@ def _seed_wellness(repo: WellnessRepository) -> None:
+ 
+ class TestProfileGet:
+ 
+-    @pytest.fixture(autouse=True)
+-    def seed(self, wl_agent):
+-        _seed_wellness(wl_agent.repo)
++    @pytest_asyncio.fixture(autouse=True)
++    async def seed(self, wl_agent):
++        await _seed_wellness(wl_agent.repo)
+ 
+     @pytest.mark.asyncio
+     async def test_get_existing_profile(self, wl_agent):
+@@ -146,7 +148,7 @@ class TestProfileUpdate:
+ 
+     @pytest.mark.asyncio
+     async def test_update_existing_profile(self, wl_agent):
+-        wl_agent.repo.create_profile({
++        await wl_agent.repo.create_profile({
+             "family_id": "fam-001",
+             "family_name": "Test",
+             "fitness_level": "beginner",
+@@ -277,7 +279,7 @@ class TestGoalSet:
+             family_id="fam-001", goal_type="nutrition",
+             title="Meta 2", target_value=5, unit="porciones",
+         )
+-        goals = wl_agent.repo.list_goals("fam-001")
++        goals = await wl_agent.repo.list_goals("fam-001")
+         assert len(goals) >= 2
+ 
+ 
+@@ -288,9 +290,9 @@ class TestGoalSet:
+ 
+ class TestRecommendations:
+ 
+-    @pytest.fixture(autouse=True)
+-    def seed(self, wl_agent):
+-        _seed_wellness(wl_agent.repo)
++    @pytest_asyncio.fixture(autouse=True)
++    async def seed(self, wl_agent):
++        await _seed_wellness(wl_agent.repo)
+ 
+     @pytest.mark.asyncio
+     async def test_recommendations_exist(self, wl_agent):
+@@ -319,13 +321,13 @@ class TestRecommendations:
+ 
+ class TestScheduleClass:
+ 
+-    @pytest.fixture(autouse=True)
+-    def seed(self, wl_agent):
+-        _seed_wellness(wl_agent.repo)
++    @pytest_asyncio.fixture(autouse=True)
++    async def seed(self, wl_agent):
++        await _seed_wellness(wl_agent.repo)
+ 
+     @pytest.mark.asyncio
+     async def test_schedule_returns_pending(self, wl_agent):
+-        classes = wl_agent.repo.list_classes(activity_type="yoga")
++        classes = await wl_agent.repo.list_classes(activity_type="yoga")
+         cls = classes[0]
+         res = await wl_agent.wellness_schedule_class(
+             class_id=cls.id,
+@@ -339,7 +341,7 @@ class TestScheduleClass:
+ 
+     @pytest.mark.asyncio
+     async def test_schedule_full_class(self, wl_agent):
+-        classes = wl_agent.repo.list_classes(activity_type="swimming")
++        classes = await wl_agent.repo.list_classes(activity_type="swimming")
+         cls = classes[0]  # Aqua Fitness (full)
+         res = await wl_agent.wellness_schedule_class(
+             class_id=cls.id,
+@@ -364,7 +366,7 @@ class TestScheduleClass:
+ 
+     @pytest.mark.asyncio
+     async def test_execute_schedules_appointment(self, wl_agent):
+-        classes = wl_agent.repo.list_classes(activity_type="yoga")
++        classes = await wl_agent.repo.list_classes(activity_type="yoga")
+         cls = classes[0]
+         res = await wl_agent.execute_schedule_class({
+             "class_id": cls.id,
+@@ -378,7 +380,7 @@ class TestScheduleClass:
+ 
+     @pytest.mark.asyncio
+     async def test_approval_flow(self, wl_agent):
+-        classes = wl_agent.repo.list_classes(activity_type="yoga")
++        classes = await wl_agent.repo.list_classes(activity_type="yoga")
+         cls = classes[0]
+         res = await wl_agent.wellness_schedule_class(
+             class_id=cls.id,
+@@ -399,9 +401,9 @@ class TestScheduleClass:
+ 
+ class TestWellnessReport:
+ 
+-    @pytest.fixture(autouse=True)
+-    def seed(self, wl_agent):
+-        _seed_wellness(wl_agent.repo)
++    @pytest_asyncio.fixture(autouse=True)
++    async def seed(self, wl_agent):
++        await _seed_wellness(wl_agent.repo)
+ 
+     @pytest.mark.asyncio
+     async def test_generates_report(self, wl_agent):
+diff --git a/club-platform-castillo_country_club/backend/tests/unit/persistence/test_wellness_persistence.py b/club-platform-castillo_country_club/backend/tests/unit/persistence/test_wellness_persistence.py
+new file mode 100644
+index 0000000..5e34955
+--- /dev/null
++++ b/club-platform-castillo_country_club/backend/tests/unit/persistence/test_wellness_persistence.py
+@@ -0,0 +1,448 @@
++"""Suite de persistencia Ola 2.1-decimosexta — gate del vertical
++wellness:
++
++    pytest: write → restart runtime → read OK
++
++Misma mecánica de las suites family/engagement/event/compliance/
++guest/satisfaction/communication/cultural_social/executive_dashboard/
++proactive_recommendation/facility_management/age_group/sports_
++recreation/finance (Ola 2.1-bis … -decimoquinta): restart REAL
++(engine.dispose() + engine NUEVO + sesión nueva) · RE-RUNNABLE
++(_reset_backend antes de cada test) · sqlite local / pgvector real
++en CI.
++
++Además — el gate de CONTRATO: los tests del agente wellness (28
++tests) corren contra el repo in-memory async (la cirugía del propio
++vertical); este archivo verifica que el repo ORM async cumple el
++mismo contrato (mismos 22 métodos · None/[] sin excepciones custom
++· JSONB lists roundtrip · enums roundtrip · SCHEDULED/ACTIVE
++literales del create · enrolled_count increment/floor · filtros
++list_* con orden de inserción (order_by(id) — lección run #56) ·
++streak = unique dates literal · compute-on-read de prediction/
++anomalies/correlations/insights byte a byte).
++"""
++from __future__ import annotations
++
++import os
++
++import pytest
++
++from club_mcp.db.orm.base import Base
++from club_mcp.db.orm.repositories.wellness_repo import (
++    WellnessRepository as WellnessRepoORM,
++)
++from club_mcp.db.orm.session import make_engine
++from club_mcp.models.wellness import (
++    ActivityType,
++    AppointmentStatus,
++    ClassLevel,
++    GoalStatus,
++)
++
++
++PG_URL = os.environ.get("CLUB_PERSISTENCE_URL", "")
++SQLITE_URL = "sqlite+aiosqlite:///_persist_wellness.db"
++
++pytestmark = pytest.mark.asyncio
++
++
++def _backend_url() -> str:
++    """PG del service container SIEMPRE que exista; sqlite solo sin PG."""
++    if PG_URL:
++        return PG_URL
++    return SQLITE_URL
++
++
++async def _reset_backend() -> None:
++    """Re-runnable: DROP + CREATE del backend antes de cada test (Ola 2.1f)."""
++    engine = make_engine(_backend_url())
++    async with engine.begin() as conn:
++        await conn.run_sync(Base.metadata.drop_all)
++        await conn.run_sync(Base.metadata.create_all)
++    await engine.dispose()
++
++
++def _repo() -> WellnessRepoORM:
++    return WellnessRepoORM(make_engine(_backend_url()))
++
++
++async def _restart_repo(repo: WellnessRepoORM) -> WellnessRepoORM:
++    """Restart REAL: dispose del engine + engine nuevo + repo nuevo."""
++    await repo._engine.dispose()
++    return _repo()
++
++
++async def _seed_dataset(repo: WellnessRepoORM) -> None:
++    """Dataset sembrado SOLO por métodos públicos del contrato (4 familias)."""
++    await repo.create_profile({
++        "family_id": "fam-001",
++        "family_name": "Familia García",
++        "fitness_level": "intermediate",
++        "preferred_activities": ["yoga", "swimming"],
++        "health_conditions": ["hipertensión"],
++        "dietary_restrictions": ["vegetariano"],
++    })
++    await repo.create_profile({
++        "family_id": "fam-002",
++        "family_name": "Familia Chen",
++        "fitness_level": "advanced",
++        "preferred_activities": ["gym"],
++    })
++    await repo.create_goal({
++        "family_id": "fam-001",
++        "goal_type": "fitness",
++        "title": "Correr 5K",
++        "target_value": 5.0,
++        "unit": "km",
++        "status": "active",
++    })
++    await repo.create_goal({
++        "family_id": "fam-002",
++        "goal_type": "weight",
++        "title": "Bajar 3 kilos",
++        "target_value": 3.0,
++        "unit": "kg",
++        "status": "completed",
++        "current_value": 3.0,
++    })
++    for i, (fid, at, mins, date) in enumerate([
++        ("fam-001", "yoga", 60, "2026-11-01"),
++        ("fam-001", "swimming", 45, "2026-11-03"),
++        ("fam-001", "gym", 50, "2026-11-05"),
++        ("fam-001", "gym", 40, "2026-11-07"),
++        ("fam-001", "yoga", 55, "2026-11-09"),
++        ("fam-001", "gym", 35, "2026-11-11"),
++        ("fam-002", "gym", 80, "2026-11-02"),
++        ("fam-002", "gym", 70, "2026-11-06"),
++    ]):
++        await repo.log_activity({
++            "family_id": fid,
++            "member_name": f"Miembro {i}",
++            "activity_type": at,
++            "duration_minutes": mins,
++            "calories_burned": mins * 5,
++            "date": date,
++        })
++    await repo.add_class({
++        "name": "Yoga Matutino",
++        "description": "Clase de yoga al amanecer",
++        "activity_type": "yoga",
++        "instructor": "Instructora Ana",
++        "level": "all_levels",
++        "max_participants": 15,
++        "duration_minutes": 60,
++        "location": "Mirador",
++        "schedule_day": "lunes",
++        "schedule_time": "07:00",
++    })
++    await repo.add_class({
++        "name": "Aqua Fitness",
++        "activity_type": "swimming",
++        "instructor": "Coach Pedro",
++        "level": "beginner",
++        "max_participants": 2,
++        "duration_minutes": 45,
++        "location": "Piscina",
++        "enrolled_count": 2,  # FULL
++    })
++
++
++async def test_entities_restart() -> None:
++    """Profiles (JSONB lists) + goals + activities + classes + appointments."""
++    await _reset_backend()
++    repo = _repo()
++
++    prof = await repo.create_profile({
++        "family_id": "fam-001",
++        "family_name": "Familia García",
++        "fitness_level": "intermediate",
++        "preferred_activities": ["yoga", "swimming"],
++        "health_conditions": ["hipertensión"],
++        "dietary_restrictions": ["vegetariano"],
++    })
++    assert prof.id.startswith("wlp_"), "ids wlp_{hex8} del in-memory"
++    assert prof.fitness_level == ClassLevel.INTERMEDIATE, "enum roundtrip"
++    assert prof.preferred_activities == ["yoga", "swimming"]
++    assert prof.health_conditions == ["hipertensión"]
++
++    goal = await repo.create_goal({
++        "family_id": "fam-001",
++        "goal_type": "fitness",
++        "title": "Correr 5K",
++        "target_value": 5.0,
++        "unit": "km",
++        "status": "active",
++    })
++    assert goal.id.startswith("goal_")
++    assert goal.status == GoalStatus.ACTIVE, "ACTIVE literal del create"
++
++    act = await repo.log_activity({
++        "family_id": "fam-001",
++        "member_name": "Carlos",
++        "activity_type": "yoga",
++        "duration_minutes": 60,
++        "calories_burned": 200,
++        "date": "2026-11-01",
++    })
++    assert act.id.startswith("wla_")
++    assert act.activity_type == ActivityType.YOGA, "enum roundtrip"
++    assert act.date == "2026-11-01", "date del Create se respeta"
++
++    cls = await repo.add_class({
++        "name": "Yoga Matutino",
++        "activity_type": "yoga",
++        "max_participants": 15,
++    })
++    assert cls.id.startswith("cls_")
++    assert cls.enrolled_count == 0, "0 default del in-memory"
++    assert "created_at" not in cls.model_dump(), "class SIN created_at"
++
++    appt = await repo.create_appointment({
++        "class_id": cls.id,
++        "class_name": "Yoga Matutino",
++        "family_id": "fam-001",
++        "member_name": "Carlos",
++        "date": "2026-12-01",
++        "time": "07:00",
++    })
++    assert appt.id.startswith("appt_")
++    assert appt.status == AppointmentStatus.SCHEDULED, "SCHEDULED literal"
++    cls_now = await repo.get_class(cls.id)
++    assert cls_now is not None and cls_now.enrolled_count == 1, "+= 1 literal"
++
++    cancelled = await repo.cancel_appointment(appt.id)
++    assert cancelled is not None
++    assert cancelled.status == AppointmentStatus.CANCELLED
++    cls_after = await repo.get_class(cls.id)
++    assert cls_after is not None and cls_after.enrolled_count == 0
++    # doble cancel: floor 0 (semántica literal del in-memory)
++    again = await repo.cancel_appointment(appt.id)
++    assert again is not None and again.status == AppointmentStatus.CANCELLED
++    cls_floor = await repo.get_class(cls.id)
++    assert cls_floor is not None and cls_floor.enrolled_count == 0, "max(0, n-1)"
++
++    # contrato de errores: None / [] sin excepciones
++    assert await repo.get_profile("wlp_nope") is None
++    assert await repo.get_goal("goal_nope") is None
++    assert await repo.get_class("cls_nope") is None
++    assert await repo.cancel_appointment("appt_nope") is None
++    assert (await repo.update_profile("wlp_nope", {"notes": "x"})) is None
++    assert (await repo.update_goal("goal_nope", {"title": "x"})) is None
++
++    # ── restart REAL ──
++    repo = await _restart_repo(repo)
++
++    got_prof = await repo.get_profile_by_family("fam-001")
++    assert got_prof is not None
++    assert got_prof.fitness_level == ClassLevel.INTERMEDIATE, "enum tras restart"
++    assert got_prof.preferred_activities == ["yoga", "swimming"], "JSONB tras restart"
++    assert got_prof.health_conditions == ["hipertensión"]
++
++    goals = await repo.list_goals("fam-001")
++    assert len(goals) == 1
++    assert goals[0].status == GoalStatus.ACTIVE
++
++    acts = await repo.list_activities("fam-001")
++    assert len(acts) == 1
++    assert acts[0].activity_type == ActivityType.YOGA
++
++    got_cls = await repo.get_class(cls.id)
++    assert got_cls is not None and got_cls.enrolled_count == 0
++
++    appts = await repo.list_appointments("fam-001")
++    assert len(appts) == 1
++    assert appts[0].status == AppointmentStatus.CANCELLED, "cancel sobrevive restart"
++
++
++async def test_filters_and_updates() -> None:
++    """Filtros list_* · update None-ignora · orden de inserción estable."""
++    await _reset_backend()
++    repo = _repo()
++
++    await _seed_dataset(repo)
++
++    # list_goals con filtro status (orden de inserción — lección #56)
++    active_goals = await repo.list_goals("fam-001", status="active")
++    assert len(active_goals) == 1
++    assert active_goals[0].title == "Correr 5K"
++    all_goals = await repo.list_goals("fam-002")
++    assert [g.title for g in all_goals] == ["Bajar 3 kilos"]
++
++    # list_activities filtros date_from/date_to (string compare)
++    acts = await repo.list_activities(
++        "fam-001", date_from="2026-11-03", date_to="2026-11-09"
++    )
++    assert [a.date for a in acts] == [
++        "2026-11-09", "2026-11-07", "2026-11-05", "2026-11-03",
++    ], "sort date DESC (orden contractual EXPLÍCITO)"
++
++    # list_classes filtro activity_type
++    yoga_classes = await repo.list_classes(activity_type="yoga")
++    assert len(yoga_classes) == 1
++    assert yoga_classes[0].name == "Yoga Matutino"
++
++    # update_goal: None ignorado (semántica literal del in-memory)
++    goal_id = active_goals[0].id
++    upd = await repo.update_goal(
++        goal_id, {"current_value": 2.5, "title": None, "unit": "km"}
++    )
++    assert upd is not None
++    assert upd.current_value == 2.5
++    assert upd.title == "Correr 5K", "None IGNORADO (no borrado)"
++
++    # update_profile: None ignorado + updated_at SIEMPRE
++    prof = await repo.get_profile_by_family("fam-001")
++    assert prof is not None
++    old_updated = prof.updated_at
++    upd_prof = await repo.update_profile(
++        prof.id, {"notes": "nueva nota", "family_name": None}
++    )
++    assert upd_prof is not None
++    assert upd_prof.notes == "nueva nota"
++    assert upd_prof.family_name == "Familia García", "None ignorado"
++    assert upd_prof.updated_at >= old_updated, "updated_at se refresca"
++
++    # ── restart REAL ──
++    repo = await _restart_repo(repo)
++
++    goal_after = await repo.get_goal(goal_id)
++    assert goal_after is not None
++    assert goal_after.current_value == 2.5, "update sobrevive restart"
++    assert goal_after.title == "Correr 5K"
++
++
++async def test_compute_on_read_after_restart() -> None:
++    """recommendations · report · prediction · anomalies: compute byte a byte."""
++    await _reset_backend()
++    repo = _repo()
++
++    await _seed_dataset(repo)
++
++    # recommendations: profile bien dotado + goals activos + actividades
++    recs = await repo.get_recommendations("fam-001")
++    cats = {r.category for r in recs}
++    assert "class" in cats, "clases disponibles [:3]"
++    class_recs = [r for r in recs if r.category == "class"]
++    assert len(class_recs) == 2, "2 clases en el dataset"
++    assert class_recs[0].related_class_id.startswith("cls_")
++
++    # report: streak = unique dates (literal del in-memory)
++    report = await repo.generate_report("fam-001", "2026-01-01", "2026-12-31")
++    assert report.total_activities == 6
++    assert report.total_minutes == 60 + 45 + 50 + 40 + 55 + 35
++    assert report.total_calories == (60 + 45 + 50 + 40 + 55 + 35) * 5
++    assert report.streak_days == 6, "streak = unique dates literal"
++    assert report.most_frequent_activity == "gym", "3 gym vs 2 yoga"
++    assert report.summary.startswith("\U0001f3c3"), "emoji 🏃 MISMO"
++    assert "actividades" in report.summary
++    assert report.goals_summary == {"active": 1}
++
++    # prediction: engagement de 6 actividades / 285 min / 1 goal / perfil
++    pred = await repo.compute_prediction("fam-001")
++    assert pred.engagement_score == 62.5, (
++        "6x4=24 · 285/10=28.5 · goal_rate 0/1 → 0 · perfil 10 = 62.5"
++    )
++    assert pred.predicted_trend == "stable", "62.5 ∈ [45,70)"
++    assert pred.risk_level.value == "medium"
++    assert pred.churn_risk_pct == 37.5, "100 - 62.5"
++    assert pred.activity_forecast["most_frequent"] == "gym"
++    assert pred.activity_forecast["suggested_weekly_minutes"] == 150
++
++    # anomalies: sin gap (actividades de HOY) pero el goal ACTIVE al 0%
++    # dispara GOAL_STAGNATION (semántica literal del in-memory)
++    anoms = await repo.detect_anomalies("fam-001")
++    assert anoms.total_anomalies == 1
++    assert anoms.anomalies[0].anomaly_type.value == "goal_stagnation"
++    assert anoms.anomalies[0].severity.value == "medium"
++    assert anoms.critical_count == 0
++    assert anoms.summary.startswith("\u2139"), "info emoji MISMO"
++
++    # ── restart REAL ──
++    repo = await _restart_repo(repo)
++
++    report2 = await repo.generate_report("fam-001", "2026-01-01", "2026-12-31")
++    assert report2.total_minutes == 285, "reporte sobrevive restart"
++    pred2 = await repo.compute_prediction("fam-001")
++    assert pred2.engagement_score == pred.engagement_score, "predicción idéntica"
++    anoms2 = await repo.detect_anomalies("fam-001")
++    assert anoms2.total_anomalies == 1, "goal_stagnation sobrevive restart"
++
++
++async def test_correlations_insights_and_drop_in_inmemory() -> None:
++    """correlations (Pearson de módulo) + insights + contrato drop-in VACÍO."""
++    await _reset_backend()
++    orm = _repo()
++
++    from club_mcp.db.repositories.wellness_repo import (
++        WellnessRepository as WellnessInMemory,
++    )
++
++    mem = WellnessInMemory()
++
++    # ── contrato vacío idéntico ──
++    assert await orm.get_profile_by_family("fam-0") is None
++    assert await mem.get_profile_by_family("fam-0") is None
++    assert (await orm.list_goals("fam-0")) == []
++    assert (await mem.list_goals("fam-0")) == []
++    assert (await orm.list_activities("fam-0")) == []
++    assert (await orm.list_classes()) == []
++    assert (await mem.list_classes()) == []
++    empty_recs_orm = await orm.get_recommendations("fam-0")
++    empty_recs_mem = await mem.get_recommendations("fam-0")
++    assert [r.category for r in empty_recs_orm] == [r.category for r in empty_recs_mem]
++    assert [r.category for r in empty_recs_orm] == ["goals", "activity"]
++
++    # ── correlations: 2 familias → Pearson y segmentos ──
++    await _seed_dataset(orm)
++    await _seed_dataset(mem)
++
++    def canon_corr(c):
++        return (
++            tuple(
++                (k, v.coefficient, v.significance)
++                for k, v in sorted(c.correlations.items())
++            ),
++            tuple(
++                (s.segment, s.member_count, s.avg_monthly_spend_crc)
++                for s in c.segment_insights
++            ),
++            tuple(
++                (a.activity, a.avg_participants, a.monthly_revenue_impact_crc)
++                for a in c.activity_value_ranking
++            ),
++        )
++
++    corr_orm = await orm.compute_correlations()
++    corr_mem = await mem.compute_correlations()
++    assert canon_corr(corr_orm) == canon_corr(corr_mem), "correlations idénticas"
++    assert len(corr_orm.segment_insights) == 3, "3 tiers SIEMPRE"
++    assert corr_orm.activity_value_ranking[0].activity in ("gym", "yoga")
++
++    # ── insights: mismo score y hallazgos ──
++    def canon_insights(i):
++        return (
++            i.health_score,
++            i.executive_summary,
++            tuple(
++                (f.category, f.finding, f.impact, f.action)
++                for f in i.key_findings
++            ),
++            tuple(i.trend_analysis.items()),
++            tuple(
++                (c.insight, c.confidence, c.recommended_action)
++                for c in i.critical_insights
++            ),
++        )
++
++    ins_orm = await orm.compute_insights("fam-001")
++    ins_mem = await mem.compute_insights("fam-001")
++    assert canon_insights(ins_orm) == canon_insights(ins_mem), "insights idénticos"
++    assert ins_orm.health_score > 0
++    assert len(ins_orm.key_findings) >= 1, "financial SIEMPRE presente"
++
++    # ── restart REAL: correlations leen la TABLA ──
++    orm = await _restart_repo(orm)
++    corr2 = await orm.compute_correlations()
++    assert canon_corr(corr2) == canon_corr(corr_mem), "correlations tras restart"
++    ins2 = await orm.compute_insights("fam-001")
++    assert canon_insights(ins2) == canon_insights(ins_mem), "insights tras restart"
+-- 
+2.47.3
+

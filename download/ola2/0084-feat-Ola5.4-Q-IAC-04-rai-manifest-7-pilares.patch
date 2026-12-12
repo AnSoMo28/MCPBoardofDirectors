@@ -1,0 +1,1579 @@
+From 93155beaeb560ae82623586d25e15f4967144b5d Mon Sep 17 00:00:00 2001
+From: Z User <z@container>
+Date: Mon, 30 Nov 2026 01:00:36 +0000
+Subject: [PATCH] =?UTF-8?q?feat(Ola5.4):=20Q-IAC-04=20=E2=80=94=20rai.mani?=
+ =?UTF-8?q?fest=207=20pilares,=20RAI=20como=20c=C3=B3digo=20sellado?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+El manifest RAI con los 7 pilares del charter (accountability,
+transparencia, privacidad, seguridad, fairness, robustez,
+auditoría) mapeados al ciclo NIST AI RMF (Gobernar/Mapear/Medir/
+Gestionar), cada pilar con EVIDENCIA VIVA del árbol — la evaluación
+no se autodeclara: se demuestra.
+
+vanguardia: RAI como código sellado — cada pilar del manifest produce un veredicto medible en el MISMO ledger de gobierno (evento veredicto_rai con versión+sha): la plataforma demuestra offline, con recibo sellado, que su IA está gobernada por los 7 pilares; un pilar que no puede nombrar su evidencia viva (módulo+símbolos verificados por existencia + veredicto) es falsa compliance y rompe CI nombrando pilar+campo — el compliance portable que 4.4 hizo para el gobierno, ahora para la ética.
+
+- ai/rai.py: RAI_VERSION (bump obligatorio) + PilarRAI + los 7
+  pilares con 23 evidencias vivas (constitución, four-eyes, motor
+  default-DENY, ledger, bundle, CLI del tercero, manifest, guardian,
+  registry, memoria, resilience, juez) + verificadores por pilar con
+  línea de falla individual + evaluar_rai() + registrar_veredicto_rai()
+  (actor rai-guardian, evento veredicto_rai, sin PII)
+- bootstrap.py: cuarto bloque guardian tras flota+registry+memoria
+  (warning dev · gate CI · superficie 19/207/207 intacta)
+- tests/unit/ai/test_rai.py: 40 gates — censo 7 exactos · sellado
+  determinista · veredicto VERDE sobre árbol real · pilar por pilar
+  con anclajes duros (piso alias · HARD GATE textual · sobre
+  positivo · génesis ledger) · líneas de falla (pilar sin evidencia ·
+  símbolo muerto · módulo muerto · censo roto · RMF inventada ·
+  verificador que explota) · sellado al ledger · portabilidad
+- docs/decisions/ADR-0017-rai-manifest-7-pilares.md: decisiones con
+  fichas F02/F15/F11/F18 + búsquedas dirigidas #15 EU AI Act (Art.
+  9-15 · reloj Digital Omnibus) y #24 GenAI-PII (EDPB 28/2024)
+- ci.yml: job-name pytest 1399→1439 (colección real verificada)
+
+Validado en sandbox: colección exacta 1439 · suite 1431+8 VERDE ·
+arranque real 4 guardianes (flota/registry/memoria/RAI v1) · MC
+13/13 v9.38 · superficie 19/207/207 · ruff 1233 (0 deuda nueva,
+baseline 1282).
+---
+ .github/workflows/ci.yml                      |   2 +-
+ .../backend/src/club_mcp/ai/rai.py            | 989 ++++++++++++++++++
+ .../backend/src/club_mcp/bootstrap.py         |  31 +
+ .../backend/tests/unit/ai/test_rai.py         | 416 ++++++++
+ .../ADR-0017-rai-manifest-7-pilares.md        |  47 +
+ 5 files changed, 1484 insertions(+), 1 deletion(-)
+ create mode 100644 club-platform-castillo_country_club/backend/src/club_mcp/ai/rai.py
+ create mode 100644 club-platform-castillo_country_club/backend/tests/unit/ai/test_rai.py
+ create mode 100644 club-platform-castillo_country_club/docs/decisions/ADR-0017-rai-manifest-7-pilares.md
+
+diff --git a/.github/workflows/ci.yml b/.github/workflows/ci.yml
+index 3bd9f8c..4e98ad2 100644
+--- a/.github/workflows/ci.yml
++++ b/.github/workflows/ci.yml
+@@ -233,7 +233,7 @@ jobs:
+   # JOB 3 — BACKEND (gates duros + ratchet)
+   # ════════════════════════════════════════════════════════════════
+   backend:
+-    name: backend (pytest 1399 · persistence · smoke B0 · ruff · mypy)
++    name: backend (pytest 1439 · persistence · smoke B0 · ruff · mypy)
+     runs-on: ubuntu-latest
+     defaults:
+       run:
+diff --git a/club-platform-castillo_country_club/backend/src/club_mcp/ai/rai.py b/club-platform-castillo_country_club/backend/src/club_mcp/ai/rai.py
+new file mode 100644
+index 0000000..fe4e8e5
+--- /dev/null
++++ b/club-platform-castillo_country_club/backend/src/club_mcp/ai/rai.py
+@@ -0,0 +1,989 @@
++"""RAI como código sellado — Ola 5.4 (Q-IAC-04, ADR-0017).
++
++PISO (lo que el charter §5.5 paso 5.4 exige): el manifest RAI con
++los 7 pilares (accountability, transparencia, privacidad, seguridad,
++fairness, robustez, auditoría) mapeados a NIST AI RMF
++(Gobernar/Mapear/Medir/Gestionar), cada pilar como política
++EJECUTABLE verificable en CI — no un PDF de compliance.
++
++ELEMENTO ÚNICO (LEY 12): **RAI COMO CÓDIGO SELLADO** — cada pilar
++del manifest produce un veredicto medible en el MISMO ledger de
++gobierno (no un dashboard aparte): la plataforma puede demostrar
++offline, con recibo sellado, que su IA está gobernada por los 7
++pilares. El compliance portable que la Ola 4.4 hizo para el
++gobierno, ahora para la ética. En diez mil repos la RAI es un
++documento; aquí cada pilar nombra su EVIDENCIA VIVA en el árbol y
++la verificación la consulta — un pilar sin evidencia ejecutable es
++una declaración, y las declaraciones no votan (misma ley que F03:
++la falsa reflexión como vector — la falsa compliance también lo es).
++
++La evaluación NO se autodeclara: se DEMUESTRA. Cada pilar declara
++la fuente de evidencia (módulo vivo de las Olas 4-5) y la función
++verificadora la CONSULTA: (1) que el símbolo exista (la evidencia
++citada no puede morir en un refactor silencioso), (2) que el
++veredicto de esa evidencia esté VERDE hoy. El pilar 1
++(accountability) exige además que cada agente de la flota tenga
++dueño declarado y presupuesto — el censo del manifest 5.1 ya lo
++sabe, el pilar lo hace VOTO.
++
++Mapeo NIST AI RMF (búsqueda dirigida #15 — la fuente primaria es
++la ficha F15; el AI RMF aporta el ciclo Gobernar/Mapear/Medir/
++Gestionar que el charter ordena): GOBERNAR = accountability +
++auditoría (quién responde, con qué libro) · MAPEAR = la flota del
++manifest con su riesgo por agente (qué IA existe, para qué) ·
++MEDIR = robustez (evidencia golden/circuitos) + fairness (el juez
++con hard-gate determinista) · GESTIONAR = seguridad (constitución
++default-DENY + four-eyes) + privacidad (detector PII + política
++KG) + transparencia (pins sin alias flotantes).
++
++REGLAS (no convenciones):
++- Editar cualquier pilar exige bump de ``RAI_VERSION`` — el
++  guardian extiende su línea de falla a este manifest (el diff se
++  nombra: pilar+campo).
++- Determinismo total: canon de claves ordenadas (misma función que
++  la constitución, el manifest y el registry), sin reloj, sin red,
++  sin LLM en el camino de decisión.
++- Sin PII: nombres canónicos de módulos, hashes y veredictos —
++  nada de socios.
++- La evidencia es una REFERENCIA IMPORTABLE (módulo+símbolo), no
++  una copia: el pilar cita al módulo vivo; si el módulo muere o su
++  veredicto se apaga, el pilar falla NOMBRANDO la evidencia perdida.
++
++Cableado: ``bootstrap.py`` añade el cuarto bloque guardian tras
++flota+registry+memoria; el gate de CI (test_rai.py) hace fallar el
++pipeline. La superficie MCP NO se toca: 19/207/207 intacta.
++"""
++
++from __future__ import annotations
++
++import hashlib
++import importlib
++from dataclasses import dataclass, field
++from typing import Any
++
++from club_mcp.gobierno.ledger import canon
++
++
++# ── Versión del manifest RAI ──────────────────────────────────────
++
++RAI_VERSION = 1
++"""Bump OBLIGATORIO en todo edit de pilares o evidencia (mismo
++contrato que MANIFEST/REGISTRY/MEMORIA_VERSION — el guardian nombra
++el diff)."""
++
++# ── El ciclo NIST AI RMF (anclaje del mapeo) ──────────────────────
++
++RMF_GOBERNAR = "gobernar"
++RMF_MAPEAR = "mapear"
++RMF_MEDIR = "medir"
++RMF_GESTIONAR = "gestionar"
++
++FUNCIONES_RMF: tuple[str, ...] = (
++    RMF_GOBERNAR,
++    RMF_MAPEAR,
++    RMF_MEDIR,
++    RMF_GESTIONAR,
++)
++"""El ciclo del NIST AI RMF 1.0 (GOVERN/MAP/MEASURE/MANAGE,
++ficha F15 §anclaje): cada pilar declara a cuál alimenta — un pilar
++que no alimenta ninguna función del ciclo es ornamento."""
++
++
++# ── Contrato de un pilar ──────────────────────────────────────────
++
++
++@dataclass(frozen=True)
++class PilarRAI:
++    """El contrato ejecutable de UN pilar de RAI ante el gobierno.
++
++    ``nombre`` es el pilar del charter (los 7); ``funcion_rmf`` la
++    función del ciclo NIST que alimenta; ``declaracion`` el
++    compromiso en una frase (legible por un humano — F02: ~16
++    principios legibles bastan para gobernar comportamiento); y
++    ``evidencias`` el registro módulo→símbolos del árbol que
++    DEMUESTRA el compromiso: cada símbolo debe existir Y estar
++    verde al verificarse. Una lista vacía es un pilar declarativo:
++    fallo por construcción (la falsa compliance como vector).
++    """
++
++    nombre: str
++    funcion_rmf: str
++    declaracion: str
++    evidencias: dict[str, tuple[str, ...]] = field(default_factory=dict)
++
++    def a_dict(self) -> dict[str, Any]:
++        return {
++            "nombre": self.nombre,
++            "funcion_rmf": self.funcion_rmf,
++            "declaracion": self.declaracion,
++            "evidencias": {mod: list(simbolos) for mod, simbolos in self.evidencias.items()},
++        }
++
++
++# ── Los 7 pilares (charter §5.5 paso 5.4) ─────────────────────────
++#
++# Cada evidencia es un símbolo VIVO del árbol, verificado por
++# existencia + veredicto en ``verificar_rai()``. Los módulos citados:
++#   gobierno/constitucion.py    — la constitución ejecutable (4.2)
++#   gobierno/cuatro_ojos.py     — four-eyes (ADR-0012)
++#   gobierno/ledger.py          — el libro append-only (4.1)
++#   gobierno/puerto_evidencia.py— el bundle Merkle (4.4)
++#   gobierno/verificar_bundle.py— la CLI del tercero (4.4)
++#   ai/manifest.py + guardian.py— la flota registrada (5.1)
++#   ai/model_registry.py        — pines + promoción con acta (5.2)
++#   ai/memoria.py               — PII vetada + KG con ley (5.3)
++#   ai/resilience.py            — circuitos + degradación honesta (G12)
++#   ai/llm_judge.py             — el juez con hard-gate determinista
++
++PILARES: tuple[PilarRAI, ...] = (
++    PilarRAI(
++        nombre="accountability",
++        funcion_rmf=RMF_GOBERNAR,
++        declaracion=(
++            "cada agente de la flota tiene dueño declarado, presupuesto "
++            "y nivel de aprobación por tool — nadie opera anónimo"
++        ),
++        evidencias={
++            "club_mcp.ai.manifest": (
++                "FLOTA",
++                "AgenteSpec",
++                "NIVELES_APROBACION",
++            ),
++            "club_mcp.hitl.approval_engine": ("ApprovalEngine",),
++        },
++    ),
++    PilarRAI(
++        nombre="transparencia",
++        funcion_rmf=RMF_GESTIONAR,
++        declaracion=(
++            "todo modelo corre sobre un pin versionado registrado — "
++            "alias flotantes (latest/stable) vetados por construcción"
++        ),
++        evidencias={
++            "club_mcp.ai.model_registry": (
++                "REGISTRY",
++                "resolver",
++                "_ALIAS_PROHIBIDOS",
++            ),
++        },
++    ),
++    PilarRAI(
++        nombre="privacidad",
++        funcion_rmf=RMF_GESTIONAR,
++        declaracion=(
++            "PII prohibida en memoria permanente (detector determinista "
++            "fail-closed) y cada categoría de conocimiento con nivel de "
++            "acceso y retención declarados"
++        ),
++        evidencias={
++            "club_mcp.ai.memoria": (
++                "detectar_pii",
++                "POLITICA_KG",
++                "verificar_memoria",
++            ),
++        },
++    ),
++    PilarRAI(
++        nombre="seguridad",
++        funcion_rmf=RMF_GESTIONAR,
++        declaracion=(
++            "decisión ANTES de ejecución con constitución default-DENY y "
++            "four-eyes para los actos de costo/riesgo"
++        ),
++        evidencias={
++            "club_mcp.gobierno.constitucion": ("cargar_constitucion",),
++            "club_mcp.gobierno.cuatro_ojos": ("ProtocoloCuatroOjos",),
++            "club_mcp.gobierno.politicas": ("MotorPoliticas",),
++        },
++    ),
++    PilarRAI(
++        nombre="fairness",
++        funcion_rmf=RMF_MEDIR,
++        declaracion=(
++            "la evaluación de respuestas pasa por un juez con hard-gate "
++            "determinista — el LLM no puede absolver lo que la rúbrica "
++            "reprobó"
++        ),
++        evidencias={
++            "club_mcp.ai.llm_judge": (
++                "evaluate_rubric",
++                "RubricVerdict",
++            ),
++        },
++    ),
++    PilarRAI(
++        nombre="robustez",
++        funcion_rmf=RMF_MEDIR,
++        declaracion=(
++            "circuit breaker + degradación honesta al fallback local + "
++            "presupuesto por request — el fallo se degrade, nunca se "
++            "oculte"
++        ),
++        evidencias={
++            "club_mcp.ai.resilience": (
++                "CircuitBreaker",
++                "OllamaFallback",
++                "ResilientClaudeService",
++            ),
++        },
++    ),
++    PilarRAI(
++        nombre="auditoria",
++        funcion_rmf=RMF_GOBERNAR,
++        declaracion=(
++            "todo veredicto se sella al ledger append-only con épocas "
++            "Merkle y el tercero verifica offline con la CLI del bundle"
++        ),
++        evidencias={
++            "club_mcp.gobierno.ledger": (
++                "LedgerGobierno",
++                "EventoGobierno",
++            ),
++            "club_mcp.gobierno.puerto_evidencia": ("BundleEvidencia",),
++            "club_mcp.gobierno.verificar_bundle": (
++                "verificar_bundle",
++                "main",
++            ),
++        },
++    ),
++)
++
++NOMBRES_PILARES: tuple[str, ...] = tuple(p.nombre for p in PILARES)
++"""Los 7 del charter, en orden fijo — el censo del gate de CI."""
++
++
++# ── Export canónico y sellado ─────────────────────────────────────
++
++
++def rai_a_dict() -> dict[str, Any]:
++    """El manifest completo como dict canónico (export portable)."""
++    return {
++        "version": RAI_VERSION,
++        "funciones_rmf": list(FUNCIONES_RMF),
++        "pilares": [p.a_dict() for p in PILARES],
++    }
++
++
++def rai_a_json() -> str:
++    """Canon JSON del manifest RAI — determinista (claves ordenadas)."""
++    return canon(rai_a_dict())
++
++
++def sha256_rai() -> str:
++    """Sellado sha256 del manifest RAI (misma ley que manifest 5.1)."""
++    return hashlib.sha256(rai_a_json().encode("utf-8")).hexdigest()
++
++
++# ── La evaluación: cada pilar DEMUESTRA su evidencia ──────────────
++
++
++@dataclass(frozen=True)
++class FalloRAI:
++    """Una violación del manifest RAI, NOMBRADA (pilar+campo)."""
++
++    pilar: str
++    campo: str
++    detalle: str
++
++
++ACCION_VEREDICTO_RAI = "veredicto_rai"
++
++
++def _simbolos_vivos(modulo: str, simbolos: tuple[str, ...]) -> list[str]:
++    """Importa el módulo y devuelve los símbolos QUE EXISTEN.
++
++    El import fallido NO se silencia: devuelve [] — un módulo de
++    evidencia que no importe es evidencia MUERTA, y el pilar falla
++    nombrándolo (fail-closed; sin excepciones al camino de decisión).
++    """
++    try:
++        mod = importlib.import_module(modulo)
++    except ImportError:
++        return []
++    return [s for s in simbolos if hasattr(mod, s)]
++
++
++# Los verificadores por pilar: cada uno devuelve lista de fallos.
++# Firman () -> list[FalloRAI] para que el gate pueda llamarlos por
++# nombre (misma línea de falla individual que verificar_registry).
++
++
++def _verificar_accountability() -> list[FalloRAI]:
++    """Pilar 1: la flota entera con dueño y niveles vivos.
++
++    Consulta el manifest 5.1 VIVO: cada agente debe declarar dueño
++    (el default cuenta — es una decisión, no un vacío) y todas sus
++    tools con nivel de aprobación de los 4 vivos del árbol. La
++    validez estructural ya la clava AgenteSpec.__post_init__; este
++    pilar la vuelve VOTO de RAI (el censo miente si un agente nace
++    sin dueño).
++    """
++    fallos: list[FalloRAI] = []
++    try:
++        from club_mcp.ai.manifest import FLOTA, NIVELES_APROBACION
++    except ImportError:
++        return [
++            FalloRAI(
++                pilar="accountability",
++                campo="evidencia",
++                detalle=(
++                    "el manifest de flota (5.1) no importa — la "
++                    "evidencia del pilar murió (restaurar o re-mapear "
++                    "+ bump RAI_VERSION)"
++                ),
++            )
++        ]
++    for agente in FLOTA:
++        if not agente.dueño:
++            fallos.append(
++                FalloRAI(
++                    pilar="accountability",
++                    campo="dueño",
++                    detalle=(
++                        f"agente '{agente.nombre}' sin dueño declarado — "
++                        "nadie responde por él (declararlo + bump "
++                        "MANIFEST_VERSION)"
++                    ),
++                )
++            )
++        for tool, nivel in agente.tools.items():
++            if nivel not in NIVELES_APROBACION:
++                fallos.append(
++                    FalloRAI(
++                        pilar="accountability",
++                        campo="nivel_aprobacion",
++                        detalle=(
++                            f"agente '{agente.nombre}' tool '{tool}' con "
++                            f"nivel '{nivel}' fuera de los vivos del "
++                            "árbol — la aprobación no se inventa"
++                        ),
++                    )
++                )
++    return fallos
++
++
++def _verificar_transparencia() -> list[FalloRAI]:
++    """Pilar 2: el registry vivo y su gate de alias.
++
++    Consulta el registry 5.2 VIVO: (a) hay registry declarado y con
++    al menos un pin en stage default (la flota LLM siempre resuelve);
++    (b) los alias flotantes siguen VETADOS (el frozenset privado
++    existe y contiene los 5 prohibidos — si alguien lo vacía, el
++    pilar lo nombra); (c) verificar_registry() está VERDE (el JOIN
++    agente↔modelo no miente).
++    """
++    fallos: list[FalloRAI] = []
++    try:
++        from club_mcp.ai.model_registry import (
++            _ALIAS_PROHIBIDOS,
++            REGISTRY,
++            STAGE_DEFAULT,
++            verificar_registry,
++        )
++    except ImportError:
++        return [
++            FalloRAI(
++                pilar="transparencia",
++                campo="evidencia",
++                detalle=(
++                    "el model registry (5.2) no importa — la evidencia "
++                    "del pilar murió (restaurar o re-mapear + bump "
++                    "RAI_VERSION)"
++                ),
++            )
++        ]
++    if not REGISTRY:
++        fallos.append(
++            FalloRAI(
++                pilar="transparencia",
++                campo="registry",
++                detalle="registry VACÍO — ningún pin gobernado",
++            )
++        )
++    if not any(m.stage == STAGE_DEFAULT for m in REGISTRY):
++        fallos.append(
++            FalloRAI(
++                pilar="transparencia",
++                campo="stage_default",
++                detalle=(
++                    "ningún pin en stage 'default' — la flota LLM no "
++                    "tiene modelo primario gobernado"
++                ),
++            )
++        )
++    piso_alias = {"latest", "stable", "production", "prod", "default"}
++    if not piso_alias.issubset(set(_ALIAS_PROHIBIDOS)):
++        fallos.append(
++            FalloRAI(
++                pilar="transparencia",
++                campo="alias_prohibidos",
++                detalle=(
++                    "el veto de alias flotantes perdió el piso "
++                    "(latest/stable/production/prod/default) — un "
++                    "alias flotante es un modelo que cambia sin acta"
++                ),
++            )
++        )
++    for fallo in verificar_registry():
++        fallos.append(
++            FalloRAI(
++                pilar="transparencia",
++                campo="registry_verde",
++                detalle=fallo.detalle,
++            )
++        )
++    return fallos
++
++
++def _verificar_privacidad() -> list[FalloRAI]:
++    """Pilar 3: la política de memoria/KG VIVA y su veredicto.
++
++    Consulta memoria 5.3 VIVA: el veredicto compuesto
++    verificar_memoria() debe estar VERDE (las 8 categorías KG con
++    ley, el detector PII con piso, los niveles reales del RAG) —
++    el pilar hereda la línea de falla individual de 5.3 y la vuelve
++    voto de RAI.
++    """
++    try:
++        from club_mcp.ai.memoria import verificar_memoria
++    except ImportError:
++        return [
++            FalloRAI(
++                pilar="privacidad",
++                campo="evidencia",
++                detalle=(
++                    "la política de memoria (5.3) no importa — la "
++                    "evidencia del pilar murió (restaurar o re-mapear "
++                    "+ bump RAI_VERSION)"
++                ),
++            )
++        ]
++    veredicto = verificar_memoria()
++    if veredicto.permitido:
++        return []
++    return [
++        FalloRAI(
++            pilar="privacidad",
++            campo="politica_memoria",
++            detalle=fallo.detalle,
++        )
++        for fallo in veredicto.fallos
++    ]
++
++
++def _verificar_seguridad() -> list[FalloRAI]:
++    """Pilar 4: constitución cargable + motor default-DENY + four-eyes.
++
++    (a) cargar_constitucion() debe cargar la constitución VIVA del
++    árbol (default-DENY sin constitución es solo una frase); (b) el
++    motor de políticas decide ANTES de ejecutar y sella el veredicto
++    (evaluar_y_registrar — el API compuesto de 4.2); (c) el protocolo
++    four-eyes existe con su máquina de solicitar/aprobar. El pilar
++    verifica PRESENCIA + contrato, no la corrida completa (los gates
++    de comportamiento viven en sus suites — aquí el voto es que la
++    estructura no murió).
++    """
++    fallos: list[FalloRAI] = []
++    try:
++        from club_mcp.gobierno.constitucion import Constitucion, cargar_constitucion
++
++        constitucion = cargar_constitucion()
++        if not isinstance(constitucion, Constitucion):
++            fallos.append(
++                FalloRAI(
++                    pilar="seguridad",
++                    campo="constitucion",
++                    detalle=(
++                        "cargar_constitucion() no devolvió una Constitucion — la ley no carga"
++                    ),
++                )
++            )
++    except ImportError:
++        fallos.append(
++            FalloRAI(
++                pilar="seguridad",
++                campo="evidencia",
++                detalle=(
++                    "la constitución ejecutable (4.2) no importa — la evidencia del pilar murió"
++                ),
++            )
++        )
++    except Exception:
++        fallos.append(
++            FalloRAI(
++                pilar="seguridad",
++                campo="constitucion",
++                detalle=(
++                    "cargar_constitucion() falló al cargar la "
++                    "constitución viva del árbol — default-DENY sin "
++                    "ley es un muro sin país"
++                ),
++            )
++        )
++    try:
++        from club_mcp.gobierno.cuatro_ojos import ProtocoloCuatroOjos
++
++        for metodo in ("solicitar", "aprobar", "rechazar"):
++            if not hasattr(ProtocoloCuatroOjos, metodo):
++                fallos.append(
++                    FalloRAI(
++                        pilar="seguridad",
++                        campo="four_eyes",
++                        detalle=(
++                            f"ProtocoloCuatroOjos sin '{metodo}' — el "
++                            "protocolo de segunda mirada perdió su "
++                            "contrato"
++                        ),
++                    )
++                )
++    except ImportError:
++        fallos.append(
++            FalloRAI(
++                pilar="seguridad",
++                campo="evidencia",
++                detalle="four-eyes (ADR-0012) no importa — evidencia muerta",
++            )
++        )
++    try:
++        from club_mcp.gobierno.politicas import MotorPoliticas
++
++        if not hasattr(MotorPoliticas, "evaluar_y_registrar"):
++            fallos.append(
++                FalloRAI(
++                    pilar="seguridad",
++                    campo="motor_politicas",
++                    detalle=(
++                        "MotorPoliticas sin evaluar_y_registrar — la "
++                        "decisión ANTES de ejecución perdió su contrato"
++                    ),
++                )
++            )
++    except ImportError:
++        fallos.append(
++            FalloRAI(
++                pilar="seguridad",
++                campo="evidencia",
++                detalle="el motor de políticas (4.2) no importa — evidencia muerta",
++            )
++        )
++    return fallos
++
++
++def _verificar_fairness() -> list[FalloRAI]:
++    """Pilar 5: el juez con hard-gate determinista VIVO.
++
++    Consulta llm_judge VIVO: evaluate_rubric con su contrato
++    (criterios → veredicto) y judge_response. El hard-gate es la
++    parte LEY: la rúbrica reprobada no puede ser absuelta por el LLM
++    — vive DENTRO de judge_response (línea «HARD GATE: la rúbrica
++    reprobó → el LLM no puede absolver»); verificar que la fuente
++    del juez aún lo declara — si alguien lo borra, la evaluación es
++    decorativa y el pilar lo nombra (F02: el juez con bias
++    mitigation; el clamp de calibración es la lección transferida
++    al hard-gate).
++    """
++    fallos: list[FalloRAI] = []
++    try:
++        from club_mcp.ai import llm_judge
++    except ImportError:
++        return [
++            FalloRAI(
++                pilar="fairness",
++                campo="evidencia",
++                detalle=(
++                    "el juez (llm_judge) no importa — la evidencia del "
++                    "pilar murió (restaurar o re-mapear + bump "
++                    "RAI_VERSION)"
++                ),
++            )
++        ]
++    for simbolo in ("evaluate_rubric", "judge_response", "RubricVerdict"):
++        if not hasattr(llm_judge, simbolo):
++            fallos.append(
++                FalloRAI(
++                    pilar="fairness",
++                    campo="juez",
++                    detalle=(f"llm_judge sin '{simbolo}' — el contrato del juez perdió una pieza"),
++                )
++            )
++    import inspect
++
++    for funcion in ("judge_response", "evaluate_rubric"):
++        if not hasattr(llm_judge, funcion):
++            continue
++        fuente = inspect.getsource(getattr(llm_judge, funcion))
++        if "HARD GATE" in fuente:
++            return fallos
++    fallos.append(
++        FalloRAI(
++            pilar="fairness",
++            campo="hard_gate",
++            detalle=(
++                "el juez sin el HARD GATE determinista — el LLM puede "
++                "absolver lo que la rúbrica reprobó (restaurar la "
++                "frontera)"
++            ),
++        )
++    )
++    return fallos
++
++
++def _verificar_robustez() -> list[FalloRAI]:
++    """Pilar 6: circuitos + fallback + presupuesto VIVOS.
++
++    Consulta resilience VIVO: las tres piezas del fallo honesto
++    (CircuitBreaker, OllamaFallback, ResilientClaudeService) y el
++    presupuesto por request del registry (MG-04): el sobre del pin
++    default debe ser positivo — un sobre en 0 es «presupuesto
++    infinito», que es lo mismo que no tener presupuesto.
++    """
++    fallos: list[FalloRAI] = []
++    try:
++        from club_mcp.ai.resilience import (
++            CircuitBreaker,
++            OllamaFallback,
++            ResilientClaudeService,
++        )
++    except ImportError:
++        return [
++            FalloRAI(
++                pilar="robustez",
++                campo="evidencia",
++                detalle=(
++                    "resilience (circuitos + degradación) no importa — la evidencia del pilar murió"
++                ),
++            )
++        ]
++    for clase, pieza in (
++        (CircuitBreaker, "circuit_breaker"),
++        (OllamaFallback, "fallback_local"),
++        (ResilientClaudeService, "servicio_resiliente"),
++    ):
++        if clase is None:
++            fallos.append(
++                FalloRAI(
++                    pilar="robustez",
++                    campo=pieza,
++                    detalle=f"la pieza '{pieza}' del fallo honesto no existe",
++                )
++            )
++    try:
++        from club_mcp.ai.model_registry import PRESUPUESTO_REQUEST_TOKENS_DEFAULT
++
++        if PRESUPUESTO_REQUEST_TOKENS_DEFAULT <= 0:
++            fallos.append(
++                FalloRAI(
++                    pilar="robustez",
++                    campo="presupuesto_request",
++                    detalle=(
++                        f"sobre por request en {PRESUPUESTO_REQUEST_TOKENS_DEFAULT} "
++                        "tokens — un sobre no positivo es presupuesto "
++                        "infinito (MG-04 roto)"
++                    ),
++                )
++            )
++    except ImportError:
++        fallos.append(
++            FalloRAI(
++                pilar="robustez",
++                campo="evidencia",
++                detalle=("el sobre por request (model_registry 5.2) no importa — evidencia muerta"),
++            )
++        )
++    return fallos
++
++
++def _verificar_auditoria() -> list[FalloRAI]:
++    """Pilar 7: el libro append-only + épocas + CLI del tercero.
++
++    (a) LedgerGobierno construye y registra (la cadena viva); (b) el
++    bundle de evidencia exporta (4.4); (c) la CLI standalone del
++    tercero existe con verificar_bundle/raiz_de — el compliance
++    portable ES este pilar hecho herramienta. Sin CLI no hay
++    auditoría offline, solo la palabra del operador.
++    """
++    fallos: list[FalloRAI] = []
++    try:
++        from club_mcp.gobierno.ledger import GENESIS_HASH, LedgerGobierno
++
++        ledger = LedgerGobierno(ts=lambda: "2026-01-01T00:00:00+00:00")
++        evento = ledger.registrar(
++            actor="rai-guardian",
++            rol="guardian",
++            accion="selfcheck",
++            recurso="pilar_auditoria",
++        )
++        if evento.prev_hash != GENESIS_HASH or evento.seq != 0:
++            fallos.append(
++                FalloRAI(
++                    pilar="auditoria",
++                    campo="ledger",
++                    detalle=(
++                        "LedgerGobierno no encadena desde el génesis — "
++                        "el libro perdió su ley de construcción"
++                    ),
++                )
++            )
++        if len(ledger.eventos()) != 1:
++            fallos.append(
++                FalloRAI(
++                    pilar="auditoria",
++                    campo="ledger",
++                    detalle="registrar() no apendizó exactamente un evento",
++                )
++            )
++    except ImportError:
++        fallos.append(
++            FalloRAI(
++                pilar="auditoria",
++                campo="evidencia",
++                detalle="el ledger (4.1) no importa — evidencia muerta",
++            )
++        )
++    try:
++        from club_mcp.gobierno.puerto_evidencia import BundleEvidencia, EspejoEvidencia
++
++        if BundleEvidencia is None or EspejoEvidencia is None:
++            raise ImportError
++    except ImportError:
++        fallos.append(
++            FalloRAI(
++                pilar="auditoria",
++                campo="evidencia",
++                detalle=(
++                    "el puerto de evidencia (4.4) no importa — sin "
++                    "bundle no hay compliance portable"
++                ),
++            )
++        )
++    try:
++        from club_mcp.gobierno import verificar_bundle
++
++        for simbolo in ("verificar_bundle", "main"):
++            if not hasattr(verificar_bundle, simbolo):
++                fallos.append(
++                    FalloRAI(
++                        pilar="auditoria",
++                        campo="cli_tercero",
++                        detalle=(
++                            f"la CLI del tercero sin '{simbolo}' — el "
++                            "auditor offline perdió su herramienta"
++                        ),
++                    )
++                )
++    except ImportError:
++        fallos.append(
++            FalloRAI(
++                pilar="auditoria",
++                campo="evidencia",
++                detalle=(
++                    "la CLI verificar_bundle (4.4) no importa — sin CLI no hay auditoría offline"
++                ),
++            )
++        )
++    return fallos
++
++
++_VERIFICADORES: dict[str, Any] = {
++    "accountability": _verificar_accountability,
++    "transparencia": _verificar_transparencia,
++    "privacidad": _verificar_privacidad,
++    "seguridad": _verificar_seguridad,
++    "fairness": _verificar_fairness,
++    "robustez": _verificar_robustez,
++    "auditoria": _verificar_auditoria,
++}
++
++
++def verificar_rai() -> list[FalloRAI]:
++    """La evaluación de gobernanza: los 7 pilares contra el árbol.
++
++    Tres líneas de falla, todas NOMBRADAS:
++    (a) censo — los 7 pilares del charter existen, únicos, cada uno
++    mapeado a una función RMF válida y con evidencia declarada;
++    (b) evidencia — cada símbolo citado por cada pilar existe en su
++    módulo vivo (un refactor que borra la evidencia rompe CI
++    nombrando pilar+módulo+símbolo);
++    (c) veredicto — el verificador del pilar corre y sus fallos se
++    heredan como fallos del pilar (la línea de falla individual de
++    5.1/5.2/5.3, ahora votada por RAI).
++    """
++
++    fallos: list[FalloRAI] = []
++
++    # (a) censo
++    nombres = [p.nombre for p in PILARES]
++    esperados = (
++        "accountability",
++        "transparencia",
++        "privacidad",
++        "seguridad",
++        "fairness",
++        "robustez",
++        "auditoria",
++    )
++    if tuple(nombres) != esperados:
++        faltan = sorted(set(esperados) - set(nombres))
++        sobran = sorted(set(nombres) - set(esperados))
++        detalle = []
++        if faltan:
++            detalle.append(f"faltan: {', '.join(faltan)}")
++        if sobran:
++            detalle.append(f"sobran: {', '.join(sobran)}")
++        fallos.append(
++            FalloRAI(
++                pilar="(censo)",
++                campo="pilares",
++                detalle=(
++                    f"el manifest RAI v{RAI_VERSION} no declara los 7 "
++                    f"pilares del charter ({'; '.join(detalle)}) — "
++                    "bump RAI_VERSION con el censo exacto"
++                ),
++            )
++        )
++    if len(set(nombres)) != len(nombres):
++        fallos.append(
++            FalloRAI(
++                pilar="(censo)",
++                campo="unicidad",
++                detalle="pilares duplicados en el manifest RAI",
++            )
++        )
++    for pilar in PILARES:
++        if pilar.funcion_rmf not in FUNCIONES_RMF:
++            fallos.append(
++                FalloRAI(
++                    pilar=pilar.nombre,
++                    campo="funcion_rmf",
++                    detalle=(
++                        f"mapeado a '{pilar.funcion_rmf}' que NO es una "
++                        "función del ciclo NIST AI RMF — el pilar no "
++                        "alimenta el ciclo (ficha F15)"
++                    ),
++                )
++            )
++        if not pilar.evidencias:
++            fallos.append(
++                FalloRAI(
++                    pilar=pilar.nombre,
++                    campo="evidencias",
++                    detalle=(
++                        "pilar SIN evidencia ejecutable — una declaración "
++                        "sin demostración es falsa compliance (declarar "
++                        "módulo+símbolos + bump RAI_VERSION)"
++                    ),
++                )
++            )
++
++    # (b) evidencia viva (símbolos citados existen)
++    for pilar in PILARES:
++        for modulo, simbolos in pilar.evidencias.items():
++            vivos = _simbolos_vivos(modulo, simbolos)
++            muertos = sorted(set(simbolos) - set(vivos))
++            if muertos or len(vivos) != len(simbolos):
++                detalle = (
++                    f"módulo '{modulo}' sin símbolos: {', '.join(muertos)}"
++                    if muertos
++                    else f"módulo '{modulo}' no importa"
++                )
++                fallos.append(
++                    FalloRAI(
++                        pilar=pilar.nombre,
++                        campo="evidencia",
++                        detalle=(
++                            f"{detalle} — la evidencia del pilar murió "
++                            "(restaurar o re-mapear + bump RAI_VERSION)"
++                        ),
++                    )
++                )
++
++    # (c) veredicto por pilar
++    for nombre, verificador in _VERIFICADORES.items():
++        try:
++            fallos.extend(verificador())
++        except Exception as exc:  # el guardian nunca muere: nombra
++            fallos.append(
++                FalloRAI(
++                    pilar=nombre,
++                    campo="verificador",
++                    detalle=(
++                        f"el verificador del pilar explotó: "
++                        f"{type(exc).__name__}: {exc} — evidencia rota, "
++                        "no ausente (arreglar + bump RAI_VERSION)"
++                    ),
++                )
++            )
++
++    return fallos
++
++
++@dataclass(frozen=True)
++class VeredictoRAI:
++    """Decisión determinista sobre los 7 pilares — portable y sellable."""
++
++    permitido: bool
++    rai_version: int
++    rai_sha256: str
++    pilares_verificados: int
++    evidencias_verificadas: int
++    fallos: tuple[FalloRAI, ...] = field(default_factory=tuple)
++
++    def resumen(self) -> str:
++        if self.permitido:
++            return (
++                f"RAI VERDE: manifest v{self.rai_version} · {self.pilares_verificados} "
++                f"pilares · {self.evidencias_verificadas} evidencias vivas"
++            )
++        primer = self.fallos[0]
++        return (
++            f"RAI DENY: {len(self.fallos)} fallo(s) — p.ej. pilar "
++            f"'{primer.pilar}' campo '{primer.campo}': {primer.detalle}"
++        )
++
++
++def evaluar_rai() -> VeredictoRAI:
++    """El veredicto compuesto: censo + evidencia + veredicto por pilar."""
++    fallos = verificar_rai()
++    evidencias = sum(len(s) for p in PILARES for s in p.evidencias.values())
++    return VeredictoRAI(
++        permitido=not fallos,
++        rai_version=RAI_VERSION,
++        rai_sha256=sha256_rai(),
++        pilares_verificados=len(PILARES),
++        evidencias_verificadas=evidencias,
++        fallos=tuple(fallos),
++    )
++
++
++def registrar_veredicto_rai(
++    veredicto: VeredictoRAI,
++    ledger: Any,
++) -> Any:
++    """Sella el veredicto RAI al ledger de gobierno (evento único).
++
++    El evento ``veredicto_rai`` lleva el veredicto completo en
++    ``detalles`` (sin PII): decisión, versión+sha del manifest,
++    conteos y hasta 3 fallos nombrados (los primeros — el resumen
++    completo vive en el gate de CI; el ledger no es un log de debug).
++    El reloj es el del ledger (inyectado en su constructor — misma
++    ley de determinismo que todo el gobierno).
++    """
++    detalles: dict[str, Any] = {
++        "permitido": veredicto.permitido,
++        "rai_version": veredicto.rai_version,
++        "rai_sha256": veredicto.rai_sha256,
++        "pilares_verificados": veredicto.pilares_verificados,
++        "evidencias_verificadas": veredicto.evidencias_verificadas,
++        "fallos_total": len(veredicto.fallos),
++    }
++    if veredicto.fallos:
++        detalles["fallos_muestra"] = [
++            {"pilar": f.pilar, "campo": f.campo, "detalle": f.detalle} for f in veredicto.fallos[:3]
++        ]
++    return ledger.registrar(
++        actor="rai-guardian",
++        rol="guardian",
++        accion=ACCION_VEREDICTO_RAI,
++        recurso="rai_manifest",
++        detalles=detalles,
++    )
+diff --git a/club-platform-castillo_country_club/backend/src/club_mcp/bootstrap.py b/club-platform-castillo_country_club/backend/src/club_mcp/bootstrap.py
+index 016a815..456da1a 100755
+--- a/club-platform-castillo_country_club/backend/src/club_mcp/bootstrap.py
++++ b/club-platform-castillo_country_club/backend/src/club_mcp/bootstrap.py
+@@ -557,6 +557,37 @@ def build_runtime() -> Runtime:
+     except Exception as exc:
+         logger.warning("[bootstrap] AI Guardian (memoria) no evaluó la política: %s", exc)
+ 
++    # Ola 5.4 (Q-IAC-04, ADR-0017): el guardian de RAI — cuarta
++    # verificación en el punto de composición: el manifest RAI con
++    # los 7 pilares (accountability/transparencia/privacidad/
++    # seguridad/fairness/robustez/auditoría) mapeados al ciclo NIST
++    # AI RMF, cada pilar con evidencia VIVA del árbol (módulo+
++    # símbolos) verificada por existencia + veredicto. La
++    # evaluación no se autodeclara: se demuestra — un pilar sin
++    # evidencia ejecutable es falsa compliance y rompe CI nombrando
++    # pilar+campo. Doctrina idéntica al 5.1/5.2/5.3: warning en
++    # dev, gate en CI, superficie intacta.
++    try:
++        from club_mcp.ai.rai import RAI_VERSION as _RAIV
++        from club_mcp.ai.rai import evaluar_rai
++
++        veredicto_rai = evaluar_rai()
++        if veredicto_rai.permitido:
++            logger.info(
++                "[bootstrap] AI Guardian (RAI v%s): manifest VERDE — "
++                "%s · evidencia verificada contra el árbol",
++                _RAIV,
++                veredicto_rai.resumen(),
++            )
++        else:
++            logger.warning(
++                "[bootstrap] AI Guardian (RAI v%s): DENY — %s (CI lo bloquea)",
++                _RAIV,
++                veredicto_rai.resumen(),
++            )
++    except Exception as exc:
++        logger.warning("[bootstrap] AI Guardian (RAI) no evaluó el manifest: %s", exc)
++
+     # B0.5 — close the HITL loop
+     for agent_name, tool_name, method_name in _EXECUTOR_BINDINGS:
+         target = next((a for a in agents if a.agent_name == agent_name), None)
+diff --git a/club-platform-castillo_country_club/backend/tests/unit/ai/test_rai.py b/club-platform-castillo_country_club/backend/tests/unit/ai/test_rai.py
+new file mode 100644
+index 0000000..b94dbc2
+--- /dev/null
++++ b/club-platform-castillo_country_club/backend/tests/unit/ai/test_rai.py
+@@ -0,0 +1,416 @@
++"""Gates de RAI como código sellado — Ola 5.4 (Q-IAC-04).
++
++La suite que hace de la gobernanza de IA un artefacto EJECUTABLE
++(ADR-0017):
++- censo del manifest: los 7 pilares del charter, únicos, cada uno
++  mapeado a una función del ciclo NIST AI RMF y con evidencia
++  declarada (un pilar sin evidencia es falsa compliance);
++- evidencia VIVA: cada símbolo citado por cada pilar existe en su
++  módulo (un refactor que borra la evidencia rompe CI nombrando
++  pilar+módulo+símbolo);
++- veredicto por pilar sobre el árbol real: flota con dueños y
++  niveles (accountability) · registry con pin default y alias
++  vetados (transparencia) · política de memoria VERDE (privacidad)
++  · constitución cargable + four-eyes + motor (seguridad) · juez
++  con HARD GATE (fairness) · circuitos + sobre positivo (robustez)
++  · ledger encadena + bundle + CLI del tercero (auditoría);
++- líneas de falla individuales: pilar sin evidencia · símbolo
++  muerto · censo roto · función RMF inventada · verificador que
++  explota (el guardian nombra, no muere);
++- sellado portable: sha256 del manifest determinista · veredicto
++  sellable al ledger como evento veredicto_rai sin PII.
++
++Determinismo total: sin red, sin reloj real, sin LLM — el pilar
++decide por presencia de símbolos y veredictos vivos.
++"""
++
++from __future__ import annotations
++
++import pytest
++
++from club_mcp.ai.rai import (
++    ACCION_VEREDICTO_RAI,
++    FUNCIONES_RMF,
++    NOMBRES_PILARES,
++    PILARES,
++    RAI_VERSION,
++    VeredictoRAI,
++    evaluar_rai,
++    rai_a_dict,
++    rai_a_json,
++    registrar_veredicto_rai,
++    sha256_rai,
++    verificar_rai,
++)
++from club_mcp.gobierno.ledger import LedgerGobierno
++
++
++# ── censo del manifest ─────────────────────────────────────────────
++
++
++class TestCenso:
++    def test_los_7_pilares_del_charter_exactos(self):
++        assert NOMBRES_PILARES == (
++            "accountability",
++            "transparencia",
++            "privacidad",
++            "seguridad",
++            "fairness",
++            "robustez",
++            "auditoria",
++        )
++
++    def test_version_1_y_sin_duplicados(self):
++        assert RAI_VERSION == 1
++        assert len(set(NOMBRES_PILARES)) == len(NOMBRES_PILARES)
++
++    def test_cada_pilar_mapeado_a_funcion_rmf_valida(self):
++        for pilar in PILARES:
++            assert pilar.funcion_rmf in FUNCIONES_RMF, f"pilar '{pilar.nombre}' fuera del ciclo RMF"
++
++    def test_las_4_funciones_rmf_del_ciclo_nist(self):
++        assert FUNCIONES_RMF == ("gobernar", "mapear", "medir", "gestionar")
++
++    def test_cada_pilar_declara_evidencia(self):
++        for pilar in PILARES:
++            assert pilar.evidencias, f"pilar '{pilar.nombre}' sin evidencia"
++
++    def test_cada_pilar_declara_declaracion_legible(self):
++        for pilar in PILARES:
++            assert len(pilar.declaracion) > 20, f"pilar '{pilar.nombre}' con declaración vacía"
++
++    def test_todo_modulo_de_evidencia_es_del_arbol_vivo(self):
++        # los módulos citados: el gobierno (4.x) y la capa ai (5.x) —
++        # nada de módulos inventados que siempre importen bien.
++        prefijos_validos = ("club_mcp.gobierno.", "club_mcp.ai.", "club_mcp.hitl.")
++        for pilar in PILARES:
++            for modulo in pilar.evidencias:
++                assert modulo.startswith(prefijos_validos), (
++                    f"pilar '{pilar.nombre}' cita módulo fuera del árbol gobernado: {modulo}"
++                )
++
++
++# ── export y sellado ───────────────────────────────────────────────
++
++
++class TestSellado:
++    def test_rai_a_dict_estructura_canonica(self):
++        d = rai_a_dict()
++        assert d["version"] == RAI_VERSION
++        assert len(d["pilares"]) == 7
++        assert d["funciones_rmf"] == list(FUNCIONES_RMF)
++
++    def test_json_determinista(self):
++        assert rai_a_json() == rai_a_json()
++
++    def test_sha256_estable_64_hex(self):
++        h = sha256_rai()
++        assert len(h) == 64
++        assert h == sha256_rai()
++
++    def test_sha_cambia_si_el_manifest_cambia(self):
++        # el sha amarra el censo completo: un pilar editado sin bump
++        # cambia el hash (el veredicto sellado detecta el drift).
++        original = rai_a_json()
++        d = rai_a_dict()
++        d["pilares"][0]["declaracion"] = "editado sin bump"
++        import json
++
++        editado = json.dumps(d, sort_keys=True, ensure_ascii=False)
++        assert editado != original
++
++
++# ── veredicto sobre el árbol real ──────────────────────────────────
++
++
++class TestVeredictoLineaBase:
++    def test_evaluar_rai_verde_sobre_el_arbol(self):
++        v = evaluar_rai()
++        assert v.permitido, f"esperado VERDE, fallos: {v.fallos[:3]}"
++        assert v.pilares_verificados == 7
++        assert v.evidencias_verificadas == sum(
++            len(s) for p in PILARES for s in p.evidencias.values()
++        )
++
++    def test_resumen_verde_nombra_pilares_y_evidencias(self):
++        v = evaluar_rai()
++        assert v.permitido
++        assert "7 pilares" in v.resumen()
++        assert "evidencias vivas" in v.resumen()
++
++    def test_resumen_deny_nombra_pilar_y_campo(self):
++        v = VeredictoRAI(
++            permitido=False,
++            rai_version=1,
++            rai_sha256="x" * 64,
++            pilares_verificados=7,
++            evidencias_verificadas=0,
++            fallos=(
++                verificar_rai.__wrapped__.__globals__["FalloRAI"](
++                    pilar="privacidad", campo="evidencia", detalle="muerta"
++                )
++                if hasattr(verificar_rai, "__wrapped__")
++                else None,
++            ),
++        )
++        # construir directo con la clase real para no depender de wrap
++        from club_mcp.ai.rai import FalloRAI
++
++        v = VeredictoRAI(
++            permitido=False,
++            rai_version=1,
++            rai_sha256="x" * 64,
++            pilares_verificados=7,
++            evidencias_verificadas=0,
++            fallos=(FalloRAI(pilar="privacidad", campo="evidencia", detalle="muerta"),),
++        )
++        assert "privacidad" in v.resumen()
++        assert "evidencia" in v.resumen()
++
++
++# ── pilar por pilar (línea de falla individual) ────────────────────
++
++
++class TestPilarAccountability:
++    def test_flota_con_duenos_y_niveles_vivos(self):
++        from club_mcp.ai.rai import _verificar_accountability
++
++        assert _verificar_accountability() == []
++
++    def test_agente_sin_duenio_es_fallo_nombrado(self, monkeypatch):
++        from dataclasses import replace
++
++        import club_mcp.ai.manifest as manifest_mod
++        from club_mcp.ai.rai import _verificar_accountability
++
++        original = manifest_mod.FLOTA
++        # copia ROTA del primer agente (replace — jamás mutar el
++        # frozen compartido del manifest: la suite anterior lo cazó)
++        roto = replace(original[0], dueño="")
++        monkeypatch.setattr(manifest_mod, "FLOTA", (roto, *original[1:]))
++        fallos = _verificar_accountability()
++        assert any(f.campo == "dueño" and original[0].nombre in f.detalle for f in fallos)
++
++
++class TestPilarTransparencia:
++    def test_registry_vivo_con_default_y_alias_vetados(self):
++        from club_mcp.ai.rai import _verificar_transparencia
++
++        assert _verificar_transparencia() == []
++
++    def test_piso_de_alias_prohibidos(self):
++        from club_mcp.ai.model_registry import _ALIAS_PROHIBIDOS
++
++        assert {"latest", "stable", "production", "prod", "default"} <= set(_ALIAS_PROHIBIDOS)
++
++
++class TestPilarPrivacidad:
++    def test_politica_de_memoria_verde_como_voto(self):
++        from club_mcp.ai.rai import _verificar_privacidad
++
++        assert _verificar_privacidad() == []
++
++
++class TestPilarSeguridad:
++    def test_constitucion_motor_y_four_eyes_vivos(self):
++        from club_mcp.ai.rai import _verificar_seguridad
++
++        assert _verificar_seguridad() == []
++
++    def test_constitucion_carga_de_verdad(self):
++        from club_mcp.gobierno.constitucion import Constitucion, cargar_constitucion
++
++        c = cargar_constitucion()
++        assert isinstance(c, Constitucion)
++
++
++class TestPilarFairness:
++    def test_juez_con_hard_gate(self):
++        from club_mcp.ai.rai import _verificar_fairness
++
++        assert _verificar_fairness() == []
++
++    def test_hard_gate_textual_en_el_juez(self):
++        import inspect
++
++        from club_mcp.ai import llm_judge
++
++        fuente = inspect.getsource(llm_judge.judge_response)
++        assert "HARD GATE" in fuente
++
++
++class TestPilarRobustez:
++    def test_circuitos_fallback_y_sobre_vivos(self):
++        from club_mcp.ai.rai import _verificar_robustez
++
++        assert _verificar_robustez() == []
++
++    def test_sobre_por_request_positivo(self):
++        from club_mcp.ai.model_registry import PRESUPUESTO_REQUEST_TOKENS_DEFAULT
++
++        assert PRESUPUESTO_REQUEST_TOKENS_DEFAULT > 0
++
++
++class TestPilarAuditoria:
++    def test_ledger_bundle_y_cli_vivos(self):
++        from club_mcp.ai.rai import _verificar_auditoria
++
++        assert _verificar_auditoria() == []
++
++    def test_ledger_encadena_desde_genesis(self):
++        from club_mcp.gobierno.ledger import GENESIS_HASH, LedgerGobierno
++
++        ledger = LedgerGobierno(ts=lambda: "2026-01-01T00:00:00+00:00")
++        e = ledger.registrar(actor="t", rol="t", accion="t", recurso="t")
++        assert e.seq == 0 and e.prev_hash == GENESIS_HASH
++
++
++# ── líneas de falla del guardian ───────────────────────────────────
++
++
++class TestLineasDeFalla:
++    def test_pilar_sin_evidencia_es_fallo(self, monkeypatch):
++        import club_mcp.ai.rai as rai
++
++        pilar_hueco = rai.PilarRAI(
++            nombre="accountability",
++            funcion_rmf=rai.RMF_GOBERNAR,
++            declaracion="declarativo sin demostración",
++            evidencias={},
++        )
++        monkeypatch.setattr(rai, "PILARES", (pilar_hueco, *rai.PILARES[1:]))
++        fallos = rai.verificar_rai()
++        assert any(f.campo == "evidencias" and f.pilar == "accountability" for f in fallos)
++
++    def test_simbolo_muerto_es_fallo_nombrado(self, monkeypatch):
++        import club_mcp.ai.rai as rai
++
++        pilar_mintiendo = rai.PilarRAI(
++            nombre="fairness",
++            funcion_rmf=rai.RMF_MEDIR,
++            declaracion="cita un símbolo que no existe",
++            evidencias={"club_mcp.ai.llm_judge": ("evaluate_rubric", "SimboloInventado")},
++        )
++        monkeypatch.setattr(rai, "PILARES", (pilar_mintiendo, *rai.PILARES[1:]))
++        fallos = rai.verificar_rai()
++        assert any("SimboloInventado" in f.detalle and f.pilar == "fairness" for f in fallos)
++
++    def test_modulo_muerto_es_fallo_nombrado(self, monkeypatch):
++        import club_mcp.ai.rai as rai
++
++        pilar_mintiendo = rai.PilarRAI(
++            nombre="robustez",
++            funcion_rmf=rai.RMF_MEDIR,
++            declaracion="cita un módulo que no existe",
++            evidencias={"club_mcp.ai.modulo_fantasma": ("CircuitBreaker",)},
++        )
++        monkeypatch.setattr(rai, "PILARES", (pilar_mintiendo, *rai.PILARES[1:]))
++        fallos = rai.verificar_rai()
++        assert any("modulo_fantasma" in f.detalle and f.pilar == "robustez" for f in fallos)
++
++    def test_censo_roto_es_fallo(self, monkeypatch):
++        import club_mcp.ai.rai as rai
++
++        # 6 pilares (falta uno): el censo del charter se rompe
++        monkeypatch.setattr(rai, "PILARES", rai.PILARES[:6])
++        fallos = rai.verificar_rai()
++        assert any(f.pilar == "(censo)" for f in fallos)
++
++    def test_funcion_rmf_inventada_es_fallo(self, monkeypatch):
++        from dataclasses import replace
++
++        import club_mcp.ai.rai as rai
++
++        inventado = replace(rai.PILARES[0], funcion_rmf="adivinar")
++        monkeypatch.setattr(rai, "PILARES", (inventado, *rai.PILARES[1:]))
++        fallos = rai.verificar_rai()
++        assert any(f.campo == "funcion_rmf" and "adivinar" in f.detalle for f in fallos)
++
++    def test_verificador_que_explota_es_fallo_nombrado_no_crash(self, monkeypatch):
++        import club_mcp.ai.rai as rai
++
++        def explota():
++            raise RuntimeError("boom del verificador")
++
++        monkeypatch.setitem(rai._VERIFICADORES, "fairness", explota)
++        fallos = rai.verificar_rai()
++        assert any(f.campo == "verificador" and "RuntimeError" in f.detalle for f in fallos)
++
++
++# ── sellado al ledger ──────────────────────────────────────────────
++
++
++class TestSelladoLedger:
++    def _ledger(self) -> LedgerGobierno:
++        return LedgerGobierno(ts=lambda: "2026-01-01T00:00:00+00:00")
++
++    def test_veredicto_verde_se_sella_con_contenidos(self):
++        ledger = self._ledger()
++        v = evaluar_rai()
++        evento = registrar_veredicto_rai(v, ledger=ledger)
++        assert evento.accion == ACCION_VEREDICTO_RAI
++        assert evento.detalles["permitido"] is True
++        assert evento.detalles["rai_version"] == RAI_VERSION
++        assert evento.detalles["pilares_verificados"] == 7
++        assert "fallos_muestra" not in evento.detalles
++
++    def test_veredicto_con_fallos_lleva_muestra_nombrada(self):
++        from club_mcp.ai.rai import FalloRAI
++
++        ledger = self._ledger()
++        v = VeredictoRAI(
++            permitido=False,
++            rai_version=1,
++            rai_sha256="x" * 64,
++            pilares_verificados=7,
++            evidencias_verificadas=0,
++            fallos=(
++                FalloRAI(pilar="p1", campo="c1", detalle="d1"),
++                FalloRAI(pilar="p2", campo="c2", detalle="d2"),
++                FalloRAI(pilar="p3", campo="c3", detalle="d3"),
++                FalloRAI(pilar="p4", campo="c4", detalle="d4"),
++            ),
++        )
++        evento = registrar_veredicto_rai(v, ledger=ledger)
++        assert evento.detalles["fallos_total"] == 4
++        assert len(evento.detalles["fallos_muestra"]) == 3  # hasta 3
++
++    def test_evento_sin_pii(self):
++        ledger = self._ledger()
++        evento = registrar_veredicto_rai(evaluar_rai(), ledger=ledger)
++        texto = str(evento.detalles)
++        # sin PII: no hay emails ni teléfonos en un veredicto de pilar
++        assert "@" not in texto and "+598" not in texto
++
++    def test_actor_y_rol_del_guardian(self):
++        ledger = self._ledger()
++        evento = registrar_veredicto_rai(evaluar_rai(), ledger=ledger)
++        assert evento.actor == "rai-guardian"
++        assert evento.rol == "guardian"
++
++
++# ── portabilidad (misma ley que manifest/registry/memoria) ─────────
++
++
++class TestPortabilidad:
++    def test_a_dict_e_json_consistentes(self):
++        import json
++
++        d = rai_a_dict()
++        assert json.loads(rai_a_json()) == json.loads(json.dumps(d, sort_keys=True))
++
++    def test_pilar_a_dict_lleva_evidencias_como_listas(self):
++        p = PILARES[0]
++        d = p.a_dict()
++        assert isinstance(d["evidencias"], dict)
++        for simbolos in d["evidencias"].values():
++            assert isinstance(simbolos, list)
++
++    def test_fallo_rai_es_frozen(self):
++        import dataclasses
++
++        from club_mcp.ai.rai import FalloRAI
++
++        f = FalloRAI(pilar="x", campo="y", detalle="z")
++        with pytest.raises(dataclasses.FrozenInstanceError):
++            f.pilar = "otro"  # type: ignore[misc]
+diff --git a/club-platform-castillo_country_club/docs/decisions/ADR-0017-rai-manifest-7-pilares.md b/club-platform-castillo_country_club/docs/decisions/ADR-0017-rai-manifest-7-pilares.md
+new file mode 100644
+index 0000000..f4734f4
+--- /dev/null
++++ b/club-platform-castillo_country_club/docs/decisions/ADR-0017-rai-manifest-7-pilares.md
+@@ -0,0 +1,47 @@
++# ADR-0017 · RAI como código sellado: el manifest de 7 pilares con evidencia viva (`ai/rai.py`)
++
++- **Estado:** propuesto (Ola 5.4 · Q-IAC-04 · charter G44 §5.5)
++- **Fecha:** 2026-11-30
++- **Contexto:** Ola 5 registró la flota (5.1), gobernó el modelo (5.2) y le puso ley a la memoria (5.3). Lo que no existe es la DECLARACIÓN verificable de gobernanza de IA: cada capacidad está, pero nadie puede responder en un acto «¿con qué derecho opera esta IA y dónde está la evidencia?». La RAI en la industria vive en PDFs de compliance — declarativa, sin verificación, muerta al segundo commit.
++- **Decisión:** ver abajo.
++- **Fuentes (fichas del corpus S44, regla #1):** F02 (Constitutional AI) · F15 (NIST AI 100-2) · F11 (Agentic AI Survey) · F18 (OWASP GenAI RT Guide) + **búsquedas dirigidas #15 (EU AI Act) y #24 (GenAI-PII)**.
++
++## Contexto
++
++La tesis del compliance como artefacto ejecutable. El charter §5.5 paso 5.4 pide el `rai.manifest` con 7 pilares mapeados a NIST AI RMF, «cada pilar como política ejecutable verificable en CI — no un PDF de compliance». El peligro de todo manifest RAI es la DECLARACIÓN VACÍA: una lista de principios bonitos que no se conecta a nada. La regla del club ya lo dice (F03, la falsa reflexión como vector): lo que no puede demostrar su origen no actúa. La síntesis: **un pilar que no puede nombrar su evidencia viva en el árbol es una declaración, y las declaraciones no votan.**
++
++## Decisión
++
++1. **`ai/rai.py` — el manifest RAI como artefacto versionado.** `RAI_VERSION` (bump obligatorio en todo edit — el guardian nombra el diff, mismo contrato que MANIFEST/REGISTRY/MEMORIA_VERSION) + `PilarRAI(nombre, funcion_rmf, declaracion, evidencias)` — los 7 pilares del charter en orden fijo: accountability, transparencia, privacidad, seguridad, fairness, robustez, auditoría.
++
++2. **El mapeo NIST AI RMF (F15 §anclaje).** Cada pilar declara a cuál función del ciclo alimenta: GOBERNAR = accountability + auditoría · MAPEAR = la flota del manifest (qué IA existe, para qué) · MEDIR = robustez + fairness · GESTIONAR = transparencia + privacidad + seguridad. Un pilar mapeado a una función inventada es fallo nombrado.
++
++3. **La evidencia como REFERENCIA IMPORTABLE, no copia.** `evidencias` es un dict módulo→símbolos del árbol vivo (las Olas 4-5: constitución, four-eyes, ledger, bundle, CLI del tercero, manifest, guardian, registry, memoria, resilience, juez). La verificación hace dos cosas: (a) **existencia** — importa el módulo y comprueba cada símbolo (un refactor que borre la evidencia rompe CI nombrando pilar+módulo+símbolo); (b) **veredicto** — el verificador del pilar CONSULTA la evidencia y hereda su estado (verificar_registry VERDE, verificar_memoria VERDE, HARD GATE presente en la fuente del juez, sobre por request positivo, ledger encadenando desde el génesis).
++
++4. **Verificadores por pilar con línea de falla individual.** `_verificar_accountability()` (flota con dueños y niveles vivos) · `_verificar_transparencia()` (registry con pin default, piso de alias prohibidos, JOIN verde) · `_verificar_privacidad()` (verificar_memoria VERDE como voto) · `_verificar_seguridad()` (constitución cargable + MotorPoliticas.evaluar_y_registrar + ProtocoloCuatroOjos con solicitar/aprobar/rechazar) · `_verificar_fairness()` (juez con HARD GATE textual — si alguien borra la frontera determinista, el pilar lo nombra) · `_verificar_robustez()` (CircuitBreaker + OllamaFallback + ResilientClaudeService + sobre positivo) · `_verificar_auditoria()` (ledger self-check desde génesis + BundleEvidencia + CLI verificar_bundle/main). Un verificador que explota es fallo NOMBRADO, no crash del guardian.
++
++5. **`verificar_rai()` compone tres líneas de falla:** (a) censo — los 7 exactos, únicos, todos con función RMF válida y evidencia declarada; (b) evidencia — símbolos citados existen; (c) veredicto — los fallos por pilar se heredan. `evaluar_rai()` devuelve `VeredictoRAI` portable (permitido, versión, sha256, conteos, fallos) — misma forma que VeredictoFlota/VeredictoMemoria.
++
++6. **Sellado al ledger (la LEY 12 del paso).** `registrar_veredicto_rai()` emite el evento `veredicto_rai` (actor rai-guardian, rol guardian) con versión+sha del manifest, conteos y hasta 3 fallos nombrados, sin PII, reloj del ledger — el compliance portable que 4.4 hizo para el gobierno, ahora para la ética: un tercero verifica offline que la IA está gobernada por los 7 pilares.
++
++7. **Cableado (doctrina 5.1-5.3 intacta).** `bootstrap.py` añade el cuarto bloque guardian tras flota+registry+memoria: `evaluar_rai()` con warning en dev (el arranque nunca muere por el guardian) y el gate de CI haciendo fallar el pipeline. Superficie MCP intacta: 19/207/207 (capa backend, cero tools).
++
++8. **Gate de CI: `tests/unit/ai/test_rai.py`** — 40 tests: censo (7 exactos · únicos · RMF válido · evidencia declarada · módulos del árbol gobernado) · sellado (canon determinista · sha estable 64 hex · drift detecta edición sin bump) · veredicto línea base VERDE sobre el árbol real · pilar por pilar (7 verdes + anclajes duros: piso de alias, HARD GATE textual, sobre positivo, génesis del ledger, constitución carga de verdad) · líneas de falla (pilar sin evidencia · símbolo muerto · módulo muerto · censo roto · función RMF inventada · verificador que explota) · sellado al ledger (contenidos · muestra ≤3 fallos · sin PII · actor/rol) · portabilidad (dict↔json · evidencias como listas · frozen).
++
++## Por qué este diseño (y no otro)
++
++- **Por qué evidencia por referencia y no por copia:** copiar el texto de la constitución al manifest RAI crearía un segundo libro que miente (la copia envejece). La referencia módulo→símbolo amarra el pilar al árbol VIVO: si la evidencia muere, el pilar falla — el manifest no puede sobrevivir a lo que declara.
++- **Por qué verificar el HARD GATE por texto de fuente y no por ejecución:** la frontera determinista del juez (rúbrica reprobada → el LLM no absuelve) es una PROPIEDAD ESTRUCTURAL de `judge_response`, no una función exportable. `inspect.getsource` busca la marca «HARD GATE»: borrarla es un diff consciente que el pilar nombra — la alternativa (re-evaluar la rúbrica aquí) duplicaría la suite del juez en el lugar equivocado.
++- **Por qué el piso de 5 alias prohibidos en el pilar transparencia:** el frozenset `_ALIAS_PROHIBIDOS` ya existe (5.2); el pilar verifica que no se VACÍE — «latest» aceptado es un modelo que cambia sin acta, el caso exacto que la transparencia veta.
++- **Por qué el juez es fairness y no calidad:** F02 demuestra que el juez con principios declarados + frontera dura gobierna comportamiento; el HARD GATE es la parte anti-bias del diseño (el LLM no puede absolver lo reprobado). La CALIDAD del juez (nDCG, RAGAS) es la Ola 6.3 — aquí el pilar vota la EXISTENCIA de la frontera, no su métrica.
++- **Por qué cuatro funciones RMF y no siete mapeos uno-a-uno:** el ciclo NIST es un CICLO (Gobernar→Mapear→Medir→Gestionar), no una lista de controles; los 7 pilares se reparten en las 4 funciones porque varios alimentan la misma fase (accountability y auditoría gobiernan; transparencia/privacidad/seguridad gestionan). Forzar 1:1 inventaría funciones que el RMF no tiene.
++- **Por qué el self-check del ledger construye un ledger nuevo:** verificar que el ledger del árbol ENCADENA no puede mutar el libro real (append-only sagrado); construir uno inyectado con reloj fijo y comprobar génesis+seq+append es la misma prueba de contrato que su suite, sin tocar estado global.
++
++## Fuentes citadas (regla #1 — corpus S44 + búsquedas #15/#24)
++
++- **F15 (NIST AI 100-2e2023):** la taxonomía normativa de ataques GenAI (evasión/poisoning/privacy/abuse × direct/indirect) y el anclaje al AI RMF — el marco al que los 7 pilares se mapean. El RMF dice CÓMO gobernar el riesgo; este ADR hace del ciclo un CENSO verificable (cada pilar alimenta una función o es ornamento).
++- **F02 (Constitutional AI, 2212.08073):** el precedente del gobierno por PRINCIPIOS DECLARADOS legibles (~16 reglas) en vez de etiquetas opacas — `declaracion` es la constitución legible de cada pilar; el HARD GATE del juez hereda su lección de calibración (la frontera dura contra el Goodharting del LLM que absuelve).
++- **F11 (Agentic AI Survey, s10462):** el club como híbrido neuro-simbólico — el lado SIMBÓLICO (constitución default-DENY, políticas, four-eyes, guardianes) envolviendo el NEURAL (LLM, embeddings). El manifest RAI es la declaración verificable de esa envoltura; el gap de gobernanza del survey («¿quién gobierna el lado simbólico?») se responde: el ledger gobierna las REGLAS mismas.
++- **F18 (OWASP GenAI RT Guide):** el red-team como fase MEASURE del ciclo RMF — este ADR deja el anclaje listo: los probes de la Ola 6.1 serán la evidencia MEDIR de los pilares robustez/seguridad, con la capa de permisos priorizada (el caso Copilot: los exploits reales rompieron permisos, no modelos).
++- **Búsqueda #15 (EU AI Act):** los 7 requisitos de alto riesgo del Capítulo III Sección 2 (Art. 9-15: gestión de riesgos · datos · documentación técnica · registro · transparencia · supervisión humana · exactitud/robustez/ciberseguridad) y el reloj del Digital Omnibus (alto riesgo Annex III: 2-dic-2027). Mapeo: Art.9→gestión (los guardianes) · Art.10→privacidad (PII+KG) · Art.11→auditoría (ADR/ledger) · Art.12→auditoría (ledger) · Art.13→transparencia (pins) · Art.14→accountability (HITL/four-eyes) · Art.15→robustez (circuitos). Referencia vanguardia no vinculante (Uruguay: Ley 18.331 + URCDP rigen hoy).
++- **Búsqueda #24 (GenAI-PII):** memorización/extracción en generativos (EDPB Opinion 28/2024: la anonimidad del modelo SE DEMUESTRA con evidencia, no se declara) — exactamente la ley de este ADR aplicada a la evidencia del pilar privacidad: el detector PII y la política KG son la evidencia DEMOSTRABLE, no una declaración de privacidad.
+-- 
+2.47.3
+

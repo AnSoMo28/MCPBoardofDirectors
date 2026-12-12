@@ -1,0 +1,114 @@
+From f7775c5f196a9918ed6b88fd200b387715d0c451 Mon Sep 17 00:00:00 2001
+From: Castillo AI <ai@castillo.cr>
+Date: Mon, 23 Nov 2026 05:23:48 +0000
+Subject: [PATCH] =?UTF-8?q?fix(Ola2.2-tris):=20run=20#68=20=E2=80=94=20ext?=
+ =?UTF-8?q?ensi=C3=B3n=20vector=20asegurada=20por=20LISTENER=20before=5Fcr?=
+ =?UTF-8?q?eate=20de=20rag=5Fchunks=20(1=20bug=20ra=C3=ADz=20cerrado):=20?=
+ =?UTF-8?q?=5Fschema=5Fready()=20estaba=20definida=20pero=20JAM=C3=81S=20l?=
+ =?UTF-8?q?lamada=20=E2=86=92=20con=20rag=5Form=20ya=20importado=20en=20la?=
+ =?UTF-8?q?=20colecci=C3=B3n,=20TODO=20Base.metadata.create=5Fall=20global?=
+ =?UTF-8?q?=20de=20las=2019=20verticales=20emit=C3=ADa=20VECTOR(1024)=20DD?=
+ =?UTF-8?q?L=20y=20la=20primera=20suite=20alfab=C3=A9tica=20(age=5Fgroup)?=
+ =?UTF-8?q?=20explotaba=20con=20UndefinedObject=20'type=20vector=20does=20?=
+ =?UTF-8?q?not=20exist'=20ANTES=20de=20que=20la=20suite=20rag=20corra=20(9?=
+ =?UTF-8?q?6=20fails=20=C2=B7=20run=20#68)=20=C2=B7=20listener=20idempoten?=
+ =?UTF-8?q?te=20(IF=20NOT=20EXISTS)=20cubre=20TODO=20camino=20(create=5Fal?=
+ =?UTF-8?q?l=20de=20cualquier=20suite=20=C2=B7=20alembic=200019=20=C2=B7?=
+ =?UTF-8?q?=20runtime)=20=C2=B7=20sqlite=20no-op=20(dialecto)=20=C2=B7=20r?=
+ =?UTF-8?q?epro=20local=20exacto=20ANTES/DESPU=C3=89S:=2096F/870P=20?=
+ =?UTF-8?q?=E2=86=92=20966/966=20VERDE=20contra=20PG=2016=20real=20sin=20e?=
+ =?UTF-8?q?xtensi=C3=B3n=20previa=20=C2=B7=20suite=20rag=2025/25=20con=20e?=
+ =?UTF-8?q?xtensi=C3=B3n=20ya=20presente=20(idempotencia)=20=C2=B7=20ruff?=
+ =?UTF-8?q?=201188=20=3D=20baseline=20=C2=B7=20mypy=20721=20=E2=89=A4=2072?=
+ =?UTF-8?q?3=20=C2=B7=200=20cambio=20de=20comportamiento=20(0056-tris)?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ .../backend/src/club_mcp/db/orm/rag_orm.py    | 30 +++++++++++++++++++
+ .../test_rag_vectorstore_persistence.py       | 16 ++++++----
+ 2 files changed, 41 insertions(+), 5 deletions(-)
+
+diff --git a/club-platform-castillo_country_club/backend/src/club_mcp/db/orm/rag_orm.py b/club-platform-castillo_country_club/backend/src/club_mcp/db/orm/rag_orm.py
+index d15353f..6adbb0f 100644
+--- a/club-platform-castillo_country_club/backend/src/club_mcp/db/orm/rag_orm.py
++++ b/club-platform-castillo_country_club/backend/src/club_mcp/db/orm/rag_orm.py
+@@ -30,6 +30,7 @@ from __future__ import annotations
+ from typing import Any
+ 
+ import sqlalchemy as sa
++from sqlalchemy import event
+ from sqlalchemy.dialects.postgresql import JSONB
+ 
+ from club_mcp.db.orm.base import Base
+@@ -64,3 +65,32 @@ class RagChunkORM(Base):
+ 
+     sa.Index("ix_rag_chunks_document_id", document_id)
+     sa.Index("ix_rag_chunks_access_level", access_level)
++
++
++# ── Ola 2.2-tris (run #68) ─────────────────────────────────
++# LECCIÓN (96 fails del run #68): con rag_orm importado en la
++# colección de pytest, TODO Base.metadata.create_all global (las
++# 19 verticales lo corren) emite el DDL VECTOR(1024) de esta
++# tabla — y la primera suite alfabética (age_group) corre ANTES
++# de que la suite rag alcance su setup. Si la extensión vector
++# no existe en la db, create_all explota con UndefinedObject
++# "type vector does not exist" y arrastra a las 19 verticales.
++# El punto donde eso se decide es LA CREACIÓN DE LA TABLA, no la
++# suite: este listener garantiza la extensión antes del DDL, para
++# TODO camino (create_all de cualquier suite · alembic 0019 ·
++# runtime). Idempotente por diseño (IF NOT EXISTS); best-effort
++# (sqlite → no-op; un PG sin pgvector instalado debe fallar en
++# el INSERT, con un error legible, no acá — el store ya lo dice
++# así). No usa pool del store: DDL one-shot por conexión nueva.
++
++
++@event.listens_for(RagChunkORM.__table__, "before_create")
++def _ensure_vector_extension(target: sa.Table, connection: sa.Connection, **_kw: Any) -> None:
++    """CREATE EXTENSION vector antes del DDL de rag_chunks (idempotente).
++
++    Solo PG: sqlite (variant TEXT) no tiene extensiones y el
++    dialecto del listener nunca dispara en CI sqlite-less runs.
++    """
++    if connection.dialect.name != "postgresql":
++        return
++    connection.exec_driver_sql("CREATE EXTENSION IF NOT EXISTS vector")
+diff --git a/club-platform-castillo_country_club/backend/tests/unit/persistence/test_rag_vectorstore_persistence.py b/club-platform-castillo_country_club/backend/tests/unit/persistence/test_rag_vectorstore_persistence.py
+index a2d8363..ade7f35 100644
+--- a/club-platform-castillo_country_club/backend/tests/unit/persistence/test_rag_vectorstore_persistence.py
++++ b/club-platform-castillo_country_club/backend/tests/unit/persistence/test_rag_vectorstore_persistence.py
+@@ -75,9 +75,12 @@ async def _reset_backend() -> None:
+ def _schema_ready() -> None:
+     """CREATE EXTENSION vector en la db de tests (una vez por sesión).
+ 
+-    El service pgvector/pgvector:pg16 la trae preinstalada; este
+-    paso es un no-op allí y el safety net en cualquier otro PG
+-    (requiere superuser — como postgres del service).
++    Ola 2.2-tris (run #68): REDUNDANTE con el listener before_create
++    de rag_orm (que corre para TODO create_all de cualquier suite) —
++    se mantiene como belt-and-suspenders del primer _reset_backend
++    de ESTA suite (drop directo de la tabla sin pasar por create_all
++    también dispara el listener en el create inmediatamente después;
++    este es el safety net del DDL one-shot asyncpg).
+     """
+     dsn = _mk_dsn()
+     if not dsn:
+@@ -258,8 +261,11 @@ class TestBridge:
+ class TestPgVectorStorePersistence:
+     """CI-only: contra el service pgvector/pgvector:pg16 real.
+ 
+-    _reset_backend (rag-only) ya crea la tabla; _schema_ready corre
+-    una vez (CREATE EXTENSION) en el setup del primer test.
++    _reset_backend (rag-only) ya crea la tabla. La extensión vector
++    la asegura el listener before_create de rag_orm (Ola 2.2-tris,
++    run #68): corre para TODO create_all de cualquier suite — la
++    primera alfabética (age_group) ya tenía rag_chunks registrado en
++    Base.metadata ANTES de que esta suite corriera su setup.
+     """
+ 
+     async def test_write_restart_read(self) -> None:
+-- 
+2.47.3
+

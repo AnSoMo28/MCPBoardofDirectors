@@ -1,0 +1,72 @@
+From bcfe749f5d4f1b957e56aba0ee083b4085ca48b5 Mon Sep 17 00:00:00 2001
+From: Z User <zuser@castillo.local>
+Date: Mon, 7 Dec 2026 15:57:59 +0000
+Subject: [PATCH] =?UTF-8?q?fix(G59.1):=20errata=20del=20run=20#127=20?=
+ =?UTF-8?q?=E2=80=94=20TS6133=20'startDeg'=20muerto=20en=20el=20test=20de?=
+ =?UTF-8?q?=20geometr=C3=ADa=20del=20radar=20que=20la=20propia=20G59=20a?=
+ =?UTF-8?q?=C3=B1adi=C3=B3?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+El run #127 (291e822, G59) cayó SOLO en el job frontend con un
+único error: tsc -b → TS6133 'startDeg' is declared but its
+value is never read en pulseRadarGeometry.test.ts(108,37) — el
+helper arcPathLength(r, startDeg, span) pedía el ángulo de
+inicio que la longitud de un arco jamás usa (solo r y span).
+
+Por qué pasó en CI y no en el sandbox: vitest corre con esbuild
+(SIN tipado — 640/640 verde) y eslint con after-used no marca
+un parámetro que precede a uno usado; SOLO tsc -b lo ve. La G59
+ejecutó tsc ANTES del último edit del test y reclamó "build ✓"
+sin re-ejecutarlo — reportado como verificado sin serlo.
+
+Cura: firma (r, span) + call actualizado + comentario de
+errata. Convención de la casa confirmada contra el precedente
+real G40.1 (c2c107a): la errata toca SOLO el archivo culpable,
+sin bump de masters (la chore absorbente viene después).
+
+Validado por ejecución en el árbol 291e822+fix (todos los
+gates): tsc -b exit 0 · vitest 640/640 · build ✓ · guardian
+15077 exacto · eslint 1513<1536 (0 nuevos, dashboard 38=38) ·
+superficie B0 19/207/207 verde · MC 13/13 v9.59 · mismo conteo
+de tests (10 en el archivo, 640 total).
+
+vanguardia: vitest verde no es tsc verde — esbuild no tipa los
+tests; el único arnés que ve un TS6133 en un test es 'tsc -b',
+así que ESE es el gate que hay que correr tras editar un .test.
+El arnés 0110 lo ejecuta ANTES del push: la lección del run
+#127 cableada para no repetirse.
+---
+ .../dashboard/hooks/__tests__/pulseRadarGeometry.test.ts  | 8 ++++++--
+ 1 file changed, 6 insertions(+), 2 deletions(-)
+
+diff --git a/club-platform-castillo_country_club/frontend/src/features/dashboard/hooks/__tests__/pulseRadarGeometry.test.ts b/club-platform-castillo_country_club/frontend/src/features/dashboard/hooks/__tests__/pulseRadarGeometry.test.ts
+index 66b5331..6ade476 100644
+--- a/club-platform-castillo_country_club/frontend/src/features/dashboard/hooks/__tests__/pulseRadarGeometry.test.ts
++++ b/club-platform-castillo_country_club/frontend/src/features/dashboard/hooks/__tests__/pulseRadarGeometry.test.ts
+@@ -105,7 +105,11 @@ describe("contrato de geometría — The Pulse radar (fix 18)", () => {
+   // anillo r=140). Y el <g rotate(225)> sumaba un segundo
+   // posicionamiento. Con dos piernas ≤180° y large-arc=0 SIEMPRE,
+   // cada 'A' es el arco menor y la longitud total es span exacto.
+-  const arcPathLength = (r: number, startDeg: number, span: number) => {
++  // G60·errata — TS6133 en el run #127: 'startDeg' era un parámetro
++  // muerto (la longitud de un arco no depende del ángulo de inicio,
++  // solo de r y span). tsc -b SÍ tipa los tests; vitest (esbuild)
++  // no — por eso pasó en el sandbox y explotó en CI.
++  const arcPathLength = (r: number, span: number) => {
+     // geometría de arcos SVG: piernas de min(span,180) y span-eso
+     const firstLeg = Math.min(span, 180);
+     const secondLeg = span - firstLeg;
+@@ -115,7 +119,7 @@ describe("contrato de geometría — The Pulse radar (fix 18)", () => {
+ 
+   it("el arcPath del offset-path mide EXACTAMENTE span (270° = 660px para r=140)", () => {
+     const r = 140;
+-    const len = arcPathLength(r, RADAR_ARC.startDeg, arcSpanDeg());
++    const len = arcPathLength(r, arcSpanDeg());
+     expect(len).toBeCloseTo(2 * Math.PI * r * 0.75, 5); // 659.73
+     // REGRESIÓN: el path de 450° del bug media 1100px
+     expect(len).toBeLessThan(700);
+-- 
+2.47.3
+

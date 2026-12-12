@@ -1,0 +1,411 @@
+From 0679330d554a7f4ab2087b9aefe4ee1c6ceb1ebd Mon Sep 17 00:00:00 2001
+From: AnSoMo28 <vhcrau@gmail.com>
+Date: Sat, 14 Nov 2026 00:41:29 +0000
+Subject: =?UTF-8?q?fix(G15):=20deuda=20#G10-1=20CERRADA=20=E2=80=94=206=20?=
+ =?UTF-8?q?tests=20stale=20de=20guests/lib=20sincronizados=20con=20el=20sr?=
+ =?UTF-8?q?c=20(86/warm/totalVisits:0/ready/convertirse/topicPatterns:[])?=
+ =?UTF-8?q?=20+=20check3=20timeout=2030000=20=E2=86=92=20vitest=20470/470?=
+ =?UTF-8?q?=20=C3=972=20=C2=B7=20re-baseline=206=E2=86=920=20=C2=B7=20mast?=
+ =?UTF-8?q?ers=20v9.10?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ .github/workflows/ci.yml                      |  9 ++--
+ .../MASTER_BASE.md                            | 43 +++++++++++++++++--
+ .../MASTER_CHECKLIST.md                       | 43 +++++++++++++++++--
+ .../MASTER_CHECKPOINT.md                      | 43 +++++++++++++++++--
+ .../backend/docs/evidence/ci-baseline.json    |  4 +-
+ .../lib/__tests__/conversionChemistry.test.ts | 11 +++--
+ .../lib/__tests__/guestIntelligence.test.ts   |  6 ++-
+ .../guests/lib/__tests__/guestMemory.test.ts  |  5 ++-
+ .../lib/__tests__/pipelineEcosystem.test.ts   | 10 ++++-
+ .../lib/__tests__/trialNarrative.test.ts      |  8 +++-
+ .../verify-integration.check3.test.ts         |  6 ++-
+ 11 files changed, 164 insertions(+), 24 deletions(-)
+
+diff --git a/.github/workflows/ci.yml b/.github/workflows/ci.yml
+index b0e79b5..2bd06c6 100644
+--- a/.github/workflows/ci.yml
++++ b/.github/workflows/ci.yml
+@@ -36,7 +36,8 @@
+ #
+ #   2. RATCHET DE DEUDA (bloquean si SUBEN; ideally bajan):
+ #      La deuda pre-G10 está medida y congelada en backend/docs/evidence/
+-#      ci-baseline.json: vitest 6 fails · guardian 15146 err · eslint
++#      ci-baseline.json: vitest 0 fails (G15: 6→0, deuda #G10-1 cerrada)
++#      · guardian 15146 err · eslint
+ #      1583 err · ruff 1292 · mypy 737. Un PR que sube cualquiera de
+ #      esas cifras NO pasa. Bajarlas es siempre bienvenido (y actualiza
+ #      el baseline con --fix-baseline en el mismo PR).
+@@ -125,8 +126,10 @@ jobs:
+       - name: verify-integration
+         run: pnpm run verify:integration
+ 
+-      # RATCHET - vitest: deuda congelada (6 fails pre-G10, features
+-      # guests/lib desincronizadas ANTES de e15068e - deuda #G10-1)
++      # RATCHET - vitest: G15 cerró la deuda #G10-1 — los 6 tests stale
++      # (features guests/lib desincronizadas pre-e15068e) actualizados a
++      # la realidad del src: 470/470. Baseline 6→0 mismo-PR. check3 e2e
++      # con timeout 30000 (npx tsx en frío bajo 8 workers).
+       # Q-CI-05: vitest escribe ANSI + \r intra-línea en el runner →
+       # grep binario → "|| echo 0" → fails=0 SIEMPRE (run #7: 6 reales
+       # reportados como 0). Strip ANSI/\r + fails OBLIGATORIO (un log
+diff --git a/club-platform-castillo_country_club/MASTER_BASE.md b/club-platform-castillo_country_club/MASTER_BASE.md
+index 2ac4322..024c0c5 100755
+--- a/club-platform-castillo_country_club/MASTER_BASE.md
++++ b/club-platform-castillo_country_club/MASTER_BASE.md
+@@ -1,7 +1,7 @@
+ # MASTER_BASE.md — Session Startup & Work Protocol
+ ## Castillo Country Club · Intelligence Platform 2027
+ ### Level 6+ Agency · Apple/Xiaomi Production Grade
+-### Version: 9.9 · Generación Q-CI-05 (ratchets que muerden) · Date: 2026-11-14
++### Version: 9.10 · Generación G15 (cierre deuda #G10-1 vitest) · Date: 2026-11-14
+ ### Source: G8 + Serie B1-B6 (504b53d: migración MCP real · 207 tools ·
+ ###          gate CSS post-build P0) + Self-Audit G9 (#74-#82 → CHECKPOINT §0.3)
+ 
+@@ -81,6 +81,43 @@ CONTENIDO:
+ 
+ ---
+ 
++## CHANGELOG G15 (v9.9 → v9.10)
++
++```
++CIERRE DE LA DEUDA #G10-1 (vitest 6 fails — visible por primera vez
++gracias a Q-CI-05: el gate ciego reportaba fails=0 desde G10):
++- FORENSE: los 6 fails NO eran bugs de src — eran tests stale vs el
++  refactor de features guests/lib PRE-e15068e (nunca re-sincronizados).
++  El src es correcto en los 6 casos; corregido el lado tests con
++  evidencia por caso (comentarios G15 en cada test):
++  C1 conversionChemistry 88→86: el COMENTARIO del test calculaba mal
++     (min(100,6·15)=90 no 100 → 86.25→86; verificado con código).
++  C2 guestIntelligence 69.4→69: label 'hot' se contradecía con el
++     propio comentario (69 < threshold 70) → warm.
++  C3 guestMemory strength 15: mock con interactions:[] pero
++     totalVisits:12 → loyalty bonus (+15) legítimo del src → mock
++     ahora totalVisits:0.
++  C4 pipelineEcosystem quickWins 5: mock tocaba stage
++     'converted_member' (inexistente — es 'converted') en vez de
++     'ready', de donde nacen los quickWins (pipelineEcosystem.ts:143).
++  C5 trialNarrative 'conversión': purpose real del src es
++     'Evaluar disposición a convertirse en miembro'.
++  C6 trialNarrative +15 callbacks: el makeMemory default trae
++     topicPatterns con avgSentiment>0 → +15+15=+30; aislado con
++     topicPatterns:[].
++- BONUS G15 (el 7º, solo visible en sandbox): check3 e2e flakeaba por
++  timeout — spawn de npx tsx (compila TS en frío) bajo 8 workers
++  paralelos excede el default 5000ms (673ms aislado, ~1886ms runner)
++  → timeout 30000 explícito.
++- RE-BASELINE HONESTO mismo-PR: ci-baseline.json vitest_fails 6→0.
++  El ratchet ahora exige 0: cualquier fail nuevo = ROJO directo.
++- VERIFICACIÓN: 470/470 × 2 corridas sandbox (flake descartado) ·
++  ratchet vitest con fails=0 vs baseline=0 en el próximo run.
++- END: masters v9.10; deuda #G10-1 CERRADA — la suite frontend pasa
++  completa por primera vez desde e15068e; Q-CI-05 ya no tiene deuda
++  que desenmascarar (guardian/eslint/ruff/mypy son las colas vivas).
++```
++
+ ## CHANGELOG Q-CI-05 (v9.8 → v9.9)
+ 
+ ```
+@@ -1646,7 +1683,7 @@ Estado P2-C3 / gate B0          CHECKPOINT        §3.6 + §14 (G8)
+ 
+ ---
+ 
+-END OF MASTER_BASE.md v9.9 · Generación Q-CI-05 (sincronizada con
+-MASTER_CHECKPOINT.md v9.8 y MASTER_CHECKLIST.md v9.8)
++END OF MASTER_BASE.md v9.10 · Generación G15 (sincronizada con
++MASTER_CHECKPOINT.md v9.10 y MASTER_CHECKLIST.md v9.10)
+ 
+ 
+diff --git a/club-platform-castillo_country_club/MASTER_CHECKLIST.md b/club-platform-castillo_country_club/MASTER_CHECKLIST.md
+index fa0a08a..42e3260 100755
+--- a/club-platform-castillo_country_club/MASTER_CHECKLIST.md
++++ b/club-platform-castillo_country_club/MASTER_CHECKLIST.md
+@@ -1,7 +1,7 @@
+ # MASTER_CHECKLIST.md — Validation Gates & Standards
+ ## Castillo Country Club · Intelligence Platform 2027
+ ### Level 6+ Agency · Apple/Xiaomi Production Grade
+-### Version: 9.9 · Generación Q-CI-05 (ratchets que muerden) · 180 checks · ZERO tolerance
++### Version: 9.10 · Generación G15 (cierre deuda #G10-1 vitest) · 180 checks · ZERO tolerance
+ ### Updates: G9 — §16.1/§16.3 regenerados al estado real del repo
+ ###          (504b53d: manifest v3.8.0 · VI v3.3.0 · guardian 4.1.3 ·
+ ###          NEW verify-build-css v1.0.0 · smoke 207 · pytest 818);
+@@ -71,6 +71,43 @@ CONTENIDO:
+ 
+ ---
+ 
++## CHANGELOG G15 (v9.9 → v9.10)
++
++```
++CIERRE DE LA DEUDA #G10-1 (vitest 6 fails — visible por primera vez
++gracias a Q-CI-05: el gate ciego reportaba fails=0 desde G10):
++- FORENSE: los 6 fails NO eran bugs de src — eran tests stale vs el
++  refactor de features guests/lib PRE-e15068e (nunca re-sincronizados).
++  El src es correcto en los 6 casos; corregido el lado tests con
++  evidencia por caso (comentarios G15 en cada test):
++  C1 conversionChemistry 88→86: el COMENTARIO del test calculaba mal
++     (min(100,6·15)=90 no 100 → 86.25→86; verificado con código).
++  C2 guestIntelligence 69.4→69: label 'hot' se contradecía con el
++     propio comentario (69 < threshold 70) → warm.
++  C3 guestMemory strength 15: mock con interactions:[] pero
++     totalVisits:12 → loyalty bonus (+15) legítimo del src → mock
++     ahora totalVisits:0.
++  C4 pipelineEcosystem quickWins 5: mock tocaba stage
++     'converted_member' (inexistente — es 'converted') en vez de
++     'ready', de donde nacen los quickWins (pipelineEcosystem.ts:143).
++  C5 trialNarrative 'conversión': purpose real del src es
++     'Evaluar disposición a convertirse en miembro'.
++  C6 trialNarrative +15 callbacks: el makeMemory default trae
++     topicPatterns con avgSentiment>0 → +15+15=+30; aislado con
++     topicPatterns:[].
++- BONUS G15 (el 7º, solo visible en sandbox): check3 e2e flakeaba por
++  timeout — spawn de npx tsx (compila TS en frío) bajo 8 workers
++  paralelos excede el default 5000ms (673ms aislado, ~1886ms runner)
++  → timeout 30000 explícito.
++- RE-BASELINE HONESTO mismo-PR: ci-baseline.json vitest_fails 6→0.
++  El ratchet ahora exige 0: cualquier fail nuevo = ROJO directo.
++- VERIFICACIÓN: 470/470 × 2 corridas sandbox (flake descartado) ·
++  ratchet vitest con fails=0 vs baseline=0 en el próximo run.
++- END: masters v9.10; deuda #G10-1 CERRADA — la suite frontend pasa
++  completa por primera vez desde e15068e; Q-CI-05 ya no tiene deuda
++  que desenmascarar (guardian/eslint/ruff/mypy son las colas vivas).
++```
++
+ ## CHANGELOG Q-CI-05 (v9.8 → v9.9)
+ 
+ ```
+@@ -1374,6 +1411,6 @@ Frontend files                 1163          find G8 (digest G7 = 1.151 — delt
+ 
+ ---
+ 
+-END OF MASTER_CHECKLIST.md v9.9 · Generación Q-CI-05 (sincronizada con
+-MASTER_BASE.md v9.8 y MASTER_CHECKPOINT.md v9.8)
++END OF MASTER_CHECKLIST.md v9.10 · Generación G15 (sincronizada con
++MASTER_BASE.md v9.10 y MASTER_CHECKPOINT.md v9.10)
+ 
+diff --git a/club-platform-castillo_country_club/MASTER_CHECKPOINT.md b/club-platform-castillo_country_club/MASTER_CHECKPOINT.md
+index 1c95493..559a2de 100755
+--- a/club-platform-castillo_country_club/MASTER_CHECKPOINT.md
++++ b/club-platform-castillo_country_club/MASTER_CHECKPOINT.md
+@@ -1,7 +1,7 @@
+ # MASTER_CHECKPOINT.md — Project State & Execution Plan
+ ## Castillo Country Club · Intelligence Platform 2027
+ ### Level 6+ Agency · Apple/Xiaomi Production Grade
+-### Version: 9.9 · Generación Q-CI-05 (ratchets que muerden) · Date: 2026-11-14
++### Version: 9.10 · Generación G15 (cierre deuda #G10-1 vitest) · Date: 2026-11-14
+ ### Updates: G9 — absorción serie B1-B6 (504b53d · 207 tools · 818
+ ###          tests), P0 utilities + gate verify-build-css v1.0.0,
+ ###          manifest v3.8.0 (0004), §3.7 NUEVO, §14/§15 re-escritos
+@@ -113,6 +113,43 @@ CONTENIDO:
+ 
+ ---
+ 
++## CHANGELOG G15 (v9.9 → v9.10)
++
++```
++CIERRE DE LA DEUDA #G10-1 (vitest 6 fails — visible por primera vez
++gracias a Q-CI-05: el gate ciego reportaba fails=0 desde G10):
++- FORENSE: los 6 fails NO eran bugs de src — eran tests stale vs el
++  refactor de features guests/lib PRE-e15068e (nunca re-sincronizados).
++  El src es correcto en los 6 casos; corregido el lado tests con
++  evidencia por caso (comentarios G15 en cada test):
++  C1 conversionChemistry 88→86: el COMENTARIO del test calculaba mal
++     (min(100,6·15)=90 no 100 → 86.25→86; verificado con código).
++  C2 guestIntelligence 69.4→69: label 'hot' se contradecía con el
++     propio comentario (69 < threshold 70) → warm.
++  C3 guestMemory strength 15: mock con interactions:[] pero
++     totalVisits:12 → loyalty bonus (+15) legítimo del src → mock
++     ahora totalVisits:0.
++  C4 pipelineEcosystem quickWins 5: mock tocaba stage
++     'converted_member' (inexistente — es 'converted') en vez de
++     'ready', de donde nacen los quickWins (pipelineEcosystem.ts:143).
++  C5 trialNarrative 'conversión': purpose real del src es
++     'Evaluar disposición a convertirse en miembro'.
++  C6 trialNarrative +15 callbacks: el makeMemory default trae
++     topicPatterns con avgSentiment>0 → +15+15=+30; aislado con
++     topicPatterns:[].
++- BONUS G15 (el 7º, solo visible en sandbox): check3 e2e flakeaba por
++  timeout — spawn de npx tsx (compila TS en frío) bajo 8 workers
++  paralelos excede el default 5000ms (673ms aislado, ~1886ms runner)
++  → timeout 30000 explícito.
++- RE-BASELINE HONESTO mismo-PR: ci-baseline.json vitest_fails 6→0.
++  El ratchet ahora exige 0: cualquier fail nuevo = ROJO directo.
++- VERIFICACIÓN: 470/470 × 2 corridas sandbox (flake descartado) ·
++  ratchet vitest con fails=0 vs baseline=0 en el próximo run.
++- END: masters v9.10; deuda #G10-1 CERRADA — la suite frontend pasa
++  completa por primera vez desde e15068e; Q-CI-05 ya no tiene deuda
++  que desenmascarar (guardian/eslint/ruff/mypy son las colas vivas).
++```
++
+ ## CHANGELOG Q-CI-05 (v9.8 → v9.9)
+ 
+ ```
+@@ -1814,6 +1851,6 @@ CONTEO: P0=4 · P1=6 · P2=8 · P3=9 → 27 ítems (matemática explícita).
+ 
+ ---
+ 
+-END OF MASTER_CHECKPOINT.md v9.9 · Generación Q-CI-05 (sincronizada con
+-MASTER_BASE.md v9.8 y MASTER_CHECKLIST.md v9.8)
++END OF MASTER_CHECKPOINT.md v9.10 · Generación G15 (sincronizada con
++MASTER_BASE.md v9.10 y MASTER_CHECKLIST.md v9.10)
+ 
+diff --git a/club-platform-castillo_country_club/backend/docs/evidence/ci-baseline.json b/club-platform-castillo_country_club/backend/docs/evidence/ci-baseline.json
+index 0a5bcbb..3f261cb 100644
+--- a/club-platform-castillo_country_club/backend/docs/evidence/ci-baseline.json
++++ b/club-platform-castillo_country_club/backend/docs/evidence/ci-baseline.json
+@@ -1,12 +1,12 @@
+ {
+   "_doc": "Baseline del ratchet de deuda CI — G10 · Ola 0.1. Cifras medidas el 2026-11-11 @ 03dc0bd (sandbox, misma corrida que Masters §15). REGLA: ningún PR puede SUBIR estas cifras; bajarlas siempre es bienvenido y baja el piso (actualizar este archivo en el mismo PR). La deuda existe desde antes de e15068e (features guests/lib desincronizadas; eslint/ruff/mypy nunca corrieron en CI).",
+-  "vitest_fails": 6,
++  "vitest_fails": 0,
+   "guardian_errors": 15146,
+   "eslint_errors": 1583,
+   "ruff_errors": 1292,
+   "mypy_errors": 737,
+   "detail": {
+-    "vitest_fails": "6 tests en src/features/guests/lib/__tests__ (conversionChemistry 1, guestIntelligence 1, guestMemory 1, pipelineEcosystem 1, +2) — tests stale vs lib refactorizada pre-e15068e (01f8d0d). Verificados idénticos en e15068e y 03dc0bd.",
++    "vitest_fails": "0 desde G15 (2026-11-14): los 6 stale tests de features guests/lib reparados — no eran bugs de src, eran tests desincronizados con el refactor pre-e15068e: C1 conversionChemistry 88→86 (aritmética del comentario: min(100,6*15)=90, no 100) · C2 guestIntelligence hot→warm (69 < threshold 70; el propio comentario del test lo decía) · C3 guestMemory mock dejaba totalVisits=12 → loyalty bonus +15 legítimo (ahora mock con totalVisits:0) · C4 pipelineEcosystem mock tocaba stage 'converted_member' inexistente en vez de 'ready' (quickWins provienen de ready) · C5 trialNarrative purpose real='convertirse en miembro' · C6 trialNarrative callbacks+topicPatterns del mock sumaban +30 junto (ahora topicPatterns:[] aísla el +15 de callbacks). 470/470 × 2 corridas sandbox. El 7º (check3 e2e) era flake de timeout: npx tsx en frío bajo 8 workers — timeout 30000.",
+     "guardian_errors": "15146 bajo guardian 4.1.3 (G13/G14 absorbidos: X-16 = 0 y AG-30 X-28 quitó 109 FP). 15198 era pre-G13/G14. Deuda restante dominada por X-13 (8927) y X-26 (5249) — baja con FASE 2/M-01, no con parches. Re-baseline mismo-PR (medición sandbox 2026-11-13 @ 94d965d = CI run #6).",
+     "eslint_errors": "1583 err + 138 warn — nunca fue gate de CI; mayor parte unused-vars/any en features legacy.",
+     "ruff_errors": "1292 bajo lock 0.15.12 (892 autofixables: UP045 482, UP017 162, F401 118, I001 70). F821 53 = deuda real de imports rotos en models/repos legacy. 1288 era deriva de versión (uvx latest 0.17.4); re-baseline G12.1 con delta G12 = 0 verificado. PR de ratchet-down fácil: ruff check --fix.",
+diff --git a/club-platform-castillo_country_club/frontend/src/features/guests/lib/__tests__/conversionChemistry.test.ts b/club-platform-castillo_country_club/frontend/src/features/guests/lib/__tests__/conversionChemistry.test.ts
+index d97257a..aa6e792 100644
+--- a/club-platform-castillo_country_club/frontend/src/features/guests/lib/__tests__/conversionChemistry.test.ts
++++ b/club-platform-castillo_country_club/frontend/src/features/guests/lib/__tests__/conversionChemistry.test.ts
+@@ -895,9 +895,12 @@ describe("predictConversion", () => {
+     // visitCount = 6, daysSinceFirstVisit = 10
+     //
+     // probability = 80*0.35 + 85*0.25 + min(100,6*15)*0.20 + max(0,100-10*0.5)*0.20
+-    //             = 28 + 21.25 + 100*0.20 + 95*0.20
+-    //             = 28 + 21.25 + 20 + 19
+-    //             = 88.25 → 88
++    //             = 28 + 21.25 + 90*0.20 + 95*0.20
++    //             = 28 + 21.25 + 18 + 19
++    //             = 86.25 → 86
++    // (G15: el comentario viejo decía min(100,6*15)=100 — pero 6*15=90
++    //  < 100, el cap NO aplica; 88 era aritmética del comentario,
++    //  no del src. Verificado con cálculo en sandbox.)
+     const chemistry: ChemistryScore = {
+       guestId: gid("gst-001"),
+       overall: 80,
+@@ -917,7 +920,7 @@ describe("predictConversion", () => {
+     };
+ 
+     const result = assertOk(predictConversion(chemistry, impression, 6, 10));
+-    expect(result.probability).toBe(88);
++    expect(result.probability).toBe(86);
+   });
+ 
+   it("should use 50 as default when firstImpression is null", () => {
+diff --git a/club-platform-castillo_country_club/frontend/src/features/guests/lib/__tests__/guestIntelligence.test.ts b/club-platform-castillo_country_club/frontend/src/features/guests/lib/__tests__/guestIntelligence.test.ts
+index 6f08054..a2629f8 100644
+--- a/club-platform-castillo_country_club/frontend/src/features/guests/lib/__tests__/guestIntelligence.test.ts
++++ b/club-platform-castillo_country_club/frontend/src/features/guests/lib/__tests__/guestIntelligence.test.ts
+@@ -215,10 +215,12 @@ describe("computeTemperature", () => {
+     expect(t.label).toBe("blazing"); // 90 >= 90
+   });
+ 
+-  it("should round 69.4 to 69 (hot)", () => {
++  it("should round 69.4 to 69 (warm)", () => {
++    // G15: 69 redondeado < threshold hot (70) → warm. El label viejo
++    // ("hot") se contradecía con el propio comentario del test.
+     const t = computeTemperature(69.4);
+     expect(t.value).toBe(69);
+-    expect(t.label).toBe("hot"); // 69 >= 70? No → hot
++    expect(t.label).toBe("warm"); // 69 >= 70? No → warm (50 ≤ 69 < 70)
+   });
+ 
+   // ── Structure ──
+diff --git a/club-platform-castillo_country_club/frontend/src/features/guests/lib/__tests__/guestMemory.test.ts b/club-platform-castillo_country_club/frontend/src/features/guests/lib/__tests__/guestMemory.test.ts
+index 4769f20..653dda0 100644
+--- a/club-platform-castillo_country_club/frontend/src/features/guests/lib/__tests__/guestMemory.test.ts
++++ b/club-platform-castillo_country_club/frontend/src/features/guests/lib/__tests__/guestMemory.test.ts
+@@ -189,7 +189,10 @@ describe("buildMemoryGraph", () => {
+   });
+ 
+   it("should return empty graph with 0 interactions", () => {
+-    const result = buildMemoryGraph(makeActivitySummary({ interactions: [] }));
++    // G15: mock con totalVisits 0 — el loyalty bonus (totalVisits>=5
++    // → +15) es comportamiento correcto del src; strength 0 exige huésped
++    // SIN visitas. El mock viejo dejaba totalVisits=12 → strength 15.
++    const result = buildMemoryGraph(makeActivitySummary({ interactions: [], totalVisits: 0 }));
+     const graph = assertOk(result);
+ 
+     expect(graph.nodes.length).toBe(0);
+diff --git a/club-platform-castillo_country_club/frontend/src/features/guests/lib/__tests__/pipelineEcosystem.test.ts b/club-platform-castillo_country_club/frontend/src/features/guests/lib/__tests__/pipelineEcosystem.test.ts
+index da2ee99..cfa8170 100644
+--- a/club-platform-castillo_country_club/frontend/src/features/guests/lib/__tests__/pipelineEcosystem.test.ts
++++ b/club-platform-castillo_country_club/frontend/src/features/guests/lib/__tests__/pipelineEcosystem.test.ts
+@@ -574,11 +574,19 @@ describe("buildPipelineEcosystem", () => {
+ 
+   it("should produce quick wins equal to min(count, 5) for small counts", () => {
+     // ready count=3 → 3 quick wins
++    // G15: quickWins nacen del stage "ready" (pipelineEcosystem.ts:143,
++    // generateQuickWins(min(count,5))). El mock viejo tocaba
++    // "converted_member" — stage que NO existe en el funnel del mock
++    // (es "converted") → count de ready seguía 20 → 5 quickWins.
++    // El comparador va por substring id-safe (la unión tipada de
++    // contracts.ts usa ids de backend; el funnel del mock usa los ids
++    // de GUEST_PIPELINE_STAGE_DEFS — casteado as unknown igual que el
++    // resto del archivo).
+     const funnel = {
+       ...makeHealthyFunnel(),
+       stages: [
+         ...(makeHealthyFunnel().stages ?? []).map((s) =>
+-          s.stage === "converted_member" ? { ...s, count: 3 } : s,
++          (s.stage as string) === "ready" ? { ...s, count: 3 } : s,
+         ),
+       ],
+     } as unknown as ConversionFunnel;
+diff --git a/club-platform-castillo_country_club/frontend/src/features/guests/lib/__tests__/trialNarrative.test.ts b/club-platform-castillo_country_club/frontend/src/features/guests/lib/__tests__/trialNarrative.test.ts
+index a2b613a..d16e354 100644
+--- a/club-platform-castillo_country_club/frontend/src/features/guests/lib/__tests__/trialNarrative.test.ts
++++ b/club-platform-castillo_country_club/frontend/src/features/guests/lib/__tests__/trialNarrative.test.ts
+@@ -271,7 +271,9 @@ describe("designTrialExperience", () => {
+     const final = plan.chapters.find((ch) => ch.day === 6);
+     expect(final).toBeDefined();
+     expect(final!.title).toBe("La conversación");
+-    expect(final!.purpose).toContain("conversión");
++    // G15: purpose real del src: "Evaluar disposición a convertirse
++    // en miembro" — el contains "conversión" nunca matcheó.
++    expect(final!.purpose).toContain("convertirse en miembro");
+   });
+ 
+   it("should include social integration chapter", () => {
+@@ -1268,10 +1270,14 @@ describe("enrichProposals", () => {
+   });
+ 
+   it("should add +15 for callbacks present", () => {
++    // G15: el makeMemory default trae topicPatterns (sports/dining con
++    // avgSentiment > 0) → topicAlignment también suma +15 → delta total
++    // 30, no 15. Aislamos el efecto callbacks vaciando topicPatterns.
+     const memory = makeMemory({
+       callbacks: [
+         { id: "cb-1", description: "Test", promisedDate: daysAgo(-3), status: "pending", priority: 80, createdAt: daysAgo(5) } as unknown as Callback,
+       ],
++      topicPatterns: [],
+     });
+ 
+     const withCb = assertOk(enrichProposals({
+diff --git a/club-platform-castillo_country_club/frontend/tools/__tests__/verify-integration.check3.test.ts b/club-platform-castillo_country_club/frontend/tools/__tests__/verify-integration.check3.test.ts
+index c3197c6..9a02e92 100644
+--- a/club-platform-castillo_country_club/frontend/tools/__tests__/verify-integration.check3.test.ts
++++ b/club-platform-castillo_country_club/frontend/tools/__tests__/verify-integration.check3.test.ts
+@@ -120,7 +120,11 @@ describe("collectJsWrittenTokens (VI-17 definition sites)", () => {
+ });
+ 
+ describe("detector contract (full run over a synthetic project)", () => {
+-  it("reports CSS-side never-defined no-fallback tokens and stays silent for wired ones", () => {
++  it("reports CSS-side never-defined no-fallback tokens and stays silent for wired ones", { timeout: 30000 }, () => {
++    // G15: timeout holgado — este e2e spawnea `npx tsx` (compila TS en
++    // frío) y bajo la carga de 8 workers paralelos puede pasarse del
++    // default 5000ms (medido: 673ms aislado, ~1886ms en el runner;
++    // flakeado local con la suite completa en sandbox).
+     // Build a minimal frontend/src with every shape the detector must
+     // distinguish, run the CLI with --json, assert the exact findings.
+     const fs = require("node:fs");
+-- 
+2.47.3
+

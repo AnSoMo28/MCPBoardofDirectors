@@ -1,0 +1,1771 @@
+From 3055aaf903f81fd8dc0b178a078bf3d797153437 Mon Sep 17 00:00:00 2001
+From: Castillo AI <ai@castillo.cr>
+Date: Fri, 20 Nov 2026 16:32:19 +0000
+Subject: [PATCH] =?UTF-8?q?feat(Ola2.1-undecima):=20vertical=20proactive?=
+ =?UTF-8?q?=5Frecommendation=20=E2=80=94=208=20tablas=20+=20repo=20async?=
+ =?UTF-8?q?=20contrato=20exacto=20+=20swap=20OPT-IN=20(alembic=200011=20+?=
+ =?UTF-8?q?=20suite=204)?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Undécimo vertical de persistencia real (PATH 2.2 · 11º repo de los
+11 restantes): ProactiveRecommendationRepository ORM async — contrato
+EXACTO del in-memory (23 métodos · None/[] sin excepciones custom ·
+AST contrato 23/23 idéntico: nombres + kind + args + defaults).
+
+Perfilado contra el árbol REAL (la guía v21 lo exigía antes de
+elegir): de los 9 candidatos, proactive_recommendation era el único
+async-FIRST total (23/23 async · 0 privados tocados por el agente ·
+0 dependencias de módulo: ni RAG lazy, ni numpy/sklearn, ni seed)
+— sexta vertical drop-in total: 17 call sites YA awaited, 48 tests
+del agente intactos.
+
+8 tablas espejo 1:1 del dominio: proactive_recommendations ·
+predictions · conflicts · suggestions · drafts · pricing · clusters
+· insights. Listas/dicts a JSONB (tags · factors ·
+shared_resources · family_ids · shared_interests ·
+key_achievements · areas_for_improvement · recommendations ·
+personalization_data · top_activities — criterio families §3.8-bis)
+· enums .value String(32) reconstruidos al leer · ids uuid4().hex[:8]
+SIN prefijo · SIN índices (criterio communication §3.8-OCTAVA) ·
+SIN seed (los 8 dicts nacen vacíos).
+
+Semánticas literales preservadas: sort por score DESC tras filtros
+(list_recommendations) · status "proposed" LITERAL del create_* en
+suggestions/pricing/insights (el Create schema NO trae status —
+bug del ORM detectado por la suite y corregido en raíz) ·
+size=len(family_ids) DERIVADO al crear + avg_engagement 0.0 ·
+update_* = record.update con whitelist _UPDATABLE + updated_at=now
+· clave desconocida ignorada (Pydantic la descartaba igual).
+
+Lección run #39 ANTES del push (cuarta generación consecutiva):
+ruff vertical 0 (1 isort autofixed en sandbox) · mypy vertical 0
+(38 errores → 0 en raíz: 9 reconstructores de enum en _from_orm +
+records dict[str, Any] + 3 firmas updates parametrizadas) · ruff
+global 1256 ≤ 1282 (vertical 0 deuda) · mypy global 704 ≤ 733 —
+BAJA 29: el repo ORM tipado reemplaza deuda del in-memory en el
+mismo dominio · todo bajo el lock del CI (uv sync --frozen --extra
+dev) · suite 4/4 re-ejecutada · AST contrato verificado dos veces
+(antes y después de los fixes mypy).
+
+Gates en sandbox (espejo del CI): pytest 900→904 (4 de
+persistencia: recommendations+predictions JSONB/sort/filtros ·
+suggestions update parcial+clave desconocida · conflicts+drafts+
+clusters JSONB dicts/size derivado · pricing+insights updates+
+status literal) · persistencia 54→58 (3+6+6+6+6+6+6+7+4+4+4) ·
+smoke B0 VERDE (19 agentes · 207 tools · RBAC 207/207) · swap
+OPT-IN 11º repo (bootstrap + db/orm/__init__ + CI persistence job).
+---
+ .github/workflows/ci.yml                      |   9 +-
+ .../versions/0011_proactive_recommendation.py | 222 +++++
+ .../backend/src/club_mcp/bootstrap.py         |   9 +-
+ .../backend/src/club_mcp/db/orm/__init__.py   |   7 +-
+ .../db/orm/proactive_recommendation_orm.py    | 230 +++++
+ .../proactive_recommendation_repo.py          | 792 ++++++++++++++++++
+ ...st_proactive_recommendation_persistence.py | 363 ++++++++
+ 7 files changed, 1627 insertions(+), 5 deletions(-)
+ create mode 100644 club-platform-castillo_country_club/backend/alembic/versions/0011_proactive_recommendation.py
+ create mode 100644 club-platform-castillo_country_club/backend/src/club_mcp/db/orm/proactive_recommendation_orm.py
+ create mode 100644 club-platform-castillo_country_club/backend/src/club_mcp/db/orm/repositories/proactive_recommendation_repo.py
+ create mode 100644 club-platform-castillo_country_club/backend/tests/unit/persistence/test_proactive_recommendation_persistence.py
+
+diff --git a/.github/workflows/ci.yml b/.github/workflows/ci.yml
+index 9d204c1..12240e5 100644
+--- a/.github/workflows/ci.yml
++++ b/.github/workflows/ci.yml
+@@ -323,7 +323,14 @@ jobs:
+       # keying del in-memory) · update dict parcial + updated_at · contados
+       # risk compute-on-read · clear count antes de DELETE · contrato vacío
+       # None/[]).
+-      - name: persistence (write → restart → read OK · auth + family + engagement + event + compliance + guest + satisfaction + communication + cultural_social + executive_dashboard)
++      # Ola 2.1-undécima: + vertical proactive_recommendation (4 tests:
++      # write-restart-read recommendation/prediction con tags/factors
++      # JSONB · suggestion/conflict/draft/cluster/pricing/insights con
++      # enums roundtrip + personalization_data/top_activities JSONB ·
++      # update dict parcial + clave desconocida ignorada · sort por
++      # score · filtros por igualdad · size derivado · status "proposed"
++      # literal · contrato vacío None/[]).
++      - name: persistence (write → restart → read OK · auth + family + engagement + event + compliance + guest + satisfaction + communication + cultural_social + executive_dashboard + proactive_recommendation)
+         run: uv run pytest tests/unit/persistence -q -p no:unraisableexception
+ 
+       # GATE DURO 5 — el gate ejecutable B0 (19 agentes · 207 tools · RBAC)
+diff --git a/club-platform-castillo_country_club/backend/alembic/versions/0011_proactive_recommendation.py b/club-platform-castillo_country_club/backend/alembic/versions/0011_proactive_recommendation.py
+new file mode 100644
+index 0000000..b9d4320
+--- /dev/null
++++ b/club-platform-castillo_country_club/backend/alembic/versions/0011_proactive_recommendation.py
+@@ -0,0 +1,222 @@
++"""Ola 2.1-undécima — 8 tablas del dominio Proactive Recommendation.
++
++Revision ID: 0011
++Revises: 0010
++Create Date: 2026-11-20
++
++Espejo 1:1 de db/orm/proactive_recommendation_orm.py
++(ProactiveRecommendationORM · ProactivePredictionORM ·
++ProactiveConflictORM · ProactiveSuggestionORM · ProactiveDraftORM ·
++ProactivePricingORM · ProactiveClusterORM · ProactiveInsightORM) —
++constraint names deterministas por la naming_convention de Base
++(pk_<table>).
++
++JSONB (postgres) con variante JSON (sqlite/dev) para los anexos del
++agregado: listas (tags · factors · shared_resources · family_ids ·
++shared_interests · key_achievements · areas_for_improvement ·
++recommendations) y dicts (personalization_data · top_activities) —
++mismo criterio que families §3.8-bis hasta executive_dashboard
++§3.8-DÉCIMA.
++
++OJO clusters: size es DERIVADO al crear (len(family_ids)) y
++avg_engagement nace 0.0 — columnas normales, jamás recalculadas
++stale (el repo nunca las muta después del create; mismo contrato
++observable que el dict del in-memory).
++
++OJO insights: status nace "proposed" LITERAL del create_* —
++columna String(32) como el resto de los enums .value.
++
++Sin índices: todos los reads del contrato cargan la tabla (chica) y
++filtran en Python EXACTO como el in-memory iteraba .values() — mismo
++orden de inserción, mismo contrato observable (criterio sin-índice
++de communication §3.8-OCTAVA).
++
++Sin tabla de dataset demo: el in-memory de proactive_recommendation
++no tiene constantes de seed — los 8 dicts nacen vacíos y solo el
++runtime del agente los puebla (mismo que executive_dashboard
++§3.8-DÉCIMA).
++
++Los enums NO son constraint CHECK: el repo guarda .value (String(32))
++y reconstruye el Pydantic enum al leer — el contrato del agente pasa
++enums; un CHECK duplicaría la validación que Pydantic ya hace en el
++borde (mismo estilo que las 10 verticales previas).
++"""
++from collections.abc import Sequence
++
++import sqlalchemy as sa
++from sqlalchemy.dialects import postgresql
++
++from club_mcp.db.orm.base import Base
++
++
++revision: str = "0011"
++down_revision: str | None = "0010"
++branch_labels: str | Sequence[str] | None = None
++depends_on: str | Sequence[str] | None = None
++
++# JSONB en postgres, JSON en sqlite (dev/suite local): misma API.
++JSONType = postgresql.JSONB().with_variant(sa.JSON(), "sqlite")
++
++
++def _mk(table: str, cols: list) -> None:
++    sa.Table(
++        table,
++        Base.metadata,
++        *[c.copy() for c in cols],
++        keep_existing=True,
++    )
++
++
++def upgrade() -> None:
++    """8 tablas del vertical proactive_recommendation."""
++    # proactive_recommendations — id uuid4().hex[:8] del _gen_id
++    _mk(
++        "proactive_recommendations",
++        [
++            sa.Column("id", sa.String(16), primary_key=True),
++            sa.Column("family_id", sa.String(16), nullable=False, server_default=""),
++            sa.Column("recommendation_type", sa.String(32), nullable=False),
++            sa.Column("title", sa.String(240), nullable=False, server_default=""),
++            sa.Column("description", sa.Text(), nullable=False, server_default=""),
++            sa.Column("priority", sa.String(32), nullable=False, server_default="medium"),
++            sa.Column("score", sa.Float(), nullable=False, server_default="0"),
++            sa.Column("reasoning", sa.Text(), nullable=False, server_default=""),
++            sa.Column("tags", JSONType, nullable=False),
++            sa.Column("created_at", sa.Text(), nullable=False, server_default=""),
++            sa.Column("updated_at", sa.Text(), nullable=False, server_default=""),
++        ],
++    )
++    # proactive_predictions — confidence enum .value
++    _mk(
++        "proactive_predictions",
++        [
++            sa.Column("id", sa.String(16), primary_key=True),
++            sa.Column("event_id", sa.String(64), nullable=False, server_default=""),
++            sa.Column("event_name", sa.String(240), nullable=False, server_default=""),
++            sa.Column("predicted_attendance", sa.Integer(), nullable=False, server_default="0"),
++            sa.Column("confidence", sa.String(32), nullable=False, server_default="medium"),
++            sa.Column("factors", JSONType, nullable=False),
++            sa.Column("similar_events_avg", sa.Integer(), nullable=False, server_default="0"),
++            sa.Column("created_at", sa.Text(), nullable=False, server_default=""),
++        ],
++    )
++    # proactive_conflicts — shared_resources JSONB
++    _mk(
++        "proactive_conflicts",
++        [
++            sa.Column("id", sa.String(16), primary_key=True),
++            sa.Column("event_a_id", sa.String(64), nullable=False, server_default=""),
++            sa.Column("event_a_name", sa.String(240), nullable=False, server_default=""),
++            sa.Column("event_b_id", sa.String(64), nullable=False, server_default=""),
++            sa.Column("event_b_name", sa.String(240), nullable=False, server_default=""),
++            sa.Column("conflict_type", sa.String(64), nullable=False, server_default=""),
++            sa.Column("severity", sa.String(32), nullable=False, server_default="medium"),
++            sa.Column("overlap_start", sa.Text(), nullable=False, server_default=""),
++            sa.Column("overlap_end", sa.Text(), nullable=False, server_default=""),
++            sa.Column("shared_resources", JSONType, nullable=False),
++            sa.Column("suggestion", sa.Text(), nullable=False, server_default=""),
++            sa.Column("created_at", sa.Text(), nullable=False, server_default=""),
++        ],
++    )
++    # proactive_suggestions — bool + status enum .value
++    _mk(
++        "proactive_suggestions",
++        [
++            sa.Column("id", sa.String(16), primary_key=True),
++            sa.Column("name", sa.String(240), nullable=False, server_default=""),
++            sa.Column("description", sa.Text(), nullable=False, server_default=""),
++            sa.Column("target_demographic", sa.String(120), nullable=False, server_default=""),
++            sa.Column("estimated_interest", sa.Float(), nullable=False, server_default="0"),
++            sa.Column("estimated_cost", sa.Float(), nullable=False, server_default="0"),
++            sa.Column("similar_clubs_offer", sa.Boolean(), nullable=False, server_default=sa.false()),
++            sa.Column("member_requests_count", sa.Integer(), nullable=False, server_default="0"),
++            sa.Column("status", sa.String(32), nullable=False, server_default="proposed"),
++            sa.Column("tags", JSONType, nullable=False),
++            sa.Column("created_at", sa.Text(), nullable=False, server_default=""),
++            sa.Column("updated_at", sa.Text(), nullable=False, server_default=""),
++        ],
++    )
++    # proactive_drafts — personalization_data JSONB
++    _mk(
++        "proactive_drafts",
++        [
++            sa.Column("id", sa.String(16), primary_key=True),
++            sa.Column("family_id", sa.String(16), nullable=False, server_default=""),
++            sa.Column("channel", sa.String(32), nullable=False, server_default=""),
++            sa.Column("subject", sa.String(240), nullable=False, server_default=""),
++            sa.Column("body", sa.Text(), nullable=False, server_default=""),
++            sa.Column("tone", sa.String(32), nullable=False, server_default="friendly"),
++            sa.Column("personalization_data", JSONType, nullable=False),
++            sa.Column("created_at", sa.Text(), nullable=False, server_default=""),
++        ],
++    )
++    # proactive_pricing — strategy enum .value
++    _mk(
++        "proactive_pricing",
++        [
++            sa.Column("id", sa.String(16), primary_key=True),
++            sa.Column("service_name", sa.String(240), nullable=False, server_default=""),
++            sa.Column("current_price", sa.Float(), nullable=False, server_default="0"),
++            sa.Column("suggested_price", sa.Float(), nullable=False, server_default="0"),
++            sa.Column("strategy", sa.String(32), nullable=False, server_default="demand_based"),
++            sa.Column("expected_revenue_change", sa.Float(), nullable=False, server_default="0"),
++            sa.Column("expected_demand_change", sa.Float(), nullable=False, server_default="0"),
++            sa.Column("reasoning", sa.Text(), nullable=False, server_default=""),
++            sa.Column("risk_level", sa.String(32), nullable=False, server_default="medium"),
++            sa.Column("status", sa.String(32), nullable=False, server_default="proposed"),
++            sa.Column("created_at", sa.Text(), nullable=False, server_default=""),
++            sa.Column("updated_at", sa.Text(), nullable=False, server_default=""),
++        ],
++    )
++    # proactive_clusters — size derivado + family_ids JSONB
++    _mk(
++        "proactive_clusters",
++        [
++            sa.Column("id", sa.String(16), primary_key=True),
++            sa.Column("name", sa.String(240), nullable=False, server_default=""),
++            sa.Column("cluster_type", sa.String(32), nullable=False),
++            sa.Column("description", sa.Text(), nullable=False, server_default=""),
++            sa.Column("family_ids", JSONType, nullable=False),
++            sa.Column("size", sa.Integer(), nullable=False, server_default="0"),
++            sa.Column("avg_engagement", sa.Float(), nullable=False, server_default="0"),
++            sa.Column("shared_interests", JSONType, nullable=False),
++            sa.Column("created_at", sa.Text(), nullable=False, server_default=""),
++        ],
++    )
++    # proactive_insights — top_activities JSONB · status "proposed" literal
++    _mk(
++        "proactive_insights",
++        [
++            sa.Column("id", sa.String(16), primary_key=True),
++            sa.Column("year", sa.Integer(), nullable=False, server_default="0"),
++            sa.Column("period", sa.String(32), nullable=False),
++            sa.Column("summary", sa.Text(), nullable=False, server_default=""),
++            sa.Column("total_members_active", sa.Integer(), nullable=False, server_default="0"),
++            sa.Column("events_held", sa.Integer(), nullable=False, server_default="0"),
++            sa.Column("avg_event_attendance", sa.Float(), nullable=False, server_default="0"),
++            sa.Column("revenue_total", sa.Float(), nullable=False, server_default="0"),
++            sa.Column("top_activities", JSONType, nullable=False),
++            sa.Column("member_satisfaction_avg", sa.Float(), nullable=False, server_default="0"),
++            sa.Column("key_achievements", JSONType, nullable=False),
++            sa.Column("areas_for_improvement", JSONType, nullable=False),
++            sa.Column("recommendations", JSONType, nullable=False),
++            sa.Column("status", sa.String(32), nullable=False, server_default="proposed"),
++            sa.Column("created_at", sa.Text(), nullable=False, server_default=""),
++            sa.Column("updated_at", sa.Text(), nullable=False, server_default=""),
++        ],
++    )
++
++
++def downgrade() -> None:
++    """8 tablas del vertical proactive_recommendation (down determinista)."""
++    for t in (
++        "proactive_insights",
++        "proactive_clusters",
++        "proactive_pricing",
++        "proactive_drafts",
++        "proactive_suggestions",
++        "proactive_conflicts",
++        "proactive_predictions",
++        "proactive_recommendations",
++    ):
++        sa.Table(t, Base.metadata).drop(checkfirst=True)
+diff --git a/club-platform-castillo_country_club/backend/src/club_mcp/bootstrap.py b/club-platform-castillo_country_club/backend/src/club_mcp/bootstrap.py
+index 60266ab..9ca6cf9 100755
+--- a/club-platform-castillo_country_club/backend/src/club_mcp/bootstrap.py
++++ b/club-platform-castillo_country_club/backend/src/club_mcp/bootstrap.py
+@@ -236,7 +236,8 @@ def build_runtime() -> Runtime:
+             "2.1-quinqua: compliance · 2.1-sexta: guest · "
+             "2.1-septima: satisfaction · 2.1-octava: communication · "
+             "2.1-nona: cultural_social · "
+-            "2.1-décima: executive_dashboard)"
++            "2.1-décima: executive_dashboard · "
++            "2.1-undécima: proactive_recommendation)"
+         )
+ 
+     def _orm_repo(key: str) -> Any | None:
+@@ -297,6 +298,12 @@ def build_runtime() -> Runtime:
+             )
+ 
+             return _ExecutiveDashboardRepoORM(_persist_engine)
++        if key == "proactive_recommendation_repo":
++            from club_mcp.db.orm.repositories.proactive_recommendation_repo import (
++                ProactiveRecommendationRepository as _ProactiveRepoORM,
++            )
++
++            return _ProactiveRepoORM(_persist_engine)
+         return None
+ 
+     def repo_for(key: str) -> Any:
+diff --git a/club-platform-castillo_country_club/backend/src/club_mcp/db/orm/__init__.py b/club-platform-castillo_country_club/backend/src/club_mcp/db/orm/__init__.py
+index 386cb9e..ff53191 100644
+--- a/club-platform-castillo_country_club/backend/src/club_mcp/db/orm/__init__.py
++++ b/club-platform-castillo_country_club/backend/src/club_mcp/db/orm/__init__.py
+@@ -1,9 +1,10 @@
+ """db.orm — persistencia real (Ola 2.1): ORM + alembic.
+ 
+-Paquete HERMANO de db.repositories (9 repos in-memory
+-restantes — Q-PER-01; 10 verticales ya migradas: auth + family +
++Paquete HERMANO de db.repositories (8 repos in-memory
++restantes — Q-PER-01; 11 verticales ya migradas: auth + family +
+ engagement + event + compliance + guest + satisfaction +
+-communication + cultural_social + executive_dashboard):
++communication + cultural_social + executive_dashboard +
++proactive_recommendation):
+ 
+     base.py      Declarative Base + naming convention determinista
+     engine.py    engine async LAZY (primer consumidor de DATABASE_URL)
+diff --git a/club-platform-castillo_country_club/backend/src/club_mcp/db/orm/proactive_recommendation_orm.py b/club-platform-castillo_country_club/backend/src/club_mcp/db/orm/proactive_recommendation_orm.py
+new file mode 100644
+index 0000000..2c61a8a
+--- /dev/null
++++ b/club-platform-castillo_country_club/backend/src/club_mcp/db/orm/proactive_recommendation_orm.py
+@@ -0,0 +1,230 @@
++"""Tablas del dominio Proactive Recommendation — Ola 2.1-undécima.
++
++Espejo 1:1 de club_mcp.models.proactive_recommendation (Pydantic).
++Las 8 entidades del repo in-memory (verificar contra
++proactive_recommendation_repo.py):
++
++    _recommendations: dict[str, dict] → proactive_recommendations
++    _predictions:     dict[str, dict] → proactive_predictions
++    _conflicts:       dict[str, dict] → proactive_conflicts
++    _suggestions:     dict[str, dict] → proactive_suggestions
++    _drafts:          dict[str, dict] → proactive_drafts
++    _pricing:         dict[str, dict] → proactive_pricing
++    _clusters:        dict[str, dict] → proactive_clusters
++    _insights:        dict[str, dict] → proactive_insights
++
++Los enums del dominio (RecommendationType · RecommendationPriority ·
++PredictionConfidence · ConflictSeverity · SuggestionStatus ·
++PricingStrategy · InsightPeriod · ClusterType) NO son constraint
++CHECK: el repo guarda .value en String(32) y reconstruye el Pydantic
++enum al leer — el contrato del agente pasa enums; un CHECK duplicaría
++la validación que Pydantic ya hace en el borde (mismo estilo que las
++10 verticales previas §3.8..§3.8-DÉCIMA).
++
++Las listas (tags · factors · shared_resources · family_ids ·
++shared_interests · key_achievements · areas_for_improvement ·
++recommendations) y los dicts (personalization_data ·
++top_activities) van a JSONB por fila: anexos del agregado, no
++entidades con identity propia — mismo criterio que families
++(§3.8-bis) hasta executive_dashboard (§3.8-DÉCIMA).
++
++IDs: el in-memory genera uuid4().hex[:8] SIN prefijo (_gen_id
++staticmethod) para TODAS las entidades; el repo ORM reproduce la
++MISMA forma. Sin excepciones custom (el in-memory devuelve None /
++listas vacías; el ORM idéntico).
++
++created_at / updated_at: el in-memory persiste ISO strings
++(datetime.now(tz=UTC).isoformat() en create) — columnas Text que
++guardan el MISMO string; roundtrip pérdida cero.
++
++OJO clusters: "size" es DERIVADO (len(family_ids) al crear) y
++"avg_engagement" nace 0.0 — el in-memory los guarda en el dict; el
++ORM los guarda como columnas normales (mismo contrato observable:
++nunca se recalculan stale, el repo nunca los muta después del
++create).
++
++OJO insights: "status" nace "proposed" literal del create_*
++(in-memory); SuggestionStatus default del modelo es PROPOSED — el
++ORM guarda .value String(32) como el resto.
++"""
++from __future__ import annotations
++
++from typing import Any
++
++from sqlalchemy import JSON, Boolean, Float, Integer, String, Text
++from sqlalchemy.dialects.postgresql import JSONB
++from sqlalchemy.orm import Mapped, mapped_column
++
++from club_mcp.db.orm.base import Base
++
++
++# JSONB en postgres, JSON en sqlite (dev/suite local): misma API.
++# (idéntico a families §3.8-bis, satisfaction §3.8-SEPTIMA,
++# communication §3.8-OCTAVA y executive_dashboard §3.8-DÉCIMA).
++JSONType = JSONB().with_variant(JSON(), "sqlite")
++
++
++class ProactiveRecommendationORM(Base):
++    """Recomendación — espejo de Recommendation (Pydantic)."""
++
++    __tablename__ = "proactive_recommendations"
++
++    id: Mapped[str] = mapped_column(String(16), primary_key=True)
++    family_id: Mapped[str] = mapped_column(String(16), nullable=False, default="")
++    recommendation_type: Mapped[str] = mapped_column(String(32), nullable=False)
++    title: Mapped[str] = mapped_column(String(240), nullable=False, default="")
++    description: Mapped[str] = mapped_column(Text, nullable=False, default="")
++    priority: Mapped[str] = mapped_column(String(32), nullable=False, default="medium")
++    score: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
++    reasoning: Mapped[str] = mapped_column(Text, nullable=False, default="")
++    tags: Mapped[list[str]] = mapped_column(JSONType, nullable=False, default=list)
++    created_at: Mapped[str] = mapped_column(Text, nullable=False, default="")
++    updated_at: Mapped[str] = mapped_column(Text, nullable=False, default="")
++
++
++class ProactivePredictionORM(Base):
++    """Predicción de asistencia — espejo de AttendancePrediction."""
++
++    __tablename__ = "proactive_predictions"
++
++    id: Mapped[str] = mapped_column(String(16), primary_key=True)
++    event_id: Mapped[str] = mapped_column(String(64), nullable=False, default="")
++    event_name: Mapped[str] = mapped_column(String(240), nullable=False, default="")
++    predicted_attendance: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
++    confidence: Mapped[str] = mapped_column(String(32), nullable=False, default="medium")
++    factors: Mapped[list[str]] = mapped_column(JSONType, nullable=False, default=list)
++    similar_events_avg: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
++    created_at: Mapped[str] = mapped_column(Text, nullable=False, default="")
++
++
++class ProactiveConflictORM(Base):
++    """Conflicto de agenda — espejo de SchedulingConflict."""
++
++    __tablename__ = "proactive_conflicts"
++
++    id: Mapped[str] = mapped_column(String(16), primary_key=True)
++    event_a_id: Mapped[str] = mapped_column(String(64), nullable=False, default="")
++    event_a_name: Mapped[str] = mapped_column(String(240), nullable=False, default="")
++    event_b_id: Mapped[str] = mapped_column(String(64), nullable=False, default="")
++    event_b_name: Mapped[str] = mapped_column(String(240), nullable=False, default="")
++    conflict_type: Mapped[str] = mapped_column(String(64), nullable=False, default="")
++    severity: Mapped[str] = mapped_column(String(32), nullable=False, default="medium")
++    overlap_start: Mapped[str] = mapped_column(Text, nullable=False, default="")
++    overlap_end: Mapped[str] = mapped_column(Text, nullable=False, default="")
++    shared_resources: Mapped[list[str]] = mapped_column(
++        JSONType, nullable=False, default=list
++    )
++    suggestion: Mapped[str] = mapped_column(Text, nullable=False, default="")
++    created_at: Mapped[str] = mapped_column(Text, nullable=False, default="")
++
++
++class ProactiveSuggestionORM(Base):
++    """Sugerencia de actividad — espejo de ActivitySuggestion."""
++
++    __tablename__ = "proactive_suggestions"
++
++    id: Mapped[str] = mapped_column(String(16), primary_key=True)
++    name: Mapped[str] = mapped_column(String(240), nullable=False, default="")
++    description: Mapped[str] = mapped_column(Text, nullable=False, default="")
++    target_demographic: Mapped[str] = mapped_column(String(120), nullable=False, default="")
++    estimated_interest: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
++    estimated_cost: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
++    similar_clubs_offer: Mapped[bool] = mapped_column(
++        Boolean, nullable=False, default=False
++    )
++    member_requests_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
++    status: Mapped[str] = mapped_column(String(32), nullable=False, default="proposed")
++    tags: Mapped[list[str]] = mapped_column(JSONType, nullable=False, default=list)
++    created_at: Mapped[str] = mapped_column(Text, nullable=False, default="")
++    updated_at: Mapped[str] = mapped_column(Text, nullable=False, default="")
++
++
++class ProactiveDraftORM(Base):
++    """Draft de comunicación — espejo de CommunicationDraft."""
++
++    __tablename__ = "proactive_drafts"
++
++    id: Mapped[str] = mapped_column(String(16), primary_key=True)
++    family_id: Mapped[str] = mapped_column(String(16), nullable=False, default="")
++    channel: Mapped[str] = mapped_column(String(32), nullable=False, default="")
++    subject: Mapped[str] = mapped_column(String(240), nullable=False, default="")
++    body: Mapped[str] = mapped_column(Text, nullable=False, default="")
++    tone: Mapped[str] = mapped_column(String(32), nullable=False, default="friendly")
++    personalization_data: Mapped[dict[str, Any]] = mapped_column(
++        JSONType, nullable=False, default=dict
++    )
++    created_at: Mapped[str] = mapped_column(Text, nullable=False, default="")
++
++
++class ProactivePricingORM(Base):
++    """Optimización de precio — espejo de PricingOptimization."""
++
++    __tablename__ = "proactive_pricing"
++
++    id: Mapped[str] = mapped_column(String(16), primary_key=True)
++    service_name: Mapped[str] = mapped_column(String(240), nullable=False, default="")
++    current_price: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
++    suggested_price: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
++    strategy: Mapped[str] = mapped_column(String(32), nullable=False, default="demand_based")
++    expected_revenue_change: Mapped[float] = mapped_column(
++        Float, nullable=False, default=0.0
++    )
++    expected_demand_change: Mapped[float] = mapped_column(
++        Float, nullable=False, default=0.0
++    )
++    reasoning: Mapped[str] = mapped_column(Text, nullable=False, default="")
++    risk_level: Mapped[str] = mapped_column(String(32), nullable=False, default="medium")
++    status: Mapped[str] = mapped_column(String(32), nullable=False, default="proposed")
++    created_at: Mapped[str] = mapped_column(Text, nullable=False, default="")
++    updated_at: Mapped[str] = mapped_column(Text, nullable=False, default="")
++
++
++class ProactiveClusterORM(Base):
++    """Cluster social — espejo de SocialCluster."""
++
++    __tablename__ = "proactive_clusters"
++
++    id: Mapped[str] = mapped_column(String(16), primary_key=True)
++    name: Mapped[str] = mapped_column(String(240), nullable=False, default="")
++    cluster_type: Mapped[str] = mapped_column(String(32), nullable=False)
++    description: Mapped[str] = mapped_column(Text, nullable=False, default="")
++    family_ids: Mapped[list[str]] = mapped_column(JSONType, nullable=False, default=list)
++    size: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
++    avg_engagement: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
++    shared_interests: Mapped[list[str]] = mapped_column(
++        JSONType, nullable=False, default=list
++    )
++    created_at: Mapped[str] = mapped_column(Text, nullable=False, default="")
++
++
++class ProactiveInsightORM(Base):
++    """Insights trimestrales — espejo de QuarterlyInsights."""
++
++    __tablename__ = "proactive_insights"
++
++    id: Mapped[str] = mapped_column(String(16), primary_key=True)
++    year: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
++    period: Mapped[str] = mapped_column(String(32), nullable=False)
++    summary: Mapped[str] = mapped_column(Text, nullable=False, default="")
++    total_members_active: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
++    events_held: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
++    avg_event_attendance: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
++    revenue_total: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
++    top_activities: Mapped[list[dict[str, Any]]] = mapped_column(
++        JSONType, nullable=False, default=list
++    )
++    member_satisfaction_avg: Mapped[float] = mapped_column(
++        Float, nullable=False, default=0.0
++    )
++    key_achievements: Mapped[list[str]] = mapped_column(
++        JSONType, nullable=False, default=list
++    )
++    areas_for_improvement: Mapped[list[str]] = mapped_column(
++        JSONType, nullable=False, default=list
++    )
++    recommendations: Mapped[list[str]] = mapped_column(
++        JSONType, nullable=False, default=list
++    )
++    status: Mapped[str] = mapped_column(String(32), nullable=False, default="proposed")
++    created_at: Mapped[str] = mapped_column(Text, nullable=False, default="")
++    updated_at: Mapped[str] = mapped_column(Text, nullable=False, default="")
+diff --git a/club-platform-castillo_country_club/backend/src/club_mcp/db/orm/repositories/proactive_recommendation_repo.py b/club-platform-castillo_country_club/backend/src/club_mcp/db/orm/repositories/proactive_recommendation_repo.py
+new file mode 100644
+index 0000000..d64cead
+--- /dev/null
++++ b/club-platform-castillo_country_club/backend/src/club_mcp/db/orm/repositories/proactive_recommendation_repo.py
+@@ -0,0 +1,792 @@
++"""ProactiveRecommendationRepository async — los 8 dicts se vuelven 8 tablas.
++
++Ola 2.1-undécima (vertical proactive_recommendation). Contrato EXACTO
++del módulo in-memory que reemplaza (club_mcp.db.repositories.
++proactive_recommendation_repo) — mismos 23 métodos, mismas firmas,
++mismos Pydantic de salida, mismo comportamiento de error (None /
++lista vacía — el in-memory no define excepciones custom y el ORM
++tampoco las inventa).
++
++La undécima es async-FIRST como engagement/guest/satisfaction/
++communication/cultural_social/executive_dashboard (drop-in total):
++el in-memory ya es 23/23 async y el agente YA awaited sus 17 call
++sites (verificado por grep — 0 privados tocados: contrato limpio).
++
++Mismas decisiones que las 10 verticales (§3.8..§3.8-DÉCIMA): engine
++por inyección · session_scope transaccional · devuelve Pydantic
++(SQLAlchemy no sube) · ids de la MISMA forma que el in-memory
++(uuid4().hex[:8] SIN prefijo, _gen_id).
++
++Semántica literal del in-memory que se preserva:
++  * create_recommendation(data: CreateRecommendation): record =
++    {id: _gen_id, **data.model_dump(), created_at=now,
++    updated_at=now} — INSERT por id; score/tags/priority vienen del
++    Create schema (enums como .value en el dict plano).
++  * list_recommendations(family_id="", recommendation_type="",
++    priority=""): filtros por igualdad EN Python sobre la tabla
++    completa (chica) — MISMO orden de inserción que iterar .values()
++    del in-memory, y luego results.sort(key=score, reverse=True)
++    (sort estable de Python: MISMO orden relativo en empates).
++  * create_prediction/create_conflict/create_draft: kwargs planos
++    → record con enums como .value (confidence/severity) y listas
++    or [] (shared_resources/personalization_data or {}).
++  * create_suggestion(data: CreateActivitySuggestion) /
++    create_pricing(data: CreatePricingOptimization): igual que
++    recommendations — **data.model_dump() + id + timestamps.
++  * update_suggestion/update_pricing/update_insights(updates:
++    dict): record.update(updates) del dict plano + updated_at=now —
++    el ORM aplica setattr por clave de columna (_UPDATABLE, id
++    intocable) + updated_at=now; clave desconocida: el dict del
++    in-memory la guardaba (Pydantic la descartaba al reconstruir);
++    el ORM la ignora — MISMO comportamiento observable.
++  * create_cluster: family_ids or [] · size=len(family_ids)
++    (DERIVADO al crear, jamás recalculado stale) ·
++    avg_engagement=0.0 literal · cluster_type .value.
++  * create_insights: status "proposed" LITERAL del in-memory (no
++    el default del modelo) · top_activities or [] · period .value.
++  * list_clusters(cluster_type="") / list_insights(year=0,
++    period="") / list_predictions() / list_drafts(family_id=""):
++    filtros por igualdad EN Python — MISMO orden de inserción.
++  * get_*: None si no existe (sin excepciones).
++"""
++from __future__ import annotations
++
++import logging
++from datetime import UTC, datetime
++from typing import TYPE_CHECKING, Any
++from uuid import uuid4
++
++from sqlalchemy import select
++
++from club_mcp.db.orm.proactive_recommendation_orm import (
++    ProactiveClusterORM,
++    ProactiveConflictORM,
++    ProactiveDraftORM,
++    ProactiveInsightORM,
++    ProactivePredictionORM,
++    ProactivePricingORM,
++    ProactiveRecommendationORM,
++    ProactiveSuggestionORM,
++)
++from club_mcp.db.orm.session import session_scope
++from club_mcp.models.proactive_recommendation import (
++    ActivitySuggestion,
++    AttendancePrediction,
++    ClusterType,
++    CommunicationDraft,
++    ConflictSeverity,
++    CreateActivitySuggestion,
++    CreatePricingOptimization,
++    CreateRecommendation,
++    InsightPeriod,
++    PredictionConfidence,
++    PricingOptimization,
++    PricingStrategy,
++    QuarterlyInsights,
++    Recommendation,
++    RecommendationPriority,
++    RecommendationType,
++    SchedulingConflict,
++    SocialCluster,
++    SuggestionStatus,
++)
++
++
++if TYPE_CHECKING:
++    from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
++
++logger = logging.getLogger(__name__)
++
++
++def _gen_id() -> str:
++    """MISMA generación que el in-memory (uuid4().hex[:8] sin prefijo)."""
++    return uuid4().hex[:8]
++
++
++def _utcnow_iso() -> str:
++    """now ISO UTC — misma fuente que el in-memory (create_*)."""
++    return datetime.now(tz=UTC).isoformat()
++
++
++def _enum_val(v: Any) -> str:
++    """Enum → .value; str pasa directo (mismo borde del in-memory)."""
++    return v.value if hasattr(v, "value") else str(v)
++
++
++# ── helpers de reconstrucción (ORM → Pydantic) ──
++
++
++def _recommendation_from_orm(r: ProactiveRecommendationORM) -> Recommendation:
++    return Recommendation(
++        id=r.id,
++        family_id=r.family_id,
++        recommendation_type=RecommendationType(r.recommendation_type),
++        title=r.title,
++        description=r.description,
++        priority=RecommendationPriority(r.priority),
++        score=r.score,
++        reasoning=r.reasoning,
++        tags=list(r.tags or []),
++        created_at=r.created_at,
++        updated_at=r.updated_at,
++    )
++
++
++def _prediction_from_orm(r: ProactivePredictionORM) -> AttendancePrediction:
++    return AttendancePrediction(
++        id=r.id,
++        event_id=r.event_id,
++        event_name=r.event_name,
++        predicted_attendance=r.predicted_attendance,
++        confidence=PredictionConfidence(r.confidence),
++        factors=list(r.factors or []),
++        similar_events_avg=r.similar_events_avg,
++        created_at=r.created_at,
++    )
++
++
++def _conflict_from_orm(r: ProactiveConflictORM) -> SchedulingConflict:
++    return SchedulingConflict(
++        id=r.id,
++        event_a_id=r.event_a_id,
++        event_a_name=r.event_a_name,
++        event_b_id=r.event_b_id,
++        event_b_name=r.event_b_name,
++        conflict_type=r.conflict_type,
++        severity=ConflictSeverity(r.severity),
++        overlap_start=r.overlap_start,
++        overlap_end=r.overlap_end,
++        shared_resources=list(r.shared_resources or []),
++        suggestion=r.suggestion,
++        created_at=r.created_at,
++    )
++
++
++def _suggestion_from_orm(r: ProactiveSuggestionORM) -> ActivitySuggestion:
++    return ActivitySuggestion(
++        id=r.id,
++        name=r.name,
++        description=r.description,
++        target_demographic=r.target_demographic,
++        estimated_interest=r.estimated_interest,
++        estimated_cost=r.estimated_cost,
++        similar_clubs_offer=r.similar_clubs_offer,
++        member_requests_count=r.member_requests_count,
++        status=SuggestionStatus(r.status),
++        tags=list(r.tags or []),
++        created_at=r.created_at,
++        updated_at=r.updated_at,
++    )
++
++
++def _draft_from_orm(r: ProactiveDraftORM) -> CommunicationDraft:
++    return CommunicationDraft(
++        id=r.id,
++        family_id=r.family_id,
++        channel=r.channel,
++        subject=r.subject,
++        body=r.body,
++        tone=r.tone,
++        personalization_data=dict(r.personalization_data or {}),
++        created_at=r.created_at,
++    )
++
++
++def _pricing_from_orm(r: ProactivePricingORM) -> PricingOptimization:
++    return PricingOptimization(
++        id=r.id,
++        service_name=r.service_name,
++        current_price=r.current_price,
++        suggested_price=r.suggested_price,
++        strategy=PricingStrategy(r.strategy),
++        expected_revenue_change=r.expected_revenue_change,
++        expected_demand_change=r.expected_demand_change,
++        reasoning=r.reasoning,
++        risk_level=r.risk_level,
++        status=SuggestionStatus(r.status),
++        created_at=r.created_at,
++        updated_at=r.updated_at,
++    )
++
++
++def _cluster_from_orm(r: ProactiveClusterORM) -> SocialCluster:
++    return SocialCluster(
++        id=r.id,
++        name=r.name,
++        cluster_type=ClusterType(r.cluster_type),
++        description=r.description,
++        family_ids=list(r.family_ids or []),
++        size=r.size,
++        avg_engagement=r.avg_engagement,
++        shared_interests=list(r.shared_interests or []),
++        created_at=r.created_at,
++    )
++
++
++def _insight_from_orm(r: ProactiveInsightORM) -> QuarterlyInsights:
++    return QuarterlyInsights(
++        id=r.id,
++        year=r.year,
++        period=InsightPeriod(r.period),
++        summary=r.summary,
++        total_members_active=r.total_members_active,
++        events_held=r.events_held,
++        avg_event_attendance=r.avg_event_attendance,
++        revenue_total=r.revenue_total,
++        top_activities=list(r.top_activities or []),
++        member_satisfaction_avg=r.member_satisfaction_avg,
++        key_achievements=list(r.key_achievements or []),
++        areas_for_improvement=list(r.areas_for_improvement or []),
++        recommendations=list(r.recommendations or []),
++        status=SuggestionStatus(r.status),
++        created_at=r.created_at,
++        updated_at=r.updated_at,
++    )
++
++
++# ── updates dict (semántica record.update del in-memory) ──
++
++_UPDATABLE: dict[str, set[str]] = {
++    "suggestion": {
++        "name", "description", "target_demographic", "estimated_interest",
++        "estimated_cost", "similar_clubs_offer", "member_requests_count",
++        "status", "tags", "created_at", "updated_at",
++    },
++    "pricing": {
++        "service_name", "current_price", "suggested_price", "strategy",
++        "expected_revenue_change", "expected_demand_change", "reasoning",
++        "risk_level", "status", "created_at", "updated_at",
++    },
++    "insights": {
++        "year", "period", "summary", "total_members_active", "events_held",
++        "avg_event_attendance", "revenue_total", "top_activities",
++        "member_satisfaction_avg", "key_achievements",
++        "areas_for_improvement", "recommendations", "status",
++        "created_at", "updated_at",
++    },
++}
++
++
++def _apply_updates(obj: Any, updates: dict[str, Any], key: str) -> None:
++    """record.update(updates) del in-memory — setattr por clave de columna.
++
++    Las claves que no calzan con una columna se ignoran (el dict del
++    in-memory las guardaba pero Pydantic las descartaba al reconstruir:
++    mismo comportamiento observable). id no se toca nunca.
++    """
++    allowed = _UPDATABLE[key]
++    for k, v in (updates or {}).items():
++        if k in allowed:
++            setattr(obj, k, v)
++
++
++async def _load_all(s: AsyncSession, cls: type[Any]) -> list[Any]:
++    return list((await s.execute(select(cls))).scalars().all())
++
++
++class ProactiveRecommendationRepository:
++    """Repo ORM async — contrato EXACTO del in-memory (23 métodos)."""
++
++    def __init__(self, engine: AsyncEngine) -> None:
++        self._engine = engine
++
++    # ── Recommendations ─────────────────────────────────────────
++
++    async def create_recommendation(
++        self, data: CreateRecommendation
++    ) -> Recommendation:
++        rec_id = _gen_id()
++        now = _utcnow_iso()
++        record: dict[str, Any] = {
++            "id": rec_id,
++            **data.model_dump(),
++            "created_at": now,
++            "updated_at": now,
++        }
++        async with session_scope(self._engine) as s:
++            s.add(
++                ProactiveRecommendationORM(
++                    id=rec_id,
++                    family_id=record["family_id"],
++                    recommendation_type=record["recommendation_type"],
++                    title=record["title"],
++                    description=record["description"],
++                    priority=record["priority"],
++                    score=record["score"],
++                    reasoning=record["reasoning"],
++                    tags=record["tags"],
++                    created_at=now,
++                    updated_at=now,
++                )
++            )
++        logger.info(
++            "[proactive_repo] Recommendation created: %s (%s)",
++            data.title, rec_id,
++        )
++        return Recommendation(**record)
++
++    async def get_recommendation(
++        self, rec_id: str
++    ) -> Recommendation | None:
++        async with session_scope(self._engine) as s:
++            r = await s.get(ProactiveRecommendationORM, rec_id)
++            if r is None:
++                return None
++            return _recommendation_from_orm(r)
++
++    async def list_recommendations(
++        self,
++        family_id: str = "",
++        recommendation_type: str = "",
++        priority: str = "",
++    ) -> list[Recommendation]:
++        # ojo: el orden de inserción ES el orden del dict in-memory
++        # y el sort por score (estable) va DESPUÉS de los filtros.
++        async with session_scope(self._engine) as s:
++            rows = await _load_all(s, ProactiveRecommendationORM)
++        results: list[dict[str, Any]] = []
++        for r in rows:
++            rec = {
++                "id": r.id,
++                "family_id": r.family_id,
++                "recommendation_type": r.recommendation_type,
++                "title": r.title,
++                "description": r.description,
++                "priority": r.priority,
++                "score": r.score,
++                "reasoning": r.reasoning,
++                "tags": list(r.tags or []),
++                "created_at": r.created_at,
++                "updated_at": r.updated_at,
++            }
++            if family_id and rec["family_id"] != family_id:
++                continue
++            if recommendation_type and rec["recommendation_type"] != recommendation_type:
++                continue
++            if priority and rec["priority"] != priority:
++                continue
++            results.append(rec)
++        results.sort(key=lambda rec: rec.get("score", 0), reverse=True)
++        return [Recommendation(**rec) for rec in results]
++
++    # ── Predictions ─────────────────────────────────────────────
++
++    async def create_prediction(
++        self,
++        event_id: str,
++        event_name: str,
++        predicted_attendance: int,
++        confidence: PredictionConfidence,
++        factors: list[str],
++        similar_events_avg: int = 0,
++    ) -> AttendancePrediction:
++        pred_id = _gen_id()
++        now = _utcnow_iso()
++        record: dict[str, Any] = {
++            "id": pred_id,
++            "event_id": event_id,
++            "event_name": event_name,
++            "predicted_attendance": predicted_attendance,
++            "confidence": _enum_val(confidence),
++            "factors": factors,
++            "similar_events_avg": similar_events_avg,
++            "created_at": now,
++        }
++        async with session_scope(self._engine) as s:
++            s.add(
++                ProactivePredictionORM(
++                    id=pred_id,
++                    event_id=event_id,
++                    event_name=event_name,
++                    predicted_attendance=predicted_attendance,
++                    confidence=record["confidence"],
++                    factors=factors,
++                    similar_events_avg=similar_events_avg,
++                    created_at=now,
++                )
++            )
++        return AttendancePrediction(**record)
++
++    async def list_predictions(self) -> list[AttendancePrediction]:
++        async with session_scope(self._engine) as s:
++            rows = await _load_all(s, ProactivePredictionORM)
++        return [_prediction_from_orm(r) for r in rows]
++
++    # ── Conflicts ───────────────────────────────────────────────
++
++    async def create_conflict(
++        self,
++        event_a_id: str,
++        event_a_name: str,
++        event_b_id: str,
++        event_b_name: str,
++        conflict_type: str,
++        severity: str,
++        overlap_start: str = "",
++        overlap_end: str = "",
++        shared_resources: list[str] | None = None,
++        suggestion: str = "",
++    ) -> SchedulingConflict:
++        conflict_id = _gen_id()
++        now = _utcnow_iso()
++        record: dict[str, Any] = {
++            "id": conflict_id,
++            "event_a_id": event_a_id,
++            "event_a_name": event_a_name,
++            "event_b_id": event_b_id,
++            "event_b_name": event_b_name,
++            "conflict_type": conflict_type,
++            "severity": severity,
++            "overlap_start": overlap_start,
++            "overlap_end": overlap_end,
++            "shared_resources": shared_resources or [],
++            "suggestion": suggestion,
++            "created_at": now,
++        }
++        async with session_scope(self._engine) as s:
++            s.add(
++                ProactiveConflictORM(
++                    id=conflict_id,
++                    event_a_id=event_a_id,
++                    event_a_name=event_a_name,
++                    event_b_id=event_b_id,
++                    event_b_name=event_b_name,
++                    conflict_type=conflict_type,
++                    severity=severity,
++                    overlap_start=overlap_start,
++                    overlap_end=overlap_end,
++                    shared_resources=shared_resources or [],
++                    suggestion=suggestion,
++                    created_at=now,
++                )
++            )
++        return SchedulingConflict(**record)
++
++    async def list_conflicts(
++        self, severity: str = ""
++    ) -> list[SchedulingConflict]:
++        async with session_scope(self._engine) as s:
++            rows = await _load_all(s, ProactiveConflictORM)
++        results = [_conflict_from_orm(r) for r in rows]
++        if severity:
++            results = [c for c in results if c.severity.value == severity]
++        return results
++
++    # ── Suggestions ─────────────────────────────────────────────
++
++    async def create_suggestion(
++        self, data: CreateActivitySuggestion
++    ) -> ActivitySuggestion:
++        sug_id = _gen_id()
++        now = _utcnow_iso()
++        record: dict[str, Any] = {
++            "id": sug_id,
++            **data.model_dump(),
++            "status": "proposed",
++            "created_at": now,
++            "updated_at": now,
++        }
++        async with session_scope(self._engine) as s:
++            s.add(
++                ProactiveSuggestionORM(
++                    id=sug_id,
++                    name=record["name"],
++                    description=record["description"],
++                    target_demographic=record["target_demographic"],
++                    estimated_interest=record["estimated_interest"],
++                    estimated_cost=record["estimated_cost"],
++                    similar_clubs_offer=record["similar_clubs_offer"],
++                    member_requests_count=record["member_requests_count"],
++                    status="proposed",
++                    tags=record["tags"],
++                    created_at=now,
++                    updated_at=now,
++                )
++            )
++        return ActivitySuggestion(**record)
++
++    async def get_suggestion(
++        self, sug_id: str
++    ) -> ActivitySuggestion | None:
++        async with session_scope(self._engine) as s:
++            r = await s.get(ProactiveSuggestionORM, sug_id)
++            if r is None:
++                return None
++            return _suggestion_from_orm(r)
++
++    async def list_suggestions(
++        self, status: str = ""
++    ) -> list[ActivitySuggestion]:
++        async with session_scope(self._engine) as s:
++            rows = await _load_all(s, ProactiveSuggestionORM)
++        results = [_suggestion_from_orm(r) for r in rows]
++        if status:
++            results = [sg for sg in results if sg.status.value == status]
++        return results
++
++    async def update_suggestion(
++        self, sug_id: str, updates: dict[str, Any]
++    ) -> ActivitySuggestion | None:
++        async with session_scope(self._engine) as s:
++            r = await s.get(ProactiveSuggestionORM, sug_id)
++            if r is None:
++                return None
++            _apply_updates(r, updates, "suggestion")
++            r.updated_at = _utcnow_iso()
++            result = _suggestion_from_orm(r)
++        return result
++
++    # ── Communication Drafts ────────────────────────────────────
++
++    async def create_draft(
++        self,
++        family_id: str,
++        channel: str,
++        subject: str,
++        body: str,
++        tone: str = "friendly",
++        personalization_data: dict[str, Any] | None = None,
++    ) -> CommunicationDraft:
++        draft_id = _gen_id()
++        now = _utcnow_iso()
++        record: dict[str, Any] = {
++            "id": draft_id,
++            "family_id": family_id,
++            "channel": channel,
++            "subject": subject,
++            "body": body,
++            "tone": tone,
++            "personalization_data": personalization_data or {},
++            "created_at": now,
++        }
++        async with session_scope(self._engine) as s:
++            s.add(
++                ProactiveDraftORM(
++                    id=draft_id,
++                    family_id=family_id,
++                    channel=channel,
++                    subject=subject,
++                    body=body,
++                    tone=tone,
++                    personalization_data=personalization_data or {},
++                    created_at=now,
++                )
++            )
++        return CommunicationDraft(**record)
++
++    async def list_drafts(
++        self, family_id: str = ""
++    ) -> list[CommunicationDraft]:
++        async with session_scope(self._engine) as s:
++            rows = await _load_all(s, ProactiveDraftORM)
++        results = [_draft_from_orm(r) for r in rows]
++        if family_id:
++            results = [d for d in results if d.family_id == family_id]
++        return results
++
++    # ── Pricing Optimization ────────────────────────────────────
++
++    async def create_pricing(
++        self, data: CreatePricingOptimization
++    ) -> PricingOptimization:
++        price_id = _gen_id()
++        now = _utcnow_iso()
++        record: dict[str, Any] = {
++            "id": price_id,
++            **data.model_dump(),
++            "status": "proposed",
++            "created_at": now,
++            "updated_at": now,
++        }
++        async with session_scope(self._engine) as s:
++            s.add(
++                ProactivePricingORM(
++                    id=price_id,
++                    service_name=record["service_name"],
++                    current_price=record["current_price"],
++                    suggested_price=record["suggested_price"],
++                    strategy=record["strategy"],
++                    expected_revenue_change=record["expected_revenue_change"],
++                    expected_demand_change=record["expected_demand_change"],
++                    reasoning=record["reasoning"],
++                    risk_level=record["risk_level"],
++                    status="proposed",
++                    created_at=now,
++                    updated_at=now,
++                )
++            )
++        return PricingOptimization(**record)
++
++    async def get_pricing(
++        self, price_id: str
++    ) -> PricingOptimization | None:
++        async with session_scope(self._engine) as s:
++            r = await s.get(ProactivePricingORM, price_id)
++            if r is None:
++                return None
++            return _pricing_from_orm(r)
++
++    async def list_pricing(
++        self, status: str = ""
++    ) -> list[PricingOptimization]:
++        async with session_scope(self._engine) as s:
++            rows = await _load_all(s, ProactivePricingORM)
++        results = [_pricing_from_orm(r) for r in rows]
++        if status:
++            results = [p for p in results if p.status.value == status]
++        return results
++
++    async def update_pricing(
++        self, price_id: str, updates: dict[str, Any]
++    ) -> PricingOptimization | None:
++        async with session_scope(self._engine) as s:
++            r = await s.get(ProactivePricingORM, price_id)
++            if r is None:
++                return None
++            _apply_updates(r, updates, "pricing")
++            r.updated_at = _utcnow_iso()
++            result = _pricing_from_orm(r)
++        return result
++
++    # ── Social Clusters ─────────────────────────────────────────
++
++    async def create_cluster(
++        self,
++        name: str,
++        cluster_type: ClusterType,
++        description: str = "",
++        family_ids: list[str] | None = None,
++        shared_interests: list[str] | None = None,
++    ) -> SocialCluster:
++        cluster_id = _gen_id()
++        now = _utcnow_iso()
++        fids = family_ids or []
++        record: dict[str, Any] = {
++            "id": cluster_id,
++            "name": name,
++            "cluster_type": _enum_val(cluster_type),
++            "description": description,
++            "family_ids": fids,
++            "size": len(fids),
++            "avg_engagement": 0.0,
++            "shared_interests": shared_interests or [],
++            "created_at": now,
++        }
++        async with session_scope(self._engine) as s:
++            s.add(
++                ProactiveClusterORM(
++                    id=cluster_id,
++                    name=name,
++                    cluster_type=record["cluster_type"],
++                    description=description,
++                    family_ids=fids,
++                    size=len(fids),
++                    avg_engagement=0.0,
++                    shared_interests=shared_interests or [],
++                    created_at=now,
++                )
++            )
++        return SocialCluster(**record)
++
++    async def list_clusters(
++        self, cluster_type: str = ""
++    ) -> list[SocialCluster]:
++        async with session_scope(self._engine) as s:
++            rows = await _load_all(s, ProactiveClusterORM)
++        results = [_cluster_from_orm(r) for r in rows]
++        if cluster_type:
++            results = [c for c in results if c.cluster_type.value == cluster_type]
++        return results
++
++    # ── Quarterly Insights ─────────────────────────────────────
++
++    async def create_insights(
++        self,
++        year: int,
++        period: str,
++        summary: str = "",
++        total_members_active: int = 0,
++        events_held: int = 0,
++        avg_event_attendance: float = 0.0,
++        revenue_total: float = 0.0,
++        top_activities: list[dict[str, Any]] | None = None,
++        member_satisfaction_avg: float = 0.0,
++        key_achievements: list[str] | None = None,
++        areas_for_improvement: list[str] | None = None,
++        recommendations: list[str] | None = None,
++    ) -> QuarterlyInsights:
++        insight_id = _gen_id()
++        now = _utcnow_iso()
++        record: dict[str, Any] = {
++            "id": insight_id,
++            "year": year,
++            "period": period,
++            "summary": summary,
++            "total_members_active": total_members_active,
++            "events_held": events_held,
++            "avg_event_attendance": avg_event_attendance,
++            "revenue_total": revenue_total,
++            "top_activities": top_activities or [],
++            "member_satisfaction_avg": member_satisfaction_avg,
++            "key_achievements": key_achievements or [],
++            "areas_for_improvement": areas_for_improvement or [],
++            "recommendations": recommendations or [],
++            "status": "proposed",
++            "created_at": now,
++            "updated_at": now,
++        }
++        async with session_scope(self._engine) as s:
++            s.add(
++                ProactiveInsightORM(
++                    id=insight_id,
++                    year=year,
++                    period=period,
++                    summary=summary,
++                    total_members_active=total_members_active,
++                    events_held=events_held,
++                    avg_event_attendance=avg_event_attendance,
++                    revenue_total=revenue_total,
++                    top_activities=top_activities or [],
++                    member_satisfaction_avg=member_satisfaction_avg,
++                    key_achievements=key_achievements or [],
++                    areas_for_improvement=areas_for_improvement or [],
++                    recommendations=recommendations or [],
++                    status="proposed",
++                    created_at=now,
++                    updated_at=now,
++                )
++            )
++        return QuarterlyInsights(**record)
++
++    async def get_insights(
++        self, insight_id: str
++    ) -> QuarterlyInsights | None:
++        async with session_scope(self._engine) as s:
++            r = await s.get(ProactiveInsightORM, insight_id)
++            if r is None:
++                return None
++            return _insight_from_orm(r)
++
++    async def list_insights(
++        self, year: int = 0, period: str = ""
++    ) -> list[QuarterlyInsights]:
++        async with session_scope(self._engine) as s:
++            rows = await _load_all(s, ProactiveInsightORM)
++        results = [_insight_from_orm(r) for r in rows]
++        if year:
++            results = [i for i in results if i.year == year]
++        if period:
++            results = [i for i in results if i.period.value == period]
++        return results
++
++    async def update_insights(
++        self, insight_id: str, updates: dict[str, Any]
++    ) -> QuarterlyInsights | None:
++        async with session_scope(self._engine) as s:
++            r = await s.get(ProactiveInsightORM, insight_id)
++            if r is None:
++                return None
++            _apply_updates(r, updates, "insights")
++            r.updated_at = _utcnow_iso()
++            result = _insight_from_orm(r)
++        return result
+diff --git a/club-platform-castillo_country_club/backend/tests/unit/persistence/test_proactive_recommendation_persistence.py b/club-platform-castillo_country_club/backend/tests/unit/persistence/test_proactive_recommendation_persistence.py
+new file mode 100644
+index 0000000..228e6b0
+--- /dev/null
++++ b/club-platform-castillo_country_club/backend/tests/unit/persistence/test_proactive_recommendation_persistence.py
+@@ -0,0 +1,363 @@
++"""Suite de persistencia Ola 2.1-undécima — gate del vertical
++proactive_recommendation:
++
++    pytest: write → restart runtime → read OK
++
++Misma mecánica de las suites family/engagement/event/compliance/guest/
++satisfaction/communication/cultural_social/executive_dashboard
++(Ola 2.1-bis/-tris/2.2/-quinqua/-sexta/-septima/-octava/-nona/
++-décima): restart REAL (engine.dispose() + engine NUEVO + sesión
++nueva) · RE-RUNNABLE (_reset_backend antes de cada test) · sqlite
++local / pgvector real en CI.
++
++Además — el gate de CONTRATO: los tests del agente
++proactive_recommendation (tests/unit/agents/
++test_proactive_recommendation_agent.py, 48 tests) corren contra el
++repo in-memory async; este archivo verifica que el repo ORM async
++cumple el mismo contrato (mismos 23 métodos · None/[] sin
++excepciones custom · listas/dicts JSONB roundtrip · enums roundtrip
++· updates parciales dict · sort por score · filtros por igualdad ·
++size derivado al crear · status "proposed" literal).
++"""
++from __future__ import annotations
++
++import os
++
++import pytest
++
++from club_mcp.db.orm.base import Base
++from club_mcp.db.orm.repositories.proactive_recommendation_repo import (
++    ProactiveRecommendationRepository as ProactiveRepoORM,
++)
++from club_mcp.db.orm.session import make_engine
++from club_mcp.models.proactive_recommendation import (
++    ClusterType,
++    CreateActivitySuggestion,
++    CreatePricingOptimization,
++    CreateRecommendation,
++    PredictionConfidence,
++)
++
++
++PG_URL = os.environ.get("CLUB_PERSISTENCE_URL", "")
++SQLITE_URL = "sqlite+aiosqlite:///_persist_proactive_recommendation.db"
++
++pytestmark = pytest.mark.asyncio
++
++
++def _backend_url() -> str:
++    """PG del service container SIEMPRE que exista; sqlite solo sin PG."""
++    if PG_URL:
++        return PG_URL
++    return SQLITE_URL
++
++
++async def _reset_backend() -> None:
++    """Re-runnable: DROP + CREATE del backend antes de cada test (Ola 2.1f)."""
++    engine = make_engine(_backend_url())
++    async with engine.begin() as conn:
++        await conn.run_sync(Base.metadata.drop_all)
++        await conn.run_sync(Base.metadata.create_all)
++    await engine.dispose()
++
++
++def _repo() -> ProactiveRepoORM:
++    return ProactiveRepoORM(make_engine(_backend_url()))
++
++
++async def _restart_repo(
++    repo: ProactiveRepoORM,
++) -> ProactiveRepoORM:
++    """Restart REAL: dispose del engine + engine nuevo + repo nuevo."""
++    await repo._engine.dispose()
++    return _repo()
++
++
++# ── test 1 · recommendations + predictions: JSONB · sort · filtros ──
++async def test_recommendations_predictions_restart() -> None:
++    await _reset_backend()
++    repo = _repo()
++
++    created_a = await repo.create_recommendation(
++        CreateRecommendation(
++            family_id="fam-001",
++            recommendation_type="activity",
++            title="Padel para los sábado",
++            description="Grupo de pádel sabatino",
++            priority="high",
++            score=0.82,
++            reasoning="Alta participación",
++            tags=["padel", "sabado"],
++        )
++    )
++    created_b = await repo.create_recommendation(
++        CreateRecommendation(
++            family_id="fam-002",
++            recommendation_type="event",
++            title="BBQ julio",
++            description="Asado familiar",
++            priority="low",
++            score=0.91,
++            reasoning="Histórico",
++            tags=["bbq"],
++        )
++    )
++    assert created_a.id and created_b.id
++    assert created_a.tags == ["padel", "sabado"]
++    assert created_a.created_at and created_a.updated_at
++
++    pred = await repo.create_prediction(
++        event_id="evt-001",
++        event_name="Torneo Interno",
++        predicted_attendance=120,
++        confidence=PredictionConfidence.HIGH,
++        factors=["weather", "school_holidays"],
++        similar_events_avg=98,
++    )
++    assert pred.confidence is PredictionConfidence.HIGH
++    assert pred.factors == ["weather", "school_holidays"]
++
++    # restart REAL: dispose + engine nuevo + repo nuevo
++    repo = await _restart_repo(repo)
++
++    # read tras restart: JSONB lists roundtrip · enums roundtrip
++    got_a = await repo.get_recommendation(created_a.id)
++    assert got_a is not None
++    assert got_a.title == "Padel para los sábado"
++    assert got_a.tags == ["padel", "sabado"]
++    assert got_a.priority.value == "high"
++    assert got_a.family_id == "fam-001"
++
++    got_pred = None
++    for p in await repo.list_predictions():
++        if p.id == pred.id:
++            got_pred = p
++    assert got_pred is not None
++    assert got_pred.predicted_attendance == 120
++    assert got_pred.confidence is PredictionConfidence.HIGH
++    assert got_pred.factors == ["weather", "school_holidays"]
++
++    # sort por score DESC (semántica literal del in-memory)
++    listed = await repo.list_recommendations()
++    assert [r.id for r in listed] == [created_b.id, created_a.id]
++
++    # filtros por igualdad
++    only_fam2 = await repo.list_recommendations(family_id="fam-002")
++    assert [r.id for r in only_fam2] == [created_b.id]
++    only_high = await repo.list_recommendations(priority="high")
++    assert [r.id for r in only_high] == [created_a.id]
++
++    # contrato vacío: None / []
++    assert await repo.get_recommendation("nope-404") is None
++
++
++# ── test 2 · suggestions: update dict parcial + filtro status ──
++async def test_suggestions_update_restart() -> None:
++    await _reset_backend()
++    repo = _repo()
++
++    sug = await repo.create_suggestion(
++        CreateActivitySuggestion(
++            name="Yoga en el jardín",
++            description="Sesiones al aire libre",
++            target_demographic="adults",
++            estimated_interest=0.77,
++            estimated_cost=150.0,
++            similar_clubs_offer=True,
++            member_requests_count=12,
++            tags=["yoga", "wellness"],
++        )
++    )
++    assert sug.status.value == "proposed"
++    assert sug.tags == ["yoga", "wellness"]
++
++    # update dict parcial: record.update(updates) + updated_at=now
++    updated = await repo.update_suggestion(
++        sug.id, {"status": "approved", "member_requests_count": 15}
++    )
++    assert updated is not None
++    assert updated.status.value == "approved"
++    assert updated.member_requests_count == 15
++    assert updated.name == "Yoga en el jardín"  # no tocado
++    assert updated.updated_at >= sug.created_at
++
++    # clave desconocida: ignorada (Pydantic la descartaba igual)
++    ghost = await repo.update_suggestion(sug.id, {"no_column": "x"})
++    assert ghost is not None
++    assert ghost.name == "Yoga en el jardín"
++
++    # restart REAL
++    repo = await _restart_repo(repo)
++
++    got = await repo.get_suggestion(sug.id)
++    assert got is not None
++    assert got.status.value == "approved"  # el update SOBREVIVIÓ
++    assert got.member_requests_count == 15
++    assert got.tags == ["yoga", "wellness"]
++    assert got.similar_clubs_offer is True
++
++    # filtro status
++    listed = await repo.list_suggestions(status="approved")
++    assert [s.id for s in listed] == [sug.id]
++
++    # update de inexistente: None (sin excepción)
++    assert await repo.update_suggestion("nope-404", {"status": "x"}) is None
++    assert await repo.get_suggestion("nope-404") is None
++
++
++# ── test 3 · conflicts + drafts + clusters: JSONB dicts/listas ──
++async def test_conflicts_drafts_clusters_restart() -> None:
++    await _reset_backend()
++    repo = _repo()
++
++    conflict = await repo.create_conflict(
++        event_a_id="evt-001",
++        event_a_name="Torneo Interno",
++        event_b_id="evt-002",
++        event_b_name="BBQ Julio",
++        conflict_type="resource",
++        severity="high",
++        overlap_start="2027-07-15T10:00:00",
++        overlap_end="2027-07-15T12:00:00",
++        shared_resources=["Cancha 1", "Sonido"],
++        suggestion="Mover BBQ a las 14:00",
++    )
++    assert conflict.severity.value == "high"
++    assert conflict.shared_resources == ["Cancha 1", "Sonido"]
++
++    draft = await repo.create_draft(
++        family_id="fam-001",
++        channel="whatsapp",
++        subject="Tu reserva",
++        body="Hola {nombre}",
++        tone="friendly",
++        personalization_data={"nombre": "Ana", "hijos": 2},
++    )
++    assert draft.personalization_data == {"nombre": "Ana", "hijos": 2}
++
++    cluster = await repo.create_cluster(
++        name="Pádel sábado",
++        cluster_type=ClusterType.ACTIVITY,
++        description="Familias del grupo sabatino",
++        family_ids=["fam-001", "fam-002", "fam-003"],
++        shared_interests=["padel", "competir"],
++    )
++    # size DERIVADO al crear (len(family_ids)) · avg_engagement 0.0
++    assert cluster.size == 3
++    assert cluster.avg_engagement == 0.0
++    assert cluster.cluster_type is ClusterType.ACTIVITY
++
++    # restart REAL
++    repo = await _restart_repo(repo)
++
++    got_conflicts = await repo.list_conflicts(severity="high")
++    assert len(got_conflicts) == 1
++    got = got_conflicts[0]
++    assert got.shared_resources == ["Cancha 1", "Sonido"]
++    assert got.suggestion == "Mover BBQ a las 14:00"
++    assert got.severity.value == "high"
++
++    got_drafts = await repo.list_drafts(family_id="fam-001")
++    assert len(got_drafts) == 1
++    assert got_drafts[0].personalization_data == {"nombre": "Ana", "hijos": 2}
++    assert got_drafts[0].tone == "friendly"
++
++    got_clusters = await repo.list_clusters(cluster_type="activity")
++    assert len(got_clusters) == 1
++    c = got_clusters[0]
++    assert c.family_ids == ["fam-001", "fam-002", "fam-003"]
++    assert c.size == 3
++    assert c.avg_engagement == 0.0
++
++    # filtros vacíos / sin match
++    assert await repo.list_conflicts(severity="low") == []
++    assert await repo.list_drafts(family_id="fam-999") == []
++    assert await repo.list_clusters(cluster_type="interest") == []
++
++
++# ── test 4 · pricing + insights: updates + status literal ──
++async def test_pricing_insights_restart() -> None:
++    await _reset_backend()
++    repo = _repo()
++
++    pricing = await repo.create_pricing(
++        CreatePricingOptimization(
++            service_name="Membresía Familiar",
++            current_price=450.0,
++            suggested_price=430.0,
++            strategy="member_tier",
++            expected_revenue_change=-0.02,
++            expected_demand_change=0.08,
++            reasoning="Churn alto en renewal",
++            risk_level="low",
++        )
++    )
++    assert pricing.status.value == "proposed"
++    assert pricing.strategy.value == "member_tier"
++
++    insights = await repo.create_insights(
++        year=2027,
++        period="Q1",
++        summary="Q1 sólido",
++        total_members_active=412,
++        events_held=23,
++        avg_event_attendance=87.5,
++        revenue_total=123456.78,
++        top_activities=[
++            {"name": "Pádel", "attendance": 210},
++            {"name": "BBQ", "attendance": 180},
++        ],
++        member_satisfaction_avg=4.6,
++        key_achievements=[" +200 socios", "Natación x2"],
++        areas_for_improvement=["Catering eventos"],
++        recommendations=["Ampliar horario piscina"],
++    )
++    # status "proposed" LITERAL del create_* del in-memory
++    assert insights.status.value == "proposed"
++    assert insights.top_activities[0]["name"] == "Pádel"
++
++    # updates parciales
++    upd_p = await repo.update_pricing(
++        pricing.id, {"status": "approved", "risk_level": "medium"}
++    )
++    assert upd_p is not None
++    assert upd_p.status.value == "approved"
++    assert upd_p.risk_level == "medium"
++    assert upd_p.current_price == 450.0
++
++    upd_i = await repo.update_insights(
++        insights.id, {"status": "under_review", "summary": "Q1 muy sólido"}
++    )
++    assert upd_i is not None
++    assert upd_i.status.value == "under_review"
++    assert upd_i.summary == "Q1 muy sólido"
++
++    # restart REAL
++    repo = await _restart_repo(repo)
++
++    got_p = await repo.get_pricing(pricing.id)
++    assert got_p is not None
++    assert got_p.status.value == "approved"  # SOBREVIVIÓ
++    assert got_p.reasoning == "Churn alto en renewal"
++
++    got_i = await repo.get_insights(insights.id)
++    assert got_i is not None
++    assert got_i.status.value == "under_review"
++    assert got_i.top_activities == [
++        {"name": "Pádel", "attendance": 210},
++        {"name": "BBQ", "attendance": 180},
++    ]
++    assert got_i.key_achievements == [" +200 socios", "Natación x2"]
++    assert got_i.year == 2027
++
++    # filtros: year/period · status
++    by_q1 = await repo.list_insights(year=2027, period="Q1")
++    assert [i.id for i in by_q1] == [insights.id]
++    by_status = await repo.list_pricing(status="approved")
++    assert [p.id for p in by_status] == [pricing.id]
++
++    # contrato vacío: None / []
++    assert await repo.get_pricing("nope-404") is None
++    assert await repo.get_insights("nope-404") is None
++    assert await repo.list_insights(year=1999) == []
++    assert await repo.list_pricing(status="zzz") == []
+-- 
+2.47.3
+

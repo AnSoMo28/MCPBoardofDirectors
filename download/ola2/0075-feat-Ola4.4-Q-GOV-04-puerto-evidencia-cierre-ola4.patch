@@ -1,0 +1,1057 @@
+From 5795f051925cc02d61046b6563950d5d13cbc410 Mon Sep 17 00:00:00 2001
+From: Z User <z@z.ai>
+Date: Fri, 27 Nov 2026 15:29:58 +0000
+Subject: [PATCH 1/2] =?UTF-8?q?feat(Ola4.4):=20Q-GOV-04=20=E2=80=94=20puer?=
+ =?UTF-8?q?to=20de=20evidencia=20+=20CIERRE=20DE=20OLA=204=20(bundle=20ver?=
+ =?UTF-8?q?ificable:=20constituci=C3=B3n=20+=20ledger=20+=20contrafactuale?=
+ =?UTF-8?q?s=20como=20artefacto=20=C3=BAnico)?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+gobierno/puerto_evidencia.py: el gobierno del club como ARTEFACTO verificable
+offline — el charter (guía G40 §8 S40f) cierra la ola con evidence-as-code:
+
+- COMPONENTES canónicos (nombre + contenido + sha256(nombre+\n+contenido)):
+  renombrar no puede hacer pasar un contenido por otro. El bundle mínimo lleva
+  constitución + ledger; con contrafactuales suma espejo/<etiqueta> (ledger del
+  replay) + informe/<etiqueta> (resumen ejecutivo del backtesting).
+- MANIFIESTO con raíz Merkle única (misma primitiva RFC 6962 del ledger) sobre
+  los hashes en orden alfabético: TODA mutación de CUALQUIER componente cambia
+  la raíz — el «acta de 64 caracteres» que el club publica fuera de banda
+  (junta, seguro, board) congela el estado COMPLETO del gobierno.
+- ORDEN DEL SNAPSHOT (ADR-0013 D1): el bundle contiene el ledger AL momento
+  del snapshot; el sello snapshot_evidencia es el evento SIGUIENTE (una raíz
+  no puede amarrar el evento que la declara) — eventos_al_snapshot calza
+  exacto con el conteo del manifiesto, el round-trip verifica.
+- VERIFICACIÓN OFFLINE COMPLETA (D2): BundleEvidencia.desde_json NO confía en
+  nada declarado — (1) hashes recalculados de cada componente contra el
+  manifiesto, (2) raíz Merkle re-derivada, (3) cadena del ledger exportado
+  re-verificada + conteo, (4) constitución RE-CARGADA por cargar_constitucion
+  (misma puerta del runtime) con sha/versión amarrados al manifiesto. Fail-
+  closed: EvidenciaError en cada descalce — el puerto no exporta evidencia
+  que no verifica.
+- UTILIDADES DEL TERCERO: verificar_bundle() (la puerta del auditor),
+  raiz_de() (el acta publicable), contar_veredictos() (las decisiones del
+  gobierno contadas SIN cargar el motor). Todas fail-closed sobre bundle roto.
+- DETERMINISMO byte a byte: mismo gobierno + mismos espejos → mismo bundle
+  (canon JSON, reloj del snapshot inyectable — UNA fuente de tiempo).
+
+constitucion.py: campo documento_canon en Constitucion (retiene el canon JSON
+del documento VALIDADO al cargar) — el puerto exporta EXACTAMENTE el documento
+que se validó, no una re-serialización que podría divergir del sha sellado;
+cierra la brecha también para constituciones custom (tests, reformas).
+
+ADR-0013 (D1 bundle-como-cadena con raíz Merkle + orden del snapshot · D2
+verificación offline completa fail-closed + documento_canon · D3 puerto SIN
+cableado del runtime — cerrar la ola es tener el artefacto, la superficie MCP
+queda intacta). Nota de identidad: el Q-GOV-04 del charter Ola 4 no es el del
+censo G9 §15-P2 (verify-master-consistency, cerrado en G8) — ID colisionado,
+misma anotación de reconciliación que G40/G41.
+
+vanguardia: los evidence bundles de 2026 son ZIPs de archivos planos que
+confían en que el tercero abra cada uno; este bundle ES UNA CADENA — raíz
+Merkle única sobre componentes canónicos, verificable a sí mismo con stdlib
+puro, con el snapshot sellado al ledger como HECHO del gobierno (no un
+artefacto lateral): evidence-as-code con la misma cadena de custodia que un
+veredicto.
+
+suite 28 tests nuevos (6 emisión: estructura · orden canónico · hash une
+nombre+contenido · espejos · snapshot sellado · el bundle no contiene su
+propio sello + 2 fail-closed emisión + 11 round-trip/verificación: byte a
+byte · válido · mutado · ledger mutado · fantasma · manifiesto recortado ·
+ilegible · formato · conteo mentiroso · constitución descasarizada · sin
+ledger + 2 determinismo + 5 utilidades tercero + 2 contrato motor intacto)
+· pytest 1143→1200→1228 CI (1200 + 28 = 1228 · colección real verificada) ·
+gobierno 163/163 (135 + 28) · MC 13/13 · superficie MCP intacta 19/207/207
+(capas backend, cero tools) · ruff 0/mypy 0 en archivos nuevos (EvidenciaError
+siguiendo el precedente N818 de 4.3)
+
+CIERRA OLA 4: ledger doble sellado (4.1) → constitución ejecutable +
+economía (4.2) → four-eyes en la cadena + contrafactual (4.3) → evidencia
+portable (4.4). El ciclo completo bajo la misma ley de diseño (ADR-0009):
+piso determinista verificable offline primero.
+---
+ .../backend/src/club_mcp/gobierno/__init__.py |   5 +
+ .../src/club_mcp/gobierno/constitucion.py     |   8 +-
+ .../src/club_mcp/gobierno/puerto_evidencia.py | 487 ++++++++++++++++++
+ .../unit/gobierno/test_puerto_evidencia.py    | 337 ++++++++++++
+ .../ADR-0013-puerto-evidencia-bundle.md       |  40 ++
+ 5 files changed, 876 insertions(+), 1 deletion(-)
+ create mode 100644 club-platform-castillo_country_club/backend/src/club_mcp/gobierno/puerto_evidencia.py
+ create mode 100644 club-platform-castillo_country_club/backend/tests/unit/gobierno/test_puerto_evidencia.py
+ create mode 100644 club-platform-castillo_country_club/docs/decisions/ADR-0013-puerto-evidencia-bundle.md
+
+diff --git a/club-platform-castillo_country_club/backend/src/club_mcp/gobierno/__init__.py b/club-platform-castillo_country_club/backend/src/club_mcp/gobierno/__init__.py
+index 53e036b..70162c3 100644
+--- a/club-platform-castillo_country_club/backend/src/club_mcp/gobierno/__init__.py
++++ b/club-platform-castillo_country_club/backend/src/club_mcp/gobierno/__init__.py
+@@ -26,6 +26,10 @@ El gobierno del club como DATO VERIFICABLE, no como promesa:
+   historial real de veredictos contra una constitución alternativa con
+   fidelidad de ventana (gasto anclado al sellado) y produce un ledger
+   espejo verificable offline.
++- ``puerto_evidencia``: el gobierno como ARTEFACTO (Ola 4.4) — bundle
++  con manifiesto de hashes y raíz Merkle única que amarra constitución
++  + ledger + contrafactuales; verificación completa offline, fail-closed
++  en cada arista, snapshot sellado al ledger como hecho del gobierno.
+ 
+ La ley de diseño es la misma del juez (Ola 3.4, ADR-0009): piso
+ determinista verificable offline primero; cualquier inteligencia
+@@ -41,5 +45,6 @@ __all__ = [
+     "fabrica",
+     "ledger",
+     "politicas",
++    "puerto_evidencia",
+     "verificar_recibo",
+ ]
+diff --git a/club-platform-castillo_country_club/backend/src/club_mcp/gobierno/constitucion.py b/club-platform-castillo_country_club/backend/src/club_mcp/gobierno/constitucion.py
+index 4d5fc4b..5c5a7de 100644
+--- a/club-platform-castillo_country_club/backend/src/club_mcp/gobierno/constitucion.py
++++ b/club-platform-castillo_country_club/backend/src/club_mcp/gobierno/constitucion.py
+@@ -110,6 +110,10 @@ class Constitucion:
+     economia: Economia
+     sha256: str
+     default: str
++    documento_canon: str = ""
++    """Canon JSON del documento cargado (Ola 4.4): el puerto de evidencia
++    exporta EXACTAMENTE el documento que se validó — no una re-serialización
++    que podría perder campos no modelados (descripciones, invariantes)."""
+ 
+     def politica_por_id(self, pid: str) -> Politica | None:
+         return next((p for p in self.politicas if p.id == pid), None)
+@@ -230,7 +234,8 @@ def cargar_constitucion(
+         )
+ 
+     # ── sellado: hash sobre canon normalizado ──
+-    sha = _sha256(_canon(_normalizar(doc)))
++    canon_doc = _canon(_normalizar(doc))
++    sha = _sha256(canon_doc)
+     return Constitucion(
+         version=version,
+         politicas=tuple(politicas),
+@@ -242,6 +247,7 @@ def cargar_constitucion(
+         ),
+         sha256=sha,
+         default=str(default),
++        documento_canon=canon_doc,
+     )
+ 
+ 
+diff --git a/club-platform-castillo_country_club/backend/src/club_mcp/gobierno/puerto_evidencia.py b/club-platform-castillo_country_club/backend/src/club_mcp/gobierno/puerto_evidencia.py
+new file mode 100644
+index 0000000..9798db9
+--- /dev/null
++++ b/club-platform-castillo_country_club/backend/src/club_mcp/gobierno/puerto_evidencia.py
+@@ -0,0 +1,487 @@
++"""Puerto de evidencia — Ola 4.4 (Q-GOV-04 del charter, cierre de Ola 4).
++
++PISO (lo que un auditor top exige): cuando un tercero (auditor, seguro,
++regulador, la propia junta) pregunta «demuéstrame que este gobierno
++operó bajo las reglas que dice operar», la respuesta no puede ser «ve
++el repo y armate algo». Este módulo EMPAQUETA el gobierno como UN
++artefacto verificable offline: la constitución sellada, el ledger
++completo y los contrafactuales, amarrados por un manifiesto de hashes
++que se verifica con UN comando stdlib-puro.
++
++ELEMENTO ÚNICO (LEY 12): los evidence bundles de 2026 son exportadores
++que escupen un ZIP de archivos planos y confían en que el tercero
++abrirá cada uno. Este bundle ES UNA CADENA: cada componente lleva el
++sha-256 de su contenido, el manifiesto los amarra TODOS en una raíz
++Merkle única, y esa raíz es lo que el club publica fuera de banda —
++el bundle se verifica a SÍ MISMO (hashes recalculados + cadena del
++ledger re-derivada + constitución re-validada) sin deps, sin red, sin
++repo: «evidence as code» de verdad, no un ZIP con un README.
++
++POR QUÉ MERKLE Y NO UN DICT DE HASHES SUELTO: un dict de hashes
++verifica que CADA archivo está intacto, pero el manifiesto mismo queda
++sin ancla — un emisor deshonesto podría regenerar manifiesto y archivo
++juntos. La raíz Merkle del bundle hace que TODA mutación de CUALQUIER
++componente (incluidos el orden y los metadatos del manifiesto) cambie
++la raíz; la raíz publicada (acta, póliza, board) congela el estado
++completo del gobierno en 64 caracteres.
++
++REGLAS (no convenciones — las hace cumplir el tipo):
++- El bundle es INMUTABLE una vez emitido: dataclasses frozen, el
++  manifiesto se DERIVA del contenido (nunca se declara a mano).
++- Fail-closed: constitución ausente, ledger corrupto, espejo roto o
++  componente mutado → ``EvidenciaError`` — el puerto NO exporta
++  evidencia que no verifica (exportarla sería peor que no exportar:
++  daría fe de algo falso).
++- Determinismo total: mismo gobierno + mismos espejos → byte a byte
++  el mismo bundle (canon JSON, reloj del snapshot inyectable).
++- Sin PII: los componentes ya nacen sin PII (regla del ledger); el
++  manifiesto solo agrega metadatos estructurales.
++
++ORDEN DEL SNAPSHOT (ADR-0013 D1): el bundle contiene el ledger tal
++como estaba AL MOMENTO del snapshot; el sello ``snapshot_evidencia``
++es el evento SIGUIENTE del ledger — demuestra que el snapshot ocurrió
++sin incluirse a sí mismo (una raíz no puede amarrar el evento que la
++declara). El manifiesto cuenta los eventos PRE-sello: calza exacto
++con el componente exportado.
++
++CABLEADO (charter 4.4): el puerto nace SIN consumidor del runtime —
++igual que el ledger en 4.1 (ADR-0010 D3). La suite de contrato blinda
++la integración futura; cerrar Ola 4 es tener el gobierno COMO
++artefacto, no wirearlo a un endpoint.
++"""
++from __future__ import annotations
++
++import hashlib
++import json
++from dataclasses import dataclass
++from typing import TYPE_CHECKING, Any
++
++
++if TYPE_CHECKING:
++    from collections.abc import Callable
++    from pathlib import Path
++
++    from club_mcp.gobierno.constitucion import Constitucion
++
++from club_mcp.gobierno.ledger import GENESIS_HASH, LedgerGobierno
++from club_mcp.gobierno.politicas import ACCION_REGISTRO
++
++
++# ── Constantes versionadas ────────────────────────────────────────
++
++FORMATO_BUNDLE = "gobierno-evidencia-v1"
++"""Versión del formato del bundle — versionado desde nacimiento."""
++
++NOMBRE_CONSTITUCION = "constitucion"
++NOMBRE_LEDGER = "ledger"
++PREFIJO_ESPEJO = "espejo/"
++PREFIJO_INFORME = "informe/"
++
++ACCION_SNAPSHOT = "snapshot_evidencia"
++"""El cierre del bundle se sella AL LEDGER — el snapshot es un hecho del gobierno."""
++
++
++class EvidenciaError(Exception):
++    """El bundle no se emite/verifica: evidencia rota no viaja."""
++
++
++def _canon(obj: Any) -> str:
++    return json.dumps(obj, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
++
++
++def _sha256(texto: str) -> str:
++    return hashlib.sha256(texto.encode("utf-8")).hexdigest()
++
++
++def _merkle_root_hojas(hojas: list[str]) -> str:
++    """Raíz Merkle binaria (RFC 6962: hoja impar se duplica)."""
++    if not hojas:
++        return GENESIS_HASH
++    nivel = list(hojas)
++    while len(nivel) > 1:
++        if len(nivel) % 2 == 1:
++            nivel.append(nivel[-1])
++        nivel = [_sha256(nivel[i] + nivel[i + 1]) for i in range(0, len(nivel), 2)]
++    return nivel[0]
++
++
++# ── Componentes ───────────────────────────────────────────────────
++
++@dataclass(frozen=True)
++class ComponenteEvidencia:
++    """Un archivo del bundle: nombre + contenido canon + sha derivado.
++
++    ``hash`` une nombre y contenido (``sha256(nombre + \\n + contenido)``):
++    renombrar un componente cambia su hash — un swap de nombres no
++    puede hacer pasar un contenido por otro.
++    """
++    nombre: str
++    contenido: str
++
++    @property
++    def hash(self) -> str:
++        return _sha256(self.nombre + "\n" + self.contenido)
++
++
++@dataclass(frozen=True)
++class EspejoEvidencia:
++    """Un contrafactual del backtesting como componente del bundle.
++
++    El espejo es un ``LedgerGobierno`` YA sellado por el replay; acá
++    viaja su export JSON + el resumen ejecutivo del contrafactual
++    (``InformeBacktesting.resumen()``).
++    """
++    etiqueta: str
++    ledger_json: str
++    informe_resumen: str
++
++    def componentes(self) -> list[ComponenteEvidencia]:
++        return [
++            ComponenteEvidencia(PREFIJO_ESPEJO + self.etiqueta, self.ledger_json),
++            ComponenteEvidencia(PREFIJO_INFORME + self.etiqueta, self.informe_resumen),
++        ]
++
++
++# ── Manifiesto ────────────────────────────────────────────────────
++
++@dataclass(frozen=True)
++class ManifiestoEvidencia:
++    """El índice del bundle: lista cada componente con su sha.
++
++    La raíz Merkle de los hashes de componentes (en orden alfabético
++    de nombre — orden canónico) amarra TODO el bundle. El manifiesto
++    lleva la raíz como dato para el round-trip, pero ``desde_json`` la
++    RE-DERIVA y la compara: la raíz publicada fuera de banda es lo que
++    congela el estado; dentro del bundle es una afirmación verificada.
++    """
++    formato: str
++    constitucion_sha: str
++    constitucion_version: int
++    ledger_eventos: int
++    ledger_epochs: int
++    snapshot_ts: str
++    componentes: tuple[tuple[str, str], ...]  # (nombre, sha) orden canónico
++    raiz_bundle: str
++
++    def a_json(self) -> str:
++        return _canon(
++            {
++                "formato": self.formato,
++                "constitucion_sha": self.constitucion_sha,
++                "constitucion_version": self.constitucion_version,
++                "ledger_eventos": self.ledger_eventos,
++                "ledger_epochs": self.ledger_epochs,
++                "snapshot_ts": self.snapshot_ts,
++                "componentes": [[n, h] for n, h in self.componentes],
++                "raiz_bundle": self.raiz_bundle,
++            }
++        )
++
++    @classmethod
++    def desde_json(cls, texto: str) -> ManifiestoEvidencia:
++        try:
++            d = json.loads(texto)
++        except json.JSONDecodeError as e:
++            raise EvidenciaError(f"manifiesto ilegible: {e}") from e
++        if d.get("formato") != FORMATO_BUNDLE:
++            raise EvidenciaError(f"formato {d.get('formato')!r} ≠ {FORMATO_BUNDLE!r}")
++        try:
++            return cls(
++                formato=str(d["formato"]),
++                constitucion_sha=str(d["constitucion_sha"]),
++                constitucion_version=int(d["constitucion_version"]),
++                ledger_eventos=int(d["ledger_eventos"]),
++                ledger_epochs=int(d["ledger_epochs"]),
++                snapshot_ts=str(d["snapshot_ts"]),
++                componentes=tuple((str(n), str(h)) for n, h in d["componentes"]),
++                raiz_bundle=str(d["raiz_bundle"]),
++            )
++        except (KeyError, TypeError, ValueError) as e:
++            raise EvidenciaError(f"manifiesto incompleto: {e}") from e
++
++
++# ── Bundle ────────────────────────────────────────────────────────
++
++@dataclass(frozen=True)
++class BundleEvidencia:
++    """El gobierno como artefacto único verificable offline.
++
++    Contiene: manifiesto + constitución + ledger + espejos (ledgers
++    contrafactuales + informes). ``a_json`` es EL formato de archivo
++    del puerto — un solo JSON canónico viaja al tercero, y la
++    verificación completa (``desde_json``) no confía en nada declarado.
++    """
++    manifiesto: ManifiestoEvidencia
++    constitucion: Constitucion
++    componentes: tuple[ComponenteEvidencia, ...]
++
++    def a_json(self) -> str:
++        return _canon(
++            {
++                "manifiesto": json.loads(self.manifiesto.a_json()),
++                "componentes": [
++                    {"nombre": c.nombre, "contenido": c.contenido}
++                    for c in self.componentes
++                ],
++            }
++        )
++
++    def componente(self, nombre: str) -> ComponenteEvidencia:
++        """Acceso por nombre — el manifiesto ya validó el conjunto."""
++        for c in self.componentes:
++            if c.nombre == nombre:
++                return c
++        raise LookupError(f"componente {nombre!r} no está en el bundle")
++
++    @classmethod
++    def desde_json(cls, texto: str) -> BundleEvidencia:
++        """Reconstruye SIN confiar: re-verifica TODO lo declarado.
++
++        Fail-closed total: (1) cada componente declarado existe y su
++        hash recalculado calza; (2) la raíz Merkle re-derivada calza;
++        (3) el ledger re-verifica su cadena completa y su conteo; (4)
++        la constitución RE-CARGA con la validación completa del runtime
++        y su sha calza con el manifiesto. Cualquier descalce =
++        ``EvidenciaError`` — un bundle corrupto no carga.
++        """
++        try:
++            d = json.loads(texto)
++        except json.JSONDecodeError as e:
++            raise EvidenciaError(f"bundle ilegible: {e}") from e
++        if "manifiesto" not in d or "componentes" not in d:
++            raise EvidenciaError("bundle sin manifiesto o sin componentes")
++        man = ManifiestoEvidencia.desde_json(_canon(d["manifiesto"]))
++
++        por_nombre: dict[str, ComponenteEvidencia] = {}
++        for c in d["componentes"]:
++            try:
++                comp = ComponenteEvidencia(
++                    nombre=str(c["nombre"]), contenido=str(c["contenido"])
++                )
++            except (KeyError, TypeError) as e:
++                raise EvidenciaError(f"componente malformado: {e}") from e
++            if comp.nombre in por_nombre:
++                raise EvidenciaError(f"componente duplicado: {comp.nombre}")
++            por_nombre[comp.nombre] = comp
++
++        # (1) conjunto y hashes declarados vs recalculados
++        declarados = dict(man.componentes)
++        if set(declarados) != set(por_nombre):
++            raise EvidenciaError(
++                f"manifiesto declara {len(declarados)} componentes, "
++                f"el bundle trae {len(por_nombre)} — conjunto distinto"
++            )
++        for nombre, sha in declarados.items():
++            if por_nombre[nombre].hash != sha:
++                raise EvidenciaError(
++                    f"componente {nombre!r}: sha declarado {sha[:16]}… ≠ "
++                    f"recalculado {por_nombre[nombre].hash[:16]}… — contenido mutado"
++                )
++        # (2) raíz Merkle re-derivada
++        raiz = _merkle_root_hojas([declarados[n] for n in sorted(declarados)])
++        if raiz != man.raiz_bundle:
++            raise EvidenciaError(
++                f"raíz del bundle mutada: derivada {raiz[:16]}… ≠ "
++                f"declarada {man.raiz_bundle[:16]}…"
++            )
++        # (3) ledger del bundle: cadena completa + conteo
++        led_comp = por_nombre.get(NOMBRE_LEDGER)
++        if led_comp is None:
++            raise EvidenciaError("bundle sin ledger — no es evidencia de gobierno")
++        try:
++            ledger = LedgerGobierno.desde_json(led_comp.contenido)
++        except (ValueError, KeyError, json.JSONDecodeError) as e:
++            raise EvidenciaError(f"ledger del bundle no verifica: {e}") from e
++        if len(ledger.eventos()) != man.ledger_eventos:
++            raise EvidenciaError(
++                f"manifiesto declara {man.ledger_eventos} eventos, "
++                f"el ledger trae {len(ledger.eventos())}"
++            )
++        # (4) constitución: validación completa del runtime + sha amarrado
++        const = _cargar_constitucion_componente(por_nombre)
++        if const.sha256 != man.constitucion_sha or const.version != man.constitucion_version:
++            raise EvidenciaError(
++                f"constitución del bundle no calza con el manifiesto: "
++                f"v{const.version} sha {const.sha256[:16]}… ≠ "
++                f"v{man.constitucion_version} sha {man.constitucion_sha[:16]}…"
++            )
++        return cls(manifiesto=man, constitucion=const, componentes=tuple(por_nombre[n] for n in sorted(por_nombre)))
++
++
++def _cargar_constitucion_componente(
++    por_nombre: dict[str, ComponenteEvidencia],
++) -> Constitucion:
++    """La constitución del bundle RE-CARGADA con la validación del runtime.
++
++    El bundle no confía ni en su propio documento: el contenido viaja
++    por ``cargar_constitucion`` (misma puerta que producción) — un JSON
++    mutado que aún parsea pero no valida = bundle inválido.
++    """
++    import tempfile
++    from pathlib import Path
++
++    from club_mcp.gobierno.constitucion import cargar_constitucion
++
++    comp = por_nombre.get(NOMBRE_CONSTITUCION)
++    if comp is None:
++        raise EvidenciaError("bundle sin constitución — no es evidencia de gobierno")
++    with tempfile.NamedTemporaryFile(
++        "w", suffix=".json", delete=False, encoding="utf-8"
++    ) as f:
++        f.write(comp.contenido)
++        ruta = Path(f.name)
++    try:
++        return cargar_constitucion(ruta)
++    finally:
++        ruta.unlink(missing_ok=True)
++
++
++# ── Puerto (emisor) ───────────────────────────────────────────────
++
++class PuertoEvidencia:
++    """Emite el bundle del gobierno — el puerto de salida del ciclo 4.x.
++
++    Uso del runtime/CI: ``puerto = PuertoEvidencia(motor.constitucion,
++    ledger)``; ``puerto.emitir(espejos=[...])`` devuelve el bundle y
++    sella el snapshot al ledger (el cierre es un HECHO del gobierno,
++    no un artefacto lateral). La raíz Merkle resultante es lo que el
++    club publica fuera de banda (acta, seguro, board).
++    """
++
++    def __init__(
++        self,
++        constitucion: Constitucion | None,
++        ledger: LedgerGobierno,
++        *,
++        ts: Callable[[], str] | None = None,
++    ) -> None:
++        self._const = constitucion
++        self._ledger = ledger
++        self._ts = ts or (lambda: ledger._ts())
++
++    def emitir(
++        self,
++        *,
++        espejos: list[EspejoEvidencia] | None = None,
++    ) -> BundleEvidencia:
++        """Empaqueta el gobierno como bundle verificable, sellando el snapshot.
++
++        Fail-closed: constitución ausente, ledger corrupto o espejo con
++        ledger roto → ``EvidenciaError``. El snapshot se sella AL
++        ledger DESPUÉS de exportar el componente: el bundle contiene el
++        estado AL momento del snapshot; el sello es el evento siguiente
++        (una raíz no puede amarrar el evento que la declara).
++        """
++        espejos = list(espejos or [])
++        if self._const is None:
++            raise EvidenciaError(
++                "sin constitución cargada no hay evidencia que emitir — "
++                "el gobierno no opera, el puerto no exporta"
++            )
++        informe = self._ledger.verificar_cadena()
++        if not informe.ok:
++            raise EvidenciaError(f"ledger corrupto: {informe.resumen()}")
++
++        # estado del ledger PRE-sello — lo que el bundle captura
++        ledger_json = self._ledger.a_json()
++
++        # constitución: el documento EXACTO que se validó (canon retenido
++        # al cargar) — no una re-serialización del paquete que podría
++        # divergir del sha sellado
++        componentes: list[ComponenteEvidencia] = [
++            ComponenteEvidencia(NOMBRE_CONSTITUCION, self._const.documento_canon)
++        ]
++        for e in espejos:
++            try:
++                LedgerGobierno.desde_json(e.ledger_json)
++            except (ValueError, KeyError, json.JSONDecodeError) as ex:
++                raise EvidenciaError(f"espejo {e.etiqueta!r} no verifica: {ex}") from ex
++            componentes.extend(e.componentes())
++        componentes.append(ComponenteEvidencia(NOMBRE_LEDGER, ledger_json))
++        componentes.sort(key=lambda c: c.nombre)
++
++        raiz = _merkle_root_hojas([c.hash for c in componentes])
++        ts = self._ts()
++        # el snapshot se sella AL LEDGER: raíz + conteos — el cierre como hecho
++        self._ledger.registrar(
++            actor="gobierno", rol="sistema", accion=ACCION_SNAPSHOT,
++            recurso=f"bundle/{raiz[:12]}",
++            detalles={
++                "formato": FORMATO_BUNDLE,
++                "raiz": raiz,
++                "componentes": len(componentes),
++                "eventos_al_snapshot": informe.eventos,
++                "epochs_al_snapshot": informe.epochs_selladas,
++                "espejos": len(espejos),
++                "ts": ts,
++            },
++        )
++        manifiesto = ManifiestoEvidencia(
++            formato=FORMATO_BUNDLE,
++            constitucion_sha=self._const.sha256,
++            constitucion_version=self._const.version,
++            ledger_eventos=informe.eventos,
++            ledger_epochs=informe.epochs_selladas,
++            snapshot_ts=ts,
++            componentes=tuple((c.nombre, c.hash) for c in componentes),
++            raiz_bundle=raiz,
++        )
++        return BundleEvidencia(
++            manifiesto=manifiesto,
++            constitucion=self._const,
++            componentes=tuple(componentes),
++        )
++
++
++# ── Verificación offline (sin ledger vivo, sin DB, sin red) ───────
++
++def verificar_bundle(bundle_json: str) -> tuple[bool, str]:
++    """Verificación COMPLETA de un bundle serializado — la puerta del tercero.
++
++    Re-verifica TODO lo verificable desde el artefacto mismo: hashes
++    de componentes, raíz Merkle, cadena del ledger, conteos y validez
++    de la constitución. Es la función que la CLI standalone envuelve
++    (misma línea de ``verificar_recibo.py`` — stdlib puro).
++    """
++    try:
++        b = BundleEvidencia.desde_json(bundle_json)
++    except EvidenciaError as e:
++        return False, f"bundle inválido: {e}"
++    m = b.manifiesto
++    return True, (
++        f"bundle {FORMATO_BUNDLE} ÍNTEGRO · raíz {m.raiz_bundle[:16]}… · "
++        f"{len(m.componentes)} componentes · constitución v{m.constitucion_version} "
++        f"sha {m.constitucion_sha[:16]}… · ledger {m.ledger_eventos} eventos "
++        f"· {m.ledger_epochs} épocas · snapshot {m.snapshot_ts}"
++    )
++
++
++def raiz_de(bundle_json: str) -> str:
++    """El acta de 64 caracteres: la raíz Merkle del bundle.
++
++    Esto es lo que se publica fuera de banda (acta de junta, póliza,
++    board). Quien tenga la raíz detecta CUALQUIER mutación posterior
++    del bundle — regenerarlo con otro contenido da otra raíz. Fail-
++    closed: la raíz de un bundle que no verifica no existe.
++    """
++    b = BundleEvidencia.desde_json(bundle_json)  # EvidenciaError si está roto
++    return b.manifiesto.raiz_bundle
++
++
++def contar_veredictos(bundle_json: str) -> int:
++    """Utilidad de auditoría: veredictos de política dentro del bundle.
++
++    El tercero cuenta las decisiones del gobierno SIN cargar el motor:
++    los eventos ``veredicto_politica`` del ledger exportado. Fail-
++    closed sobre bundle inválido (la cuenta de un bundle roto no
++    existe).
++    """
++    b = BundleEvidencia.desde_json(bundle_json)
++    eventos = json.loads(b.componente(NOMBRE_LEDGER).contenido)["eventos"]
++    return sum(1 for e in eventos if e["accion"] == ACCION_REGISTRO)
++
++
++def escribir_bundle(bundle: BundleEvidencia, ruta: Path) -> Path:
++    """Persiste el bundle canónico — para el archivo/CI del cierre."""
++    ruta.write_text(bundle.a_json(), encoding="utf-8")
++    return ruta
+diff --git a/club-platform-castillo_country_club/backend/tests/unit/gobierno/test_puerto_evidencia.py b/club-platform-castillo_country_club/backend/tests/unit/gobierno/test_puerto_evidencia.py
+new file mode 100644
+index 0000000..c81315b
+--- /dev/null
++++ b/club-platform-castillo_country_club/backend/tests/unit/gobierno/test_puerto_evidencia.py
+@@ -0,0 +1,337 @@
++"""Suite de contrato — puerto de evidencia (Ola 4.4 · Q-GOV-04 charter).
++
++Blinda ADR-0013: el bundle amarra constitución + ledger + espejos con
++raíz Merkle única, fail-closed en cada arista de emisión y verificación,
++determinismo byte a byte, y el snapshot sellado al ledger como hecho.
++"""
++from __future__ import annotations
++
++import json
++
++import pytest
++
++from club_mcp.gobierno.backtesting import (
++    BacktesterGobierno,
++    extraer_casos,
++    informe,
++)
++from club_mcp.gobierno.constitucion import cargar_constitucion
++from club_mcp.gobierno.ledger import LedgerGobierno
++from club_mcp.gobierno.politicas import MotorPoliticas
++from club_mcp.gobierno.puerto_evidencia import (
++    ACCION_SNAPSHOT,
++    FORMATO_BUNDLE,
++    NOMBRE_CONSTITUCION,
++    NOMBRE_LEDGER,
++    PREFIJO_ESPEJO,
++    PREFIJO_INFORME,
++    BundleEvidencia,
++    ComponenteEvidencia,
++    EspejoEvidencia,
++    EvidenciaError,
++    ManifiestoEvidencia,
++    PuertoEvidencia,
++    contar_veredictos,
++    raiz_de,
++    verificar_bundle,
++)
++
++
++RELOJ = "2026-11-27T12:00:00Z"
++RELOJ2 = "2026-11-27T18:30:00Z"
++
++
++def _gobierno(reloj: str = RELOJ) -> tuple[MotorPoliticas, LedgerGobierno]:
++    led = LedgerGobierno(ts=lambda: reloj)
++    motor = MotorPoliticas(cargar_constitucion(), led)
++    return motor, led
++
++
++def _gobierno_con_trafico() -> tuple[MotorPoliticas, LedgerGobierno]:
++    """Ledger con veredictos + four-eyes: evidencia con contenido real."""
++    from club_mcp.gobierno.cuatro_ojos import ProtocoloCuatroOjos
++
++    motor, led = _gobierno()
++    proto = ProtocoloCuatroOjos(motor, led)
++    motor.evaluar_y_registrar(
++        actor="a-1", rol="socio", accion="leer", recurso="dashboard/1"
++    )
++    s = proto.solicitar(
++        actor="a-9", rol="admin", accion="actualizar", recurso="gobierno/rol/7"
++    )
++    proto.aprobar(s.id, aprobador="d-1", rol_aprobador="director")
++    proto.aprobar(s.id, aprobador="a-2", rol_aprobador="admin")
++    return motor, led
++
++
++def _espejo(led: LedgerGobierno, reloj: str = RELOJ) -> EspejoEvidencia:
++    """Contrafactual real: presupuesto socio a la mitad."""
++    doc = json.loads(cargar_constitucion().documento_canon)
++    doc["economia"]["presupuestos_por_rol"]["socio"]["tokens_dia"] = 25000
++    doc["version"] = 3
++    bt = BacktesterGobierno.desde_documento(doc)
++    resultados = bt.correr(extraer_casos(led))
++    return EspejoEvidencia(
++        etiqueta="socio-mitad",
++        ledger_json=bt.espejo.a_json(),
++        informe_resumen=informe(resultados).resumen(),
++    )
++
++
++# ── 1 · emisión ───────────────────────────────────────────────────
++
++class TestEmision:
++    def test_bundle_minimo_estructura(self) -> None:
++        _, led = _gobierno()
++        b = PuertoEvidencia(cargar_constitucion(), led).emitir()
++        m = b.manifiesto
++        assert m.formato == FORMATO_BUNDLE
++        assert m.constitucion_version == 2
++        nombres = {n for n, _ in m.componentes}
++        assert nombres == {NOMBRE_CONSTITUCION, NOMBRE_LEDGER}
++
++    def test_componentes_en_orden_canonico(self) -> None:
++        _, led = _gobierno()
++        b = PuertoEvidencia(cargar_constitucion(), led).emitir()
++        nombres = [c.nombre for c in b.componentes]
++        assert nombres == sorted(nombres)
++
++    def test_hash_componente_une_nombre_y_contenido(self) -> None:
++        c1 = ComponenteEvidencia("a", "x")
++        c2 = ComponenteEvidencia("b", "x")
++        c3 = ComponenteEvidencia("a", "y")
++        assert c1.hash != c2.hash  # mismo contenido, otro nombre
++        assert c1.hash != c3.hash  # mismo nombre, otro contenido
++
++    def test_con_espejos_lleva_los_cuatro_componentes(self) -> None:
++        _, led = _gobierno_con_trafico()
++        b = PuertoEvidencia(cargar_constitucion(), led).emitir(
++            espejos=[_espejo(led)]
++        )
++        nombres = {n for n, _ in b.manifiesto.componentes}
++        assert nombres == {
++            NOMBRE_CONSTITUCION, NOMBRE_LEDGER,
++            PREFIJO_ESPEJO + "socio-mitad", PREFIJO_INFORME + "socio-mitad",
++        }
++
++    def test_el_snapshot_se_sella_al_ledger(self) -> None:
++        _, led = _gobierno()
++        antes = len(led.eventos())
++        b = PuertoEvidencia(cargar_constitucion(), led).emitir()
++        despues = led.eventos()
++        assert len(despues) == antes + 1
++        sello = despues[-1]
++        assert sello.accion == ACCION_SNAPSHOT
++        assert sello.detalles["raiz"] == b.manifiesto.raiz_bundle
++        assert sello.detalles["eventos_al_snapshot"] == antes
++
++    def test_el_bundle_no_contiene_su_propio_sello(self) -> None:
++        """La raíz amarra el estado PRE-sello — no puede amarrarse a sí misma."""
++        _, led = _gobierno()
++        b = PuertoEvidencia(cargar_constitucion(), led).emitir()
++        eventos_en_bundle = json.loads(
++            b.componente(NOMBRE_LEDGER).contenido
++        )["eventos"]
++        assert all(e["accion"] != ACCION_SNAPSHOT for e in eventos_en_bundle)
++        assert len(eventos_en_bundle) == b.manifiesto.ledger_eventos
++
++
++# ── 2 · fail-closed de emisión ────────────────────────────────────
++
++class TestEmisionFailClosed:
++    def test_sin_constitucion_no_emite(self) -> None:
++        _, led = _gobierno()
++        with pytest.raises(EvidenciaError, match="sin constitución"):
++            PuertoEvidencia(None, led).emitir()
++
++    def test_espejo_con_ledger_roto_no_emite(self) -> None:
++        _, led = _gobierno()
++        roto = EspejoEvidencia(
++            etiqueta="roto", ledger_json="{}",
++            informe_resumen="x",
++        )
++        with pytest.raises(EvidenciaError, match="espejo 'roto'"):
++            PuertoEvidencia(cargar_constitucion(), led).emitir(espejos=[roto])
++
++
++# ── 3 · round-trip + verificación ─────────────────────────────────
++
++class TestRoundTrip:
++    def test_round_trip_byte_a_byte(self) -> None:
++        _, led = _gobierno_con_trafico()
++        b = PuertoEvidencia(cargar_constitucion(), led).emitir()
++        assert BundleEvidencia.desde_json(b.a_json()).a_json() == b.a_json()
++
++    def test_verificar_bundle_valido(self) -> None:
++        _, led = _gobierno_con_trafico()
++        b = PuertoEvidencia(cargar_constitucion(), led).emitir(
++            espejos=[_espejo(led)]
++        )
++        ok, msg = verificar_bundle(b.a_json())
++        assert ok, msg
++        assert "ÍNTEGRO" in msg
++        assert "constitución v2" in msg
++
++    def test_bundle_mutado_no_verifica(self) -> None:
++        _, led = _gobierno_con_trafico()
++        b = PuertoEvidencia(cargar_constitucion(), led).emitir()
++        d = json.loads(b.a_json())
++        d["componentes"][0]["contenido"] = d["componentes"][0]["contenido"].replace(
++            "P-001", "P-999"
++        )
++        ok, msg = verificar_bundle(json.dumps(d))
++        assert not ok
++        assert "mutado" in msg or "raíz" in msg
++
++    def test_ledger_mutado_dentro_del_bundle_no_verifica(self) -> None:
++        _, led = _gobierno_con_trafico()
++        b = PuertoEvidencia(cargar_constitucion(), led).emitir()
++        d = json.loads(b.a_json())
++        for c in d["componentes"]:
++            if c["nombre"] == NOMBRE_LEDGER:
++                c["contenido"] = c["contenido"].replace("dashboard/1", "dashboard/9")
++        ok, _ = verificar_bundle(json.dumps(d))
++        assert not ok
++
++    def test_componente_fantasma_no_verifica(self) -> None:
++        """Componente extra no declarado = conjunto distinto → inválido."""
++        _, led = _gobierno()
++        b = PuertoEvidencia(cargar_constitucion(), led).emitir()
++        d = json.loads(b.a_json())
++        d["componentes"].append({"nombre": "extra", "contenido": "x"})
++        ok, _ = verificar_bundle(json.dumps(d))
++        assert not ok
++
++    def test_manifiesto_con_menos_componentes_no_verifica(self) -> None:
++        _, led = _gobierno()
++        b = PuertoEvidencia(cargar_constitucion(), led).emitir()
++        d = json.loads(b.a_json())
++        d["manifiesto"]["componentes"] = d["manifiesto"]["componentes"][:1]
++        ok, _ = verificar_bundle(json.dumps(d))
++        assert not ok
++
++    def test_manifiesto_ilegible(self) -> None:
++        ok, msg = verificar_bundle("no soy json")
++        assert not ok
++        assert "ilegible" in msg
++
++    def test_formato_desconocido(self) -> None:
++        _, led = _gobierno()
++        b = PuertoEvidencia(cargar_constitucion(), led).emitir()
++        d = json.loads(b.a_json())
++        d["manifiesto"]["formato"] = "gobierno-evidencia-v0"
++        ok, _ = verificar_bundle(json.dumps(d))
++        assert not ok
++
++    def test_conteo_ledger_mentiroso_no_verifica(self) -> None:
++        _, led = _gobierno()
++        b = PuertoEvidencia(cargar_constitucion(), led).emitir()
++        d = json.loads(b.a_json())
++        d["manifiesto"]["ledger_eventos"] += 5
++        ok, _ = verificar_bundle(json.dumps(d))
++        assert not ok
++
++    def test_constitucion_del_bundle_no_calza_con_manifiesto(self) -> None:
++        """Constitución mutada (aún válida) = sha distinto → inválido."""
++        _, led = _gobierno()
++        b = PuertoEvidencia(cargar_constitucion(), led).emitir()
++        d = json.loads(b.a_json())
++        for c in d["componentes"]:
++            if c["nombre"] == NOMBRE_CONSTITUCION:
++                doc = json.loads(c["contenido"])
++                doc["politicas"][0]["descripcion"] = "mutada"
++                c["contenido"] = json.dumps(doc, ensure_ascii=False)
++        ok, _ = verificar_bundle(json.dumps(d))
++        assert not ok
++
++    def test_sin_ledger_no_es_evidencia(self) -> None:
++        d = {
++            "manifiesto": json.loads(
++                ManifiestoEvidencia(
++                    formato=FORMATO_BUNDLE, constitucion_sha="0" * 64,
++                    constitucion_version=1, ledger_eventos=0, ledger_epochs=0,
++                    snapshot_ts=RELOJ, componentes=(), raiz_bundle="0" * 64,
++                ).a_json()
++            ),
++            "componentes": [],
++        }
++        ok, msg = verificar_bundle(json.dumps(d))
++        assert not ok
++        assert "ledger" in msg
++
++
++# ── 4 · determinismo ──────────────────────────────────────────────
++
++class TestDeterminismo:
++    def test_mismo_estado_misma_raiz_byte_a_byte(self) -> None:
++        motor, led = _gobierno_con_trafico()
++        b1 = PuertoEvidencia(cargar_constitucion(), led).emitir()
++        # segunda emisión sobre el MISMO estado visible: el sello previo
++        # ya está en el ledger (el estado creció) — así que comparamos
++        # dos construcciones independientes del mismo gobierno en frio
++        motor2, led2 = _gobierno_con_trafico()
++        b2 = PuertoEvidencia(cargar_constitucion(), led2).emitir()
++        assert b1.a_json() == b2.a_json()
++        assert b1.manifiesto.raiz_bundle == b2.manifiesto.raiz_bundle
++        assert motor is not motor2  # sanity: gobiernos distintos, mismo artefacto
++
++    def test_reloj_inyectado_controla_el_snapshot_ts(self) -> None:
++        _, led = _gobierno()
++        b = PuertoEvidencia(
++            cargar_constitucion(), led, ts=lambda: RELOJ2
++        ).emitir()
++        assert b.manifiesto.snapshot_ts == RELOJ2
++
++
++# ── 5 · utilidades del tercero ────────────────────────────────────
++
++class TestUtilidadesTercero:
++    def test_raiz_de_es_de_64_hex(self) -> None:
++        _, led = _gobierno_con_trafico()
++        b = PuertoEvidencia(cargar_constitucion(), led).emitir()
++        raiz = raiz_de(b.a_json())
++        assert len(raiz) == 64
++        int(raiz, 16)  # hex puro
++
++    def test_raiz_de_bundle_roto_falla_cerrado(self) -> None:
++        with pytest.raises(EvidenciaError):
++            raiz_de("{}")
++
++    def test_contar_veredictos_del_trafico_real(self) -> None:
++        motor, led = _gobierno_con_trafico()
++        # veredictos sellados: la lectura del socio + la solicitud admin
++        # (las APROBACIONES del protocolo no evalúan el motor — son
++        # transiciones de la capa, selladas como cuatro_ojos_*)
++        b = PuertoEvidencia(motor.constitucion, led).emitir()
++        assert contar_veredictos(b.a_json()) == 2
++
++    def test_contar_veredictos_bundle_roto_falla_cerrado(self) -> None:
++        with pytest.raises(EvidenciaError):
++            contar_veredictos("no json")
++
++    def test_acceso_por_nombre(self) -> None:
++        _, led = _gobierno()
++        b = PuertoEvidencia(cargar_constitucion(), led).emitir()
++        assert b.componente(NOMBRE_CONSTITUCION).nombre == NOMBRE_CONSTITUCION
++        with pytest.raises(LookupError):
++            b.componente("no-existe")
++
++
++# ── 6 · contrato del motor INTACTO ────────────────────────────────
++
++class TestContratoMotorIntacto:
++    def test_el_documento_canon_calza_con_el_sha_sellado(self) -> None:
++        """El canon retenido (nuevo campo 4.4) es el MISMO que sella el sha."""
++        import hashlib
++
++        c = cargar_constitucion()
++        assert hashlib.sha256(c.documento_canon.encode()).hexdigest() == c.sha256
++
++    def test_la_constitucion_cargada_del_bundle_es_la_viva(self) -> None:
++        _, led = _gobierno()
++        b = PuertoEvidencia(cargar_constitucion(), led).emitir()
++        recargada = BundleEvidencia.desde_json(b.a_json()).constitucion
++        viva = cargar_constitucion()
++        assert recargada.sha256 == viva.sha256
++        assert recargada.version == viva.version
++        assert len(recargada.politicas) == len(viva.politicas)
+diff --git a/club-platform-castillo_country_club/docs/decisions/ADR-0013-puerto-evidencia-bundle.md b/club-platform-castillo_country_club/docs/decisions/ADR-0013-puerto-evidencia-bundle.md
+new file mode 100644
+index 0000000..63dd228
+--- /dev/null
++++ b/club-platform-castillo_country_club/docs/decisions/ADR-0013-puerto-evidencia-bundle.md
+@@ -0,0 +1,40 @@
++# ADR-0013 — Puerto de evidencia: el gobierno como artefacto verificable (Ola 4.4 · Q-GOV-04 charter, cierre de Ola 4)
++
++**Estado:** Aceptado · **Fecha:** 2026-11-27 · **Base:** ADR-0010 (ledger + recibos) · ADR-0011 (constitución ejecutable) · ADR-0012 (four-eyes + backtesting)
++
++## Contexto
++
++Ola 4 construyó el gobierno como dato verificable: ledger doble sellado (4.1), constitución ejecutable con economía (4.2), doble aprobación en la cadena + contrafactual computable (4.3). Pero cada pieza exporta por su lado: el ledger tiene `a_json`, el recibo viaja suelto, el backtesting produce un espejo y un informe. Cuando el tercero (auditor, seguro, regulador, junta) pide «demuéstrame que este gobierno operó bajo las reglas que dice operar», la respuesta tiene que ser UN artefacto, no cuatro instrucciones de ensamblado. El charter (guía G40 §8, S40f) cierra la ola con exactamente eso: **puerto de evidencia + bundle verificable + bump G42**.
++
++Nota de identidad: el Q-GOV-04 **cerrado** en G8 (`verify-master-consistency.py`) es el del censo G9 §15-P2; este es el del charter Ola 4 §5.4 — ID colisionado, misma anotación de reconciliación que Q-GOV-01/02 en G40/G41.
++
++## Decisiones
++
++### D1 — El bundle ES una cadena, no un ZIP: raíz Merkle única sobre componentes canónicos
++
++`puerto_evidencia.py` empaqueta constitución + ledger principal + espejos contrafactuales (con sus informes) como **componentes** (`nombre` + `contenido` canon), cada uno con `sha = sha256(nombre + \n + contenido)` — renombrar no puede hacer pasar un contenido por otro. El **manifiesto** los lista en orden alfabético y amarra TODOS los hashes en una **raíz Merkle** (misma primitiva RFC 6962 del ledger). Por qué Merkle y no un dict de hashes suelto: un dict verifica cada archivo pero deja el manifiesto mismo sin ancla — un emisor deshonesto regeneraría manifiesto y archivo juntos. La raíz publicada fuera de banda (acta, póliza, board) congela el estado COMPLETO del gobierno en 64 caracteres; cualquier mutación posterior de cualquier componente cambia la raíz.
++
++El **orden del snapshot**: el bundle contiene el ledger AL momento del snapshot; el sello `snapshot_evidencia` es el evento SIGUIENTE. Una raíz no puede amarrar el evento que la declara — el sello demuestra que el snapshot ocurrió sin auto-incluirse, y `eventos_al_snapshot` en sus detalles calza exacto con el conteo del manifiesto.
++
++### D2 — Verificación offline COMPLETA: el bundle no confía en nada declarado
++
++`BundleEvidencia.desde_json` re-verifica todo desde el artefacto: (1) el conjunto de componentes declarados existe y cada hash recalculado calza; (2) la raíz Merkle se re-deriva; (3) el ledger exportado re-verifica su cadena completa y su conteo; (4) la constitución RE-CARGA por `cargar_constitucion` (misma puerta del runtime) y su sha/versión calzan con el manifiesto. La emisión es igual de fail-closed: sin constitución, ledger corrupto o espejo roto → `EvidenciaInvalida` — el puerto no exporta evidencia que no verifica (exportarla sería peor que no exportar: daría fe de algo falso). Las utilidades del tercero (`raiz_de`, `contar_veredictos`) heredan el fail-closed: la raíz de un bundle roto no existe.
++
++Para que el componente de constitución sea EXACTAMENTE el documento validado, `Constitucion` retiene su `documento_canon` (campo aditivo con default, mismo patrón de `protocolo` en 4.3): el puerto exporta el canon que se validó, no una re-serialización que podría divergir del sha sellado.
++
++### D3 — El puerto nace SIN cableado del runtime — cerrar la ola es tener el artefacto
++
++Igual que el ledger en 4.1 (ADR-0010 D3): el puerto entrega el contrato + la suite, NO un endpoint MCP. `PuertoEvidencia.emitir()` existe para que el runtime/CI lo consuma cuando el ciclo 5.x lo pida (p. ej. snapshot al cierre de sesión, bundle mensual al seguro); la suite de contrato blinda esa integración. Cerrar Ola 4 significa que el gobierno del club VIAJA como evidencia verificable — la superficie MCP queda intacta (capa backend, cero tools nuevas).
++
++## Consecuencias
++
++- (+) Ola 4 CERRADA: ledger → constitución → motor+economía → four-eyes → contrafactual → **evidencia portable**. El ciclo completo con la misma ley de diseño (piso determinista verificable offline primero, ADR-0009).
++- (+) La raíz Merkle del bundle es el «acta de 64 caracteres»: publicable en junta, póliza o board; detecta cualquier mutación posterior del bundle completo.
++- (+) Los contrafactuales dejan de ser análisis perecederos: un espejo en el bundle es evidencia del mismo rango que el ledger real (misma cadena de custodia).
++- (+) `documento_canon` en `Constitucion` cierra una brecha latente: la exportación siempre calza con el sha sellado, también con constituciones custom (tests, propuestas de reforma).
++- (−) El bundle completo crece con el ledger (exporta eventos, no solo raíces): para ledgers grandes, el recibo Merkle por evento (4.1) sigue siendo el artefacto O(log n) — el bundle es el snapshot de cierre, no el mecanismo de consulta cotidiana.
++- (−) La CLI standalone del tercero envuelve `verificar_bundle` pero vive como script aparte (siguiente parche si el ciclo 5 la pide); hoy la verificación programática es completa y la función es stdlib-pura.
++
++## Próximo paso (charter)
++
++Cierre de Ola 4: bump G42 (masters v9.36 → v9.37, «Ola 4 absorbida: gobierno como dato verificable 4.1→4.4») + retomar DV-001 (retro vanguardia Ola 3) según la guía consolidada vigente.
+-- 
+2.47.3
+
+From 988f6e6ee03040f8ff39940154651de830940a13 Mon Sep 17 00:00:00 2001
+From: Z User <z@z.ai>
+Date: Fri, 27 Nov 2026 15:30:05 +0000
+Subject: [PATCH 2/2] =?UTF-8?q?chore(ci):=20job-name=20pytest=201200=20?=
+ =?UTF-8?q?=E2=86=92=201228=20(+28=20de=20la=20suite=20Q-GOV-04=20=C2=B7?=
+ =?UTF-8?q?=20colecci=C3=B3n=20real=20verificada:=201200=20+=2028=20=3D=20?=
+ =?UTF-8?q?1228=20=C2=B7=20puerto=20de=20evidencia:=206=20emisi=C3=B3n=20+?=
+ =?UTF-8?q?=202=20fail-closed=20+=2011=20round-trip=20+=202=20determinismo?=
+ =?UTF-8?q?=20+=205=20utilidades=20+=202=20contrato=20motor)?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ .github/workflows/ci.yml | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/.github/workflows/ci.yml b/.github/workflows/ci.yml
+index f138f7a..b9c3f38 100644
+--- a/.github/workflows/ci.yml
++++ b/.github/workflows/ci.yml
+@@ -233,7 +233,7 @@ jobs:
+   # JOB 3 — BACKEND (gates duros + ratchet)
+   # ════════════════════════════════════════════════════════════════
+   backend:
+-    name: backend (pytest 1200 · persistence · smoke B0 · ruff · mypy)
++    name: backend (pytest 1228 · persistence · smoke B0 · ruff · mypy)
+     runs-on: ubuntu-latest
+     defaults:
+       run:
+-- 
+2.47.3
+

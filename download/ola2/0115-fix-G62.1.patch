@@ -1,0 +1,204 @@
+From 0000000000000000000000000000000000000002 Mon Sep 17 00:00:00 2001
+From: Z User <z@container>
+Date: Wed, 09 Dec 2026 23:06:16 +0000
+Subject: [PATCH] =?UTF-8?q?fix(G62.1): errata del run #132 =E2=80=94 el lint ratchet: el store habla el idioma de los contratos?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+El run #132 (0114) cayó en el step #11 del job frontend: lint ratchet
+1541 > baseline 1536 (+5). Los cinco errores eran aserciones de tipo
+redundantes (@typescript-eslint/no-unnecessary-type-assertion) en
+líneas nuevas del 0114 dentro de factories.ts.
+
+La causa raíz NO eran las aserciones: mock-store.ts declaraba
+category/tier/pricing_model como string generico y status con unions
+propios, mientras los contratos del wire hablan los unions del dominio.
+Cada punto donde el store se sirve al wire necesitaba una asercion
+puente — y cinco de ellas resultaban redundantes para eslint pero
+necesarias para tsc (el desacuerdo exacto que hace imposible curar
+quitando la asercion a secas, primera intentona revertida).
+
+Cura de raiz en el idioma, no en el contador:
+- mock-store importa los enums del dominio desde shared/types/domain-enums
+  (EventCategory, EventStatus, FamilyStatus, MemberTier — shared→shared
+  LEGAL; features no se toca) y tipa sus 4 campos con los unions EXACTOS.
+- pricing_model (enum local de features/events, no importa a shared):
+  union espejo documentado en mock-store con comentario de trazabilidad.
+- factories tipa tier/category/pricing_model con los unions al leerlos
+  de params. Las 10 aserciones puente quedan innecesarias: eliminadas
+  (incluida la del ScoreGauge L239, una React.CSSProperties redundante
+  de la octava ronda).
+
+Gates (todos contra 8cf8414+errata): lint 1535 <= 1536 (NETO -1 vs
+base def3557: la errata no solo cura, PAGA deuda) · tsc 0 · vitest
+640/640 · verify:integration 0 warnings · verify:build-css PASS ·
+build produccion OK · guardian 15073 (<= 15077, -3 neto vs base) ·
+MC 13/13 v9.62 (sin cambios: masters intocados) · pytest 1718 INTACTO
+(cero backend).
+
+Leccion de fabrica para el arnes APLICAR: los gates locales del 0114
+corrieron tsc -b y verify:integration PERO no el LINT EXACTO DE CI
+(eslint . sobre todo el directorio — yo medi 'eslint src --ext' que
+cuenta distinto y dio 1657 vs 1541). El APLICAR-0115 agrega el gate
+lint local pre-push con el COMANDO EXACTO de CI y comparacion contra
+el baseline del repo.
+
+vanguardia: la errata que no parchea el contador sino el idioma — cuando
+el ratchet se queja de aserciones redundantes, la deuda no esta en quien
+escribe la asercion: esta en el tipo de origen que la obligo. Alinear el
+store al idioma de los contratos (enums del dominio, una sola fuente)
+elimina la clase entera de aserciones-puente para siempre.
+---
+diff --git a/club-platform-castillo_country_club/frontend/src/shared/components/ui/ScoreGauge.tsx b/club-platform-castillo_country_club/frontend/src/shared/components/ui/ScoreGauge.tsx
+index ded8eef..cbc96cd 100644
+--- a/club-platform-castillo_country_club/frontend/src/shared/components/ui/ScoreGauge.tsx
++++ b/club-platform-castillo_country_club/frontend/src/shared/components/ui/ScoreGauge.tsx
+@@ -236,7 +236,7 @@ export function ScoreGauge({
+         <div className="ui-gauge__value">
+           <span
+             className="ui-gauge__number"
+-            style={{ fontSize: `${Math.max(10, Math.round(size * 0.225))}px` } as React.CSSProperties}
++            style={{ fontSize: `${Math.max(10, Math.round(size * 0.225))}px` }}
+           >
+             {displayScore}
+           </span>
+diff --git a/club-platform-castillo_country_club/frontend/src/shared/mocks/factories.ts b/club-platform-castillo_country_club/frontend/src/shared/mocks/factories.ts
+index 9e8aa52..8c6597d 100644
+--- a/club-platform-castillo_country_club/frontend/src/shared/mocks/factories.ts
++++ b/club-platform-castillo_country_club/frontend/src/shared/mocks/factories.ts
+@@ -14,6 +14,7 @@
+ //   1. Delete the factory registration from mock-registry.ts
+ //   2. Done. Frontend code unchanged.
+ // ═══════════════════════════════════════════════════════════
++import type { EventCategory, MemberTier } from "@shared/types/domain-enums";
+ import { CHART_PALETTE } from "@/shared/lib/chartTheme";
+ import { AnomalyDomain, AnomalySeverity, TrendDirection } from "@/features/dashboard/types";
+ import { RiskLevel } from "@/features/recommendations/types";
+@@ -8865,9 +8866,9 @@ export function createMockEventDetail(
+         id: storeEntry.id,
+         title: storeEntry.title,
+         description: storeEntry.description ?? "",
+-        category: storeEntry.category as import("@/features/events/types").EventResponse["category"],
+-        event_type: "open" as EventAccessType,
+-        status: storeEntry.status as import("@/features/events/types").EventResponse["status"],
++        category: storeEntry.category,
++        event_type: "open",
++        status: storeEntry.status,
+         date_start: storeEntry.date_start,
+         date_end: storeEntry.date_end,
+         location: storeEntry.location,
+@@ -8876,7 +8877,7 @@ export function createMockEventDetail(
+         max_capacity: storeEntry.max_capacity,
+         current_attendance: storeEntry.current_attendance,
+         requires_rsvp: false,
+-        pricing_model: storeEntry.pricing_model as import("@/features/events/types").EventResponse["pricing_model"],
++        pricing_model: storeEntry.pricing_model,
+         price_per_person: 0,
+         is_members_only: false,
+         allow_guests: true,
+@@ -9110,8 +9111,8 @@ function combinedFamilyList(): FamilyListResponse {
+   const created = mockStore.families.list().map((f) => ({
+     id: f.id,
+     familyName: f.familyName,
+-    status: f.status as "active",
+-    tier: f.tier as FamilyListResponse["families"][number]["tier"],
++    status: f.status,
++    tier: f.tier,
+     since: f.since,
+     primaryContact: {
+       id: f.primaryContact.id,
+@@ -9172,7 +9173,7 @@ export function createMockFamilyCreate(
+     (params?.familyName as string) ??
+     (params?.family_name as string) ??
+     "Nueva Familia";
+-  const tier = (params?.tier as string) ?? "plata";
++  const tier = (params?.tier as MemberTier | undefined) ?? "plata";
+   const membersRaw = (params?.members as Array<Record<string, unknown>>) ?? [];
+   const today = new Date().toISOString().split("T")[0];
+   const entry = mockStore.families.add({
+@@ -9671,14 +9672,14 @@ export function createMockEventCreate(
+     new Date(new Date(dateStart).getTime() + 2 * 60 * 60 * 1000).toISOString();
+   const entry = mockStore.events.add({
+     title,
+-    category: (params?.category as string) ?? "social",
++    category: (params?.category as EventCategory | undefined) ?? "social",
+     status: "published",
+     date_start: dateStart,
+     date_end: dateEnd,
+     location: (params?.location as string) ?? "Por confirmar",
+     current_attendance: 0,
+     max_capacity: (params?.max_capacity as number) ?? 50,
+-    pricing_model: (params?.pricing_model as string) ?? "free",
++    pricing_model: (params?.pricing_model as "free" | "subsidized" | "paid" | "premium" | undefined) ?? "free",
+     description: (params?.description as string) ?? "",
+   });
+   return {
+@@ -9974,9 +9975,9 @@ export function createMockEventGetDetail(
+         id: storeEntry.id,
+         title: storeEntry.title,
+         description: storeEntry.description ?? "",
+-        category: storeEntry.category as import("@/features/events/types").EventResponse["category"],
+-        event_type: "open" as EventAccessType,
+-        status: storeEntry.status as import("@/features/events/types").EventResponse["status"],
++        category: storeEntry.category,
++        event_type: "open",
++        status: storeEntry.status,
+         date_start: storeEntry.date_start,
+         date_end: storeEntry.date_end,
+         location: storeEntry.location,
+@@ -9985,7 +9986,7 @@ export function createMockEventGetDetail(
+         max_capacity: storeEntry.max_capacity,
+         current_attendance: storeEntry.current_attendance,
+         waitlist_count: 0,
+-        pricing_model: storeEntry.pricing_model as import("@/features/events/types").EventResponse["pricing_model"],
++        pricing_model: storeEntry.pricing_model,
+         price_per_person: 0,
+         is_members_only: false,
+         allow_guests: true,
+diff --git a/club-platform-castillo_country_club/frontend/src/shared/mocks/mock-store.ts b/club-platform-castillo_country_club/frontend/src/shared/mocks/mock-store.ts
+index 2fc998c..960f6ba 100644
+--- a/club-platform-castillo_country_club/frontend/src/shared/mocks/mock-store.ts
++++ b/club-platform-castillo_country_club/frontend/src/shared/mocks/mock-store.ts
+@@ -21,18 +21,27 @@
+ //     (loadMockRegistry gatea import.meta.env.DEV).
+ // ═══════════════════════════════════════════════════════════
+ 
++import type {
++  EventCategory,
++  EventStatus,
++  FamilyStatus,
++  MemberTier,
++} from "@shared/types/domain-enums";
++
+ /** Entrada mínima de evento creado vía mock (calendario + detalle). */
+ export interface MockStoreEvent {
+   readonly id: string;
+   readonly title: string;
+-  readonly category: string;
+-  readonly status: "draft" | "published";
++  readonly category: EventCategory;
++  readonly status: EventStatus;
+   readonly date_start: string; // ISO;
+   readonly date_end: string; // ISO;
+   readonly location: string;
+   readonly current_attendance: number;
+   readonly max_capacity: number;
+-  readonly pricing_model: string;
++  /* Espejo del union EventPricingModel de features/events/types.ts
++   * (shared no puede importar de features; mantener sincronizado). */
++  readonly pricing_model: "free" | "subsidized" | "paid" | "premium";
+   readonly description?: string;
+   readonly created_at: string;
+ }
+@@ -41,8 +50,8 @@ export interface MockStoreEvent {
+ export interface MockStoreFamily {
+   readonly id: string;
+   readonly familyName: string;
+-  readonly status: "active";
+-  readonly tier: string;
++  readonly status: FamilyStatus;
++  readonly tier: MemberTier;
+   readonly since: string;
+   readonly memberCount: number;
+   readonly totalBalance: number;

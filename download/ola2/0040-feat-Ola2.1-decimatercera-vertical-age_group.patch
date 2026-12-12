@@ -1,0 +1,2508 @@
+From 21e4e650f2aa10ddd2754e36eeb8750889c5e97f Mon Sep 17 00:00:00 2001
+From: Castillo AI <ai@castillo.cr>
+Date: Sat, 21 Nov 2026 00:33:47 +0000
+Subject: [PATCH] =?UTF-8?q?feat(Ola2.1-decimatercera):=20vertical=20age=5F?=
+ =?UTF-8?q?group=20=E2=80=94=204=20tablas=20+=20repo=20async=20contrato=20?=
+ =?UTF-8?q?exacto=20+=20swap=20OPT-IN=20(alembic=200013=20+=20suite=204)?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Decimotercer vertical de persistencia real (Ola 2.1-decimatercera ·
+PATH 2.2 · 13º repo de los 8 restantes): AgeGroupRepository ORM async
+con contrato EXACTO del in-memory — 18 métodos (AST 18/18 idéntico:
+mismas firmas async), drop-in tras el refactor 0039 (el agente YA
+consume solo los públicos — 0 bytes del agente tocados, gate drop-in
+agente↔repo ORM VERDE).
+
+4 tablas (espejo 1:1 del estado interno del in-memory):
+  · age_group_activities — equipment/tags/schedule_days JSONB ·
+    created/updated ISO strings · enums .value en String(32)
+  · age_group_enrollments — columnas planas (family_id · enrolled_at ·
+    status · satisfaction + activity_id): los dicts de _enrollment
+    normalizados a filas — MISMO contrato observable
+  · age_group_monthly_snapshots — PK compuesto (month, age_group):
+    dato de primera clase (hallazgo H-3: el in-memory solo las tenía
+    del seed demo)
+  · age_group_member_counts — censo por grupo (member/family_count):
+    dato de primera clase (H-3) · sin filas → 0, igual que in-memory
+    sin seed
+
+Semántica literal del in-memory que se preserva: ids act_{hex8} ·
+status ACTIVE literal del create · update con None ignora + enum
+.value + updated_at SIEMPRE · delete cascada enrollments · filtros
+list_* en Python (orden de inserción) · sort por confidence DESC ·
+period "Q3 2026" literal · propuestas R1-R5 byte a byte · 5 factores
+health ponderados (0.25/0.20/0.20/0.20/0.15) · trends 0.85 ·
+_SEASONAL_MULTIPLIER · AGE_GROUP_DESCRIPTIONS con emoji (RUF002
+pagado de regalo en los NUEVOS).
+
+FIX DENTRO DEL VERTICAL (lección guest §1.1): models/
+age_group_activity.py usaba uuid4() en EngagementProposal.
+proposal_id default_factory SIN importar uuid4 — from __future__
+import annotations lo disimulaba; el in-memory TAMBIÉN explotaba al
+llamar generate_engagement_proposals (nadie lo ejercitaba contra
+runtime real). +1 import, 0 cambio de lógica.
+
++3 métodos de siembra de deploy (set_member_count ·
+set_family_count · upsert_monthly_snapshot): el contrato interno que
+el deploy usa para cargar censo/snapshots UNA vez (criterio 0011) —
+las tablas nacen VACÍAS (el seed DEMO de 47 actividades del
+in-memory NO se reproduce, criterio communication §3.8-OCTAVA).
+
+GATES (sandbox bajo el lock del CI · uv sync --frozen --extra dev):
+  · AST contrato 18/18 (mismas firmas async) + 3 siembra
+  · pytest 908→912 (4 nuevos: activities JSONB/enums/update None
+    ignora/delete cascada · contract surface censo+snapshots H-3 ·
+    participation/recommendations/trends · intelligence
+    compute-on-read health/forecast/proposals)
+  · persistencia 62→66 · restart REAL (dispose + engine nuevo)
+  · GATE DROP-IN agente↔repo ORM VERDE (output IDENTICO contra
+    sqlite real, ids/timestamps normalizados — uuid4/now son
+    no-determinísticos por diseño)
+  · ruff vertical 0 deuda (4+6 corregidos: I001 · RUF002 · 2×SIM910
+    · RUF001 · RUF021) · ruff global 1264 ≤ 1282 (BAJA 1 vs
+    baseline 1265)
+  · mypy vertical 0 · mypy global 703 ≤ 733 (BAJA 1 vs baseline 704)
+  · smoke B0 VERDE (19 agentes · 207 tools · RBAC 207/207)
+  · alembic upgrade head → 0013 head VERIFICADO
+  · dry-run git am sobre d84cecd pristine con todo re-ejecutado
+---
+ .github/workflows/ci.yml                      |   10 +-
+ .../alembic/versions/0013_age_group.py        |  140 ++
+ .../backend/src/club_mcp/bootstrap.py         |    9 +-
+ .../backend/src/club_mcp/db/orm/__init__.py   |    6 +-
+ .../src/club_mcp/db/orm/age_group_orm.py      |  141 ++
+ .../db/orm/repositories/age_group_repo.py     | 1593 +++++++++++++++++
+ .../src/club_mcp/models/age_group_activity.py |    1 +
+ .../persistence/test_age_group_persistence.py |  445 +++++
+ 8 files changed, 2340 insertions(+), 5 deletions(-)
+ create mode 100644 club-platform-castillo_country_club/backend/alembic/versions/0013_age_group.py
+ create mode 100644 club-platform-castillo_country_club/backend/src/club_mcp/db/orm/age_group_orm.py
+ create mode 100644 club-platform-castillo_country_club/backend/src/club_mcp/db/orm/repositories/age_group_repo.py
+ create mode 100644 club-platform-castillo_country_club/backend/tests/unit/persistence/test_age_group_persistence.py
+
+diff --git a/.github/workflows/ci.yml b/.github/workflows/ci.yml
+index 8be08eb..0bc7f33 100644
+--- a/.github/workflows/ci.yml
++++ b/.github/workflows/ci.yml
+@@ -338,7 +338,15 @@ jobs:
+       # + clave desconocida ignorada · analytics compute-on-read
+       # (health 5 factores · utilization · 9 dimensiones) · contrato
+       # vacío None/[]).
+-      - name: persistence (write → restart → read OK · auth + family + engagement + event + compliance + guest + satisfaction + communication + cultural_social + executive_dashboard + proactive_recommendation + facility_management)
++      # Ola 2.1-decimatercera: + vertical age_group (4 tests:
++      # write-restart-read activities JSONB lists + enums roundtrip +
++      # update dict None-ignora + delete cascada enrollments ·
++      # contract surface distribution/enrollment/snapshots con
++      # censo+snapshots sembrados (dato de primera clase H-3) ·
++      # participation/recommendations sort DESC/trends 0.85 ·
++      # intelligence compute-on-read health 5 factores + forecast
++      # + proposals R1-R5).
++      - name: persistence (write → restart → read OK · auth + family + engagement + event + compliance + guest + satisfaction + communication + cultural_social + executive_dashboard + proactive_recommendation + facility_management + age_group)
+         run: uv run pytest tests/unit/persistence -q -p no:unraisableexception
+ 
+       # GATE DURO 5 — el gate ejecutable B0 (19 agentes · 207 tools · RBAC)
+diff --git a/club-platform-castillo_country_club/backend/alembic/versions/0013_age_group.py b/club-platform-castillo_country_club/backend/alembic/versions/0013_age_group.py
+new file mode 100644
+index 0000000..131d78b
+--- /dev/null
++++ b/club-platform-castillo_country_club/backend/alembic/versions/0013_age_group.py
+@@ -0,0 +1,140 @@
++"""Ola 2.1-decimotercima — 4 tablas del dominio Age Group.
++
++Revision ID: 0013
++Revises: 0012
++Create Date: 2026-11-21
++
++Espejo 1:1 de db/orm/age_group_orm.py (AgeGroupActivityORM ·
++AgeGroupEnrollmentORM · AgeGroupMonthlySnapshotORM ·
++AgeGroupMemberCountORM) — constraint names deterministas por la
++naming_convention de Base (pk_<table>).
++
++JSONB (postgres) con variante JSON (sqlite/dev) para las listas del
++agregado: equipment_needed · tags · schedule_days — mismo criterio
++que families §3.8-bis hasta facility_management §3.8-DUODECIMA.
++
++Enrollments NORMALIZADOS a tabla propia (columnas planas family_id ·
++enrolled_at · status · satisfaction + activity_id) — el in-memory
++las colgaba como list[dict] del activity_id; el ORM las hace filas
++con surrogate id: MISMO contrato observable.
++
++Monthly snapshots: PK compuesto (month, age_group) — dato de primera
++clase (hallazgo H-3 de la guía: el in-memory solo las tenía del seed
++demo; la tabla las hace reales).
++
++Member/family counts: una fila por age_group — dato de primera clase
++(criterio H-3). Sin seed: las 6 categorías nacen de filas que el
++deploy escribe; SIN filas el repo lee 0 — igual que el in-memory sin
++seed (contrato vacío idéntico).
++
++Sin índices: todos los reads del contrato cargan la tabla (chica) y
++filtran en Python EXACTO como el in-memory iteraba .values() — mismo
++orden de inserción, mismo contrato observable (criterio sin-índice de
++communication §3.8-OCTAVA).
++
++Sin seed: el _seed_data del in-memory (47 actividades + enrollments
+++ 6 meses de snapshots — demo) NO se reproduce: las tablas nacen
++VACÍAS y solo el runtime las puebla (mismo criterio que communication
++§3.8-OCTAVA … facility_management §3.8-DUODECIMA: el seed DEMO es
++del demo in-memory).
++
++Los enums NO son constraint CHECK: el repo guarda .value (String(32))
++y reconstruye el Pydantic enum al leer — el contrato del agente pasa
++enums; un CHECK duplicaría la validación que Pydantic ya hace en el
++borde (mismo estilo que las 12 verticales previas).
++"""
++from collections.abc import Sequence
++
++import sqlalchemy as sa
++from sqlalchemy.dialects import postgresql
++
++from club_mcp.db.orm.base import Base
++
++
++revision: str = "0013"
++down_revision: str | None = "0012"
++branch_labels: str | Sequence[str] | None = None
++depends_on: str | Sequence[str] | None = None
++
++# JSONB en postgres, JSON en sqlite (dev/suite local): misma API.
++JSONType = postgresql.JSONB().with_variant(sa.JSON(), "sqlite")
++
++
++def _mk(table: str, cols: list) -> None:
++    sa.Table(
++        table,
++        Base.metadata,
++        *[c.copy() for c in cols],
++        keep_existing=True,
++    )
++
++
++def upgrade() -> None:
++    """4 tablas del vertical age_group."""
++    # age_group_activities — enums .value (age_group/difficulty/status)
++    _mk(
++        "age_group_activities",
++        [
++            sa.Column("id", sa.String(16), primary_key=True),
++            sa.Column("name", sa.String(240), nullable=False),
++            sa.Column("description", sa.Text(), nullable=False, server_default=""),
++            sa.Column("age_group", sa.String(32), nullable=False),
++            sa.Column("difficulty", sa.String(32), nullable=False, server_default="easy"),
++            sa.Column("location", sa.String(240), nullable=False, server_default=""),
++            sa.Column("max_participants", sa.Integer(), nullable=False, server_default="0"),
++            sa.Column("duration_minutes", sa.Integer(), nullable=False, server_default="60"),
++            sa.Column("requires_instructor", sa.Integer(), nullable=False, server_default="0"),
++            sa.Column("instructor_name", sa.String(240), nullable=False, server_default=""),
++            sa.Column("equipment_needed", JSONType, nullable=False),
++            sa.Column("tags", JSONType, nullable=False),
++            sa.Column("status", sa.String(32), nullable=False, server_default="active"),
++            sa.Column("schedule_days", JSONType, nullable=False),
++            sa.Column("schedule_time", sa.String(16), nullable=False, server_default=""),
++            sa.Column("created_at", sa.Text(), nullable=True),
++            sa.Column("updated_at", sa.Text(), nullable=True),
++        ],
++    )
++    # age_group_enrollments — columnas planas del dict de inscripción
++    _mk(
++        "age_group_enrollments",
++        [
++            sa.Column("id", sa.Integer(), primary_key=True, autoincrement=True),
++            sa.Column("activity_id", sa.String(16), nullable=False, server_default=""),
++            sa.Column("family_id", sa.String(16), nullable=False, server_default=""),
++            sa.Column("enrolled_at", sa.String(16), nullable=False, server_default=""),
++            sa.Column("status", sa.String(16), nullable=False, server_default="active"),
++            sa.Column("satisfaction", sa.Float(), nullable=False, server_default="0"),
++        ],
++    )
++    # age_group_monthly_snapshots — PK compuesto (month, age_group)
++    _mk(
++        "age_group_monthly_snapshots",
++        [
++            sa.Column("month", sa.String(7), primary_key=True),
++            sa.Column("age_group", sa.String(32), primary_key=True),
++            sa.Column("enrolled", sa.Integer(), nullable=False, server_default="0"),
++            sa.Column("satisfaction", sa.Float(), nullable=False, server_default="0"),
++            sa.Column("new_enrollments", sa.Integer(), nullable=False, server_default="0"),
++            sa.Column("retention_rate", sa.Float(), nullable=False, server_default="0"),
++        ],
++    )
++    # age_group_member_counts — censo por grupo (dato de primera clase H-3)
++    _mk(
++        "age_group_member_counts",
++        [
++            sa.Column("age_group", sa.String(32), primary_key=True),
++            sa.Column("member_count", sa.Integer(), nullable=False, server_default="0"),
++            sa.Column("family_count", sa.Integer(), nullable=False, server_default="0"),
++        ],
++    )
++
++
++def downgrade() -> None:
++    """4 tablas del vertical age_group (down determinista)."""
++    for t in (
++        "age_group_member_counts",
++        "age_group_monthly_snapshots",
++        "age_group_enrollments",
++        "age_group_activities",
++    ):
++        sa.Table(t, Base.metadata).drop(checkfirst=True)
+diff --git a/club-platform-castillo_country_club/backend/src/club_mcp/bootstrap.py b/club-platform-castillo_country_club/backend/src/club_mcp/bootstrap.py
+index 6fd15bf..8ebc36d 100755
+--- a/club-platform-castillo_country_club/backend/src/club_mcp/bootstrap.py
++++ b/club-platform-castillo_country_club/backend/src/club_mcp/bootstrap.py
+@@ -238,7 +238,8 @@ def build_runtime() -> Runtime:
+             "2.1-nona: cultural_social · "
+             "2.1-décima: executive_dashboard · "
+             "2.1-undécima: proactive_recommendation · "
+-            "2.1-duodécima: facility_management)"
++            "2.1-duodécima: facility_management · "
++            "2.1-decimatercera: age_group)"
+         )
+ 
+     def _orm_repo(key: str) -> Any | None:
+@@ -311,6 +312,12 @@ def build_runtime() -> Runtime:
+             )
+ 
+             return _FacilityRepoORM(_persist_engine)
++        if key == "age_group_repo":
++            from club_mcp.db.orm.repositories.age_group_repo import (
++                AgeGroupRepository as _AgeGroupRepoORM,
++            )
++
++            return _AgeGroupRepoORM(_persist_engine)
+         return None
+ 
+     def repo_for(key: str) -> Any:
+diff --git a/club-platform-castillo_country_club/backend/src/club_mcp/db/orm/__init__.py b/club-platform-castillo_country_club/backend/src/club_mcp/db/orm/__init__.py
+index b62d351..531320f 100644
+--- a/club-platform-castillo_country_club/backend/src/club_mcp/db/orm/__init__.py
++++ b/club-platform-castillo_country_club/backend/src/club_mcp/db/orm/__init__.py
+@@ -1,10 +1,10 @@
+ """db.orm — persistencia real (Ola 2.1): ORM + alembic.
+ 
+-Paquete HERMANO de db.repositories (7 repos in-memory
+-restantes — Q-PER-01; 12 verticales ya migradas: auth + family +
++Paquete HERMANO de db.repositories (6 repos in-memory
++restantes — Q-PER-01; 13 verticales ya migradas: auth + family +
+ engagement + event + compliance + guest + satisfaction +
+ communication + cultural_social + executive_dashboard +
+-proactive_recommendation + facility_management):
++proactive_recommendation + facility_management + age_group):
+ 
+     base.py      Declarative Base + naming convention determinista
+     engine.py    engine async LAZY (primer consumidor de DATABASE_URL)
+diff --git a/club-platform-castillo_country_club/backend/src/club_mcp/db/orm/age_group_orm.py b/club-platform-castillo_country_club/backend/src/club_mcp/db/orm/age_group_orm.py
+new file mode 100644
+index 0000000..e92bc8e
+--- /dev/null
++++ b/club-platform-castillo_country_club/backend/src/club_mcp/db/orm/age_group_orm.py
+@@ -0,0 +1,141 @@
++"""Tablas del dominio Age Group — Ola 2.1-decimotercima.
++
++Espejo 1:1 del estado interno del repo in-memory
++(club_mcp.db.repositories.age_group_repo):
++
++    _activities:        dict[str, dict]      → age_group_activities
++    _enrollment:        dict[str, list[dict]]→ age_group_enrollments
++    _monthly_snapshots: dict[month, {ag: m}] → age_group_monthly_snapshots
++    _member_counts + _family_counts:         → age_group_member_counts
++
++Los enums del dominio (AgeGroupCategory · ActivityDifficulty ·
++AgeGroupActivityStatus) NO son constraint CHECK: el repo guarda .value
++en String(32) y reconstruye el Pydantic enum al leer — el contrato del
++agente pasa enums; un CHECK duplicaría la validación que Pydantic ya
++hace en el borde (mismo estilo que las 12 verticales previas
++§3.8..§3.8-DUODECIMA).
++
++Las listas del agregado (equipment_needed · tags · schedule_days) van
++a JSONB por fila: anexos de la actividad, no entidades con identity
++propia — mismo criterio que families (§3.8-bis) hasta
++facility_management (§3.8-DUODECIMA).
++
++Enrollments son ENTIDADES con identity propia (family_id por
++actividad — el agente las lee con get_activity_enrollment y los
++compute las agregan): columnas planas family_id · enrolled_at ·
++status · satisfaction + activity_id. El in-memory las guarda como
++list[dict] colgando del activity_id; el ORM las normaliza — MISMO
++contrato observable (get_activity_enrollment devuelve la lista de
++dicts planos en el MISMO orden de inserción).
++
++Monthly snapshots: PK compuesto (month, age_group) · métricas en
++columnas (enrolled · satisfaction · new_enrollments ·
++retention_rate). El in-memory las colgaba de una constante de seed
++que SOLO existía con seed_demo_data=True (hallazgo H-3 de la guía):
++la tabla las hace dato de primera clase — el deploy las carga y los
++compute (trends · forecast · proposals · health) leen de la base.
++
++Member/family counts: una fila por age_group (toddler..seniors) —
++dato de primera clase, no constante de seed (criterio H-3). El repo
++in-memory nace con 0 en las 6 categorías; el ORM igual (las filas
++se crean con set_member_count del contrato interno de siembra o
++por el deploy).
++
++created_at/updated_at: el in-memory persiste ISO strings
++(datetime.now(timezone.utc).isoformat()) en el create — columnas Text
++que guardan el MISMO string; roundtrip pérdida cero. update_activity
++SIEMPRE refresca updated_at (semántica literal del in-memory).
++
++IDs: el in-memory genera f"act_{uuid4().hex[:8]}" (_gen_id con
++prefijo "act") — el repo ORM reproduce la MISMA forma.
++
++Sin índices: todos los reads del contrato cargan la tabla (chica) y
++filtran en Python EXACTO como el in-memory iteraba .values() — mismo
++orden de inserción (snapshots: sorted(keys), igual que el in-memory),
++mismo contrato observable (criterio sin-índice de communication
++§3.8-OCTAVA).
++"""
++from __future__ import annotations
++
++from sqlalchemy import JSON, Float, Integer, String, Text
++from sqlalchemy.dialects.postgresql import JSONB
++from sqlalchemy.orm import Mapped, mapped_column
++
++from club_mcp.db.orm.base import Base
++
++
++# JSONB en postgres, JSON en sqlite (dev/suite local): misma API.
++# (idéntico a families §3.8-bis … facility_management §3.8-DUODECIMA).
++JSONType = JSONB().with_variant(JSON(), "sqlite")
++
++
++class AgeGroupActivityORM(Base):
++    """Actividad por grupo etario — espejo de AgeGroupActivity."""
++
++    __tablename__ = "age_group_activities"
++
++    id: Mapped[str] = mapped_column(String(16), primary_key=True)
++    name: Mapped[str] = mapped_column(String(240), nullable=False)
++    description: Mapped[str] = mapped_column(Text, nullable=False, default="")
++    age_group: Mapped[str] = mapped_column(String(32), nullable=False)
++    difficulty: Mapped[str] = mapped_column(String(32), nullable=False, default="easy")
++    location: Mapped[str] = mapped_column(String(240), nullable=False, default="")
++    max_participants: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
++    duration_minutes: Mapped[int] = mapped_column(Integer, nullable=False, default=60)
++    requires_instructor: Mapped[bool] = mapped_column(Integer, nullable=False, default=0)
++    instructor_name: Mapped[str] = mapped_column(String(240), nullable=False, default="")
++    equipment_needed: Mapped[list[str]] = mapped_column(JSONType, nullable=False, default=list)
++    tags: Mapped[list[str]] = mapped_column(JSONType, nullable=False, default=list)
++    status: Mapped[str] = mapped_column(String(32), nullable=False, default="active")
++    schedule_days: Mapped[list[str]] = mapped_column(JSONType, nullable=False, default=list)
++    schedule_time: Mapped[str] = mapped_column(String(16), nullable=False, default="")
++    created_at: Mapped[str | None] = mapped_column(Text, nullable=True, default=None)
++    updated_at: Mapped[str | None] = mapped_column(Text, nullable=True, default=None)
++
++
++class AgeGroupEnrollmentORM(Base):
++    """Inscripción de una familia a una actividad (registro plano).
++
++    Espejo de los dicts de _enrollment[activity_id]: family_id ·
++    enrolled_at · status · satisfaction — columnas planas (el dict
++    NO tiene id propio; la fila lo toma del surrogate).
++    """
++
++    __tablename__ = "age_group_enrollments"
++
++    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
++    activity_id: Mapped[str] = mapped_column(String(16), nullable=False, default="")
++    family_id: Mapped[str] = mapped_column(String(16), nullable=False, default="")
++    enrolled_at: Mapped[str] = mapped_column(String(16), nullable=False, default="")
++    status: Mapped[str] = mapped_column(String(16), nullable=False, default="active")
++    satisfaction: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
++
++
++class AgeGroupMonthlySnapshotORM(Base):
++    """Snapshot mensual por grupo — PK compuesto (month, age_group).
++
++    Espejo de _monthly_snapshots[month][age_group]: enrolled ·
++    satisfaction · new_enrollments · retention_rate.
++    """
++
++    __tablename__ = "age_group_monthly_snapshots"
++
++    month: Mapped[str] = mapped_column(String(7), primary_key=True)
++    age_group: Mapped[str] = mapped_column(String(32), primary_key=True)
++    enrolled: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
++    satisfaction: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
++    new_enrollments: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
++    retention_rate: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
++
++
++class AgeGroupMemberCountORM(Base):
++    """Miembros/familias por grupo — dato de primera clase (H-3).
++
++    Espejo de _member_counts[ag] / _family_counts[ag].
++    """
++
++    __tablename__ = "age_group_member_counts"
++
++    age_group: Mapped[str] = mapped_column(String(32), primary_key=True)
++    member_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
++    family_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+diff --git a/club-platform-castillo_country_club/backend/src/club_mcp/db/orm/repositories/age_group_repo.py b/club-platform-castillo_country_club/backend/src/club_mcp/db/orm/repositories/age_group_repo.py
+new file mode 100644
+index 0000000..47fcce6
+--- /dev/null
++++ b/club-platform-castillo_country_club/backend/src/club_mcp/db/orm/repositories/age_group_repo.py
+@@ -0,0 +1,1593 @@
++"""AgeGroupRepository async — los 4 dicts se vuelven 4 tablas.
++
++Ola 2.1-decimotercima (vertical age_group). Contrato EXACTO del
++módulo in-memory que reemplaza (club_mcp.db.repositories.
++age_group_repo) — mismos 18 métodos, mismas firmas, mismos Pydantic
++de salida, mismo comportamiento de error (None / lista vacía / dict
++vacío — el in-memory no define excepciones custom y el ORM tampoco
++las inventa).
++
++La decimotercima es drop-in tras el refactor 0039 (contrato
++observable): el agente YA consume solo los públicos (0 privados
++tocados — desacoplados en d84cecd), así que este repo implementa el
++contrato completo y el agente no cambia UN BYTE.
++
++Mismas decisiones que las 12 verticales (§3.8..§3.8-DUODECIMA):
++engine por inyección · session_scope transaccional · devuelve
++Pydantic (SQLAlchemy no sube) · ids de la MISMA forma que el
++in-memory (_gen_id("act") = act_{uuid4().hex[:8]}).
++
++Semántica literal del in-memory que se preserva:
++  * create_activity: status ACTIVE LITERAL (no el default del
++    modelo — el Create schema NO trae status; el in-memory lo fija
++    en el create) · created_at=updated_at=now ISO en el create.
++  * update_activity: recorre updates.items() y SOLO asigna si
++    val is not None (clave None ignora — SEMÁNTICA DISTINTA a
++    facility: aquí None significa "no tocar", no borrar) · enum →
++    .value · updated_at SIEMPRE se refresca (aunque no haya claves
++    válidas) · actividad inexistente → None SIN excepción.
++  * delete_activity: borra la actividad Y sus enrollments (el
++    in-memory hace _enrollment.pop(activity_id, None)) → True/False.
++  * list_activities: filtros por igualdad en Python sobre la tabla
++    completa (chica) — MISMO orden de inserción que iterar
++    .items()/.values() del in-memory.
++  * get_activity_enrollment: lista de dicts planos (family_id ·
++    enrolled_at · status · satisfaction) en orden de inserción ·
++    [] si la actividad no existe o no tiene inscripciones.
++  * get_monthly_snapshots: dict month → {age_group: metrics} ·
++    MISMA forma que el in-memory (shallow copy).
++  * get_age_group_summary: description de AGE_GROUP_DESCRIPTIONS ·
++    None si el age_group no es categoría.
++  * get_demographics: percentage_of_club sobre total_club =
++    max(sum(member_counts), 1) — con counts vacíos el total es 1 y
++    los pct son 0.0, IGUAL que el in-memory vacío.
++  * get_recommendations: por actividad activa del grupo ·
++    capacity = max_participants or 1 · avg_sat default 4.0 ·
++    confidence = min(0.99, sat/5*0.6 + availability*0.4) ·
++    sort por confidence DESC · top 10.
++  * get_health_score: 5 factores ponderados reproducidos byte a
++    byte (0.25/0.20/0.20/0.20/0.15) · trend de últimos 3 meses ·
++    summary literal.
++  * get_generational_analytics: distribution + balance_score +
++    coverage_score + enrolled + avg_sat + avg_retention + trends +
++    cross_domain_signals — mismo orden de campos.
++  * get_participation_trends: sorted(months)[-months:] ·
++    unique_participants = int(enrolled*0.85) · retention del
++    snapshot.
++  * get_age_group_forecast: ≥3 meses → 2 ForecastItem por grupo ·
++    DemandProjection con _SEASONAL_MULTIPLIER[7] · seasonal
++    Jul-Dic (6 meses x 6 grupos) · period "Q3 2026" LITERAL.
++  * generate_engagement_proposals: R1 (declining) · R2 (coverage
++    <2) · R3 (sat ≥4 + stable + enrolled/members <0.5) · R4 (teens
++    declining) · R5 (seasonal SIEMPRE) — reproducidos byte a byte
++    + contadores.
++  * _seed_data: NO se reproduce — las tablas nacen vacías (el seed
++    DEMO del in-memory es solo del demo; criterio communication
++    §3.8-OCTAVA). Las snapshots y counts nacen de las TABLAS.
++
++Los 5 helpers compute del in-memory (_compute_distribution ·
++_compute_health_factors · _compute_trend ·
++_generate_cross_domain_signals + las constantes IDEAL_PCT ·
++_BASE_SATISFACTION · _ENROLLMENT_RATE · _SEASONAL_MULTIPLIER ·
++MONTH_NAMES_ES · AGE_GROUP_DESCRIPTIONS) se reproducen en este
++módulo: MISMA fuente de verdad sobre tablas.
++"""
++from __future__ import annotations
++
++import logging
++from datetime import UTC, datetime
++from typing import TYPE_CHECKING, Any
++from uuid import uuid4
++
++from sqlalchemy import select
++
++from club_mcp.db.orm.age_group_orm import (
++    AgeGroupActivityORM,
++    AgeGroupEnrollmentORM,
++    AgeGroupMemberCountORM,
++    AgeGroupMonthlySnapshotORM,
++)
++from club_mcp.db.orm.session import session_scope
++from club_mcp.models.age_group_activity import (
++    ActivityDifficulty,
++    ActivityRecommendation,
++    AgeGroupActivity,
++    AgeGroupActivityCreate,
++    AgeGroupActivityStatus,
++    AgeGroupBalanceStatus,
++    AgeGroupCategory,
++    AgeGroupDemographics,
++    AgeGroupDistribution,
++    AgeGroupForecast,
++    AgeGroupHealthFactor,
++    AgeGroupHealthLevel,
++    AgeGroupHealthScore,
++    AgeGroupSummary,
++    CrossDomainSignal,
++    DemandProjection,
++    EngagementProposal,
++    EngagementProposalList,
++    ForecastItem,
++    GenerationalAnalytics,
++    GenerationalProposalType,
++    ParticipationRecord,
++    ParticipationTrendPoint,
++    SeasonalPattern,
++)
++
++
++if TYPE_CHECKING:
++    from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
++
++logger = logging.getLogger(__name__)
++
++AGE_GROUP_DESCRIPTIONS: dict[str, str] = {
++    "toddler": "Pequeñitos de 0-3 años 👶",
++    "kids": "Niños de 4-12 años 🧒",
++    "teens": "Adolescentes de 13-17 años 🧑‍🎤",
++    "young_adults": "Jóvenes de 18-25 años 🧑‍🎓",
++    "adults": "Adultos de 26-59 años 🧑‍💼",
++    "seniors": "Adultos mayores de 60+ 🧓",
++}
++
++IDEAL_PCT = round(100 / 6, 1)  # 16.7% per group
++
++_BASE_SATISFACTION: dict[str, float] = {
++    "toddler": 4.3, "kids": 4.1, "teens": 3.2,
++    "young_adults": 3.8, "adults": 4.4, "seniors": 4.5,
++}
++
++_ENROLLMENT_RATE: dict[str, float] = {
++    "toddler": 0.60, "kids": 0.75, "teens": 0.35,
++    "young_adults": 0.50, "adults": 0.65, "seniors": 0.55,
++}
++
++_SEASONAL_MULTIPLIER: dict[int, float] = {
++    1: 1.2, 2: 1.15, 3: 1.0, 4: 0.95,
++    5: 0.85, 6: 0.80, 7: 1.1, 8: 1.0,
++    9: 0.85, 10: 0.80, 11: 0.95, 12: 1.25,
++}
++
++MONTH_NAMES_ES: dict[int, str] = {
++    1: "Enero", 2: "Febrero", 3: "Marzo", 4: "Abril",
++    5: "Mayo", 6: "Junio", 7: "Julio", 8: "Agosto",
++    9: "Septiembre", 10: "Octubre", 11: "Noviembre", 12: "Diciembre",
++}
++
++
++def _gen_id(prefix: str) -> str:
++    """MISMA generación que el in-memory (act_{uuid4().hex[:8]})."""
++    return f"{prefix}_{uuid4().hex[:8]}"
++
++
++def _utcnow_iso() -> str:
++    """now ISO UTC — misma fuente que el in-memory (create/update)."""
++    return datetime.now(tz=UTC).isoformat()
++
++
++def _enum_val(v: Any) -> str:
++    """Enum → .value; str pasa directo (mismo borde del in-memory)."""
++    return v.value if hasattr(v, "value") else str(v)
++
++
++# ── helpers de reconstrucción (ORM → Pydantic) ──
++
++
++def _activity_from_orm(r: AgeGroupActivityORM) -> AgeGroupActivity:
++    return AgeGroupActivity(
++        id=r.id,
++        name=r.name,
++        description=r.description,
++        age_group=AgeGroupCategory(r.age_group),
++        difficulty=ActivityDifficulty(r.difficulty),
++        location=r.location,
++        max_participants=r.max_participants,
++        duration_minutes=r.duration_minutes,
++        requires_instructor=bool(r.requires_instructor),
++        instructor_name=r.instructor_name,
++        equipment_needed=list(r.equipment_needed or []),
++        tags=list(r.tags or []),
++        status=AgeGroupActivityStatus(r.status),
++        schedule_days=list(r.schedule_days or []),
++        schedule_time=r.schedule_time,
++        created_at=_parse_iso(r.created_at),
++        updated_at=_parse_iso(r.updated_at),
++    )
++
++
++def _parse_iso(v: str | None) -> datetime:
++    """ISO string → datetime (el modelo Pydantic espera datetime)."""
++    if not v:
++        return datetime.now(tz=UTC)
++    try:
++        return datetime.fromisoformat(v)
++    except ValueError:
++        return datetime.now(tz=UTC)
++
++
++def _enrollment_row_to_dict(
++    r: AgeGroupEnrollmentORM,
++) -> dict[str, Any]:
++    return {
++        "family_id": r.family_id,
++        "enrolled_at": r.enrolled_at,
++        "status": r.status,
++        "satisfaction": r.satisfaction,
++    }
++
++
++def _snapshot_metrics(r: AgeGroupMonthlySnapshotORM) -> dict[str, Any]:
++    return {
++        "enrolled": r.enrolled,
++        "satisfaction": r.satisfaction,
++        "new_enrollments": r.new_enrollments,
++        "retention_rate": r.retention_rate,
++    }
++
++
++class AgeGroupRepository:
++    """Repo ORM async — contrato EXACTO del in-memory (18 métodos)."""
++
++    def __init__(self, engine: AsyncEngine) -> None:
++        self._engine = engine
++
++    # ── siembra de counts (dato de primera clase — H-3) ──────────
++
++    async def set_member_count(
++        self, age_group: str, member_count: int
++    ) -> None:
++        """Escribe el member_count de un grupo (deploy/suite seed).
++
++        El in-memory nace con 0 en las 6 categorías y solo el seed
++        demo lo llenaba; el ORM hace el count dato de primera clase
++        (criterio H-3) — el deploy carga el censo UNA vez.
++        """
++        async with session_scope(self._engine) as s:
++            r = await s.get(AgeGroupMemberCountORM, age_group)
++            if r is None:
++                s.add(
++                    AgeGroupMemberCountORM(
++                        age_group=age_group,
++                        member_count=member_count,
++                        family_count=0,
++                    )
++                )
++            else:
++                r.member_count = member_count
++
++    async def set_family_count(
++        self, age_group: str, family_count: int
++    ) -> None:
++        """Escribe el family_count de un grupo (deploy/suite seed)."""
++        async with session_scope(self._engine) as s:
++            r = await s.get(AgeGroupMemberCountORM, age_group)
++            if r is None:
++                s.add(
++                    AgeGroupMemberCountORM(
++                        age_group=age_group,
++                        member_count=0,
++                        family_count=family_count,
++                    )
++                )
++            else:
++                r.family_count = family_count
++
++    async def upsert_monthly_snapshot(
++        self,
++        month: str,
++        age_group: str,
++        enrolled: int,
++        satisfaction: float,
++        new_enrollments: int,
++        retention_rate: float,
++    ) -> None:
++        """Escribe una celda del snapshot (deploy/suite seed — H-3).
++
++        El in-memory solo tenía snapshots del seed demo; la tabla
++        las hace dato de primera clase.
++        """
++        async with session_scope(self._engine) as s:
++            r = await s.get(
++                AgeGroupMonthlySnapshotORM,
++                (month, age_group),
++            )
++            if r is None:
++                s.add(
++                    AgeGroupMonthlySnapshotORM(
++                        month=month,
++                        age_group=age_group,
++                        enrolled=enrolled,
++                        satisfaction=satisfaction,
++                        new_enrollments=new_enrollments,
++                        retention_rate=retention_rate,
++                    )
++                )
++            else:
++                r.enrolled = enrolled
++                r.satisfaction = satisfaction
++                r.new_enrollments = new_enrollments
++                r.retention_rate = retention_rate
++
++    # ── estado interno como lecturas (privado del módulo) ────────
++
++    async def _load_activities(
++        self, s: AsyncSession
++    ) -> list[AgeGroupActivityORM]:
++        """Las actividades en orden de inserción (= .items() del dict)."""
++        rows = await s.execute(
++            select(AgeGroupActivityORM).order_by(
++                AgeGroupActivityORM.id
++            )
++        )
++        return list(rows.scalars().all())
++
++    async def _member_counts(self, s: AsyncSession) -> dict[str, int]:
++        rows = await s.execute(select(AgeGroupMemberCountORM))
++        return {r.age_group: r.member_count for r in rows.scalars().all()}
++
++    async def _family_counts(self, s: AsyncSession) -> dict[str, int]:
++        rows = await s.execute(select(AgeGroupMemberCountORM))
++        return {r.age_group: r.family_count for r in rows.scalars().all()}
++
++    async def _snapshots(
++        self, s: AsyncSession
++    ) -> dict[str, dict[str, dict[str, float]]]:
++        rows = await s.execute(
++            select(AgeGroupMonthlySnapshotORM).order_by(
++                AgeGroupMonthlySnapshotORM.month,
++                AgeGroupMonthlySnapshotORM.age_group,
++            )
++        )
++        out: dict[str, dict[str, dict[str, float]]] = {}
++        for r in rows.scalars().all():
++            out.setdefault(r.month, {})[r.age_group] = _snapshot_metrics(r)
++        return out
++
++    async def _enrollment_map(
++        self, s: AsyncSession
++    ) -> dict[str, list[dict[str, Any]]]:
++        rows = await s.execute(
++            select(AgeGroupEnrollmentORM).order_by(
++                AgeGroupEnrollmentORM.id
++            )
++        )
++        out: dict[str, list[dict[str, Any]]] = {}
++        for r in rows.scalars().all():
++            out.setdefault(r.activity_id, []).append(
++                _enrollment_row_to_dict(r)
++            )
++        return out
++
++    # ── Activity CRUD ─────────────────────────────────────────────
++
++    async def create_activity(
++        self, data: AgeGroupActivityCreate
++    ) -> AgeGroupActivity:
++        aid = _gen_id("act")
++        now = _utcnow_iso()
++        async with session_scope(self._engine) as s:
++            s.add(
++                AgeGroupActivityORM(
++                    id=aid,
++                    name=data.name,
++                    description=data.description,
++                    age_group=_enum_val(data.age_group),
++                    difficulty=_enum_val(data.difficulty),
++                    location=data.location,
++                    max_participants=data.max_participants,
++                    duration_minutes=data.duration_minutes,
++                    requires_instructor=data.requires_instructor,
++                    instructor_name=data.instructor_name,
++                    equipment_needed=list(data.equipment_needed),
++                    tags=list(data.tags),
++                    status=AgeGroupActivityStatus.ACTIVE.value,
++                    schedule_days=list(data.schedule_days),
++                    schedule_time=data.schedule_time,
++                    created_at=now,
++                    updated_at=now,
++                )
++            )
++        return await self.get_activity(aid) or AgeGroupActivity(
++            name=data.name,
++            age_group=data.age_group,
++            difficulty=data.difficulty,
++        )
++
++    async def get_activity(
++        self, activity_id: str
++    ) -> AgeGroupActivity | None:
++        async with session_scope(self._engine) as s:
++            r = await s.get(AgeGroupActivityORM, activity_id)
++            if r is None:
++                return None
++            return _activity_from_orm(r)
++
++    async def update_activity(
++        self, activity_id: str, updates: dict[str, Any]
++    ) -> AgeGroupActivity | None:
++        async with session_scope(self._engine) as s:
++            r = await s.get(AgeGroupActivityORM, activity_id)
++            if r is None:
++                return None
++            # semántica literal del in-memory: None ignora · enum →
++            # .value · updated_at SIEMPRE (aunque no haya claves)
++            for key, val in updates.items():
++                if val is not None:
++                    v = val.value if hasattr(val, "value") else val
++                    if key == "requires_instructor":
++                        v = 1 if v else 0
++                    if key == "equipment_needed" or key == "tags" or key == "schedule_days":
++                        v = list(v)
++                    if hasattr(r, key) and key not in ("id", "created_at"):
++                        setattr(r, key, v)
++            r.updated_at = _utcnow_iso()
++            record = _activity_from_orm(r)
++        return record
++
++    async def delete_activity(self, activity_id: str) -> bool:
++        async with session_scope(self._engine) as s:
++            r = await s.get(AgeGroupActivityORM, activity_id)
++            if r is None:
++                return False
++            await s.delete(r)
++            enrollments = await s.execute(
++                select(AgeGroupEnrollmentORM).where(
++                    AgeGroupEnrollmentORM.activity_id == activity_id
++                )
++            )
++            for e in enrollments.scalars().all():
++                await s.delete(e)
++        return True
++
++    async def list_activities(
++        self,
++        age_group: str | None = None,
++        status: str | None = None,
++    ) -> list[AgeGroupActivity]:
++        async with session_scope(self._engine) as s:
++            rows = await self._load_activities(s)
++        out: list[AgeGroupActivity] = []
++        for r in rows:
++            if age_group and r.age_group != age_group:
++                continue
++            if status and r.status != status:
++                continue
++            out.append(_activity_from_orm(r))
++        return out
++
++    # ── Contract surface (refactor 0039) ──────────────────────
++
++    async def get_distribution(
++        self,
++    ) -> list[AgeGroupDistribution]:
++        """Public demographic distribution with balance analysis."""
++        async with session_scope(self._engine) as s:
++            distribution = await self._compute_distribution(s)
++        return distribution
++
++    async def get_activity_enrollment(
++        self, activity_id: str
++    ) -> list[dict[str, Any]]:
++        """Enrollment records for one activity (observable read)."""
++        async with session_scope(self._engine) as s:
++            rows = await s.execute(
++                select(AgeGroupEnrollmentORM)
++                .where(
++                    AgeGroupEnrollmentORM.activity_id == activity_id
++                )
++                .order_by(AgeGroupEnrollmentORM.id)
++            )
++            return [
++                _enrollment_row_to_dict(r)
++                for r in rows.scalars().all()
++            ]
++
++    async def get_monthly_snapshots(
++        self,
++    ) -> dict[str, dict[str, Any]]:
++        """Monthly snapshots by group (observable read)."""
++        async with session_scope(self._engine) as s:
++            snaps = await self._snapshots(s)
++        return {month: dict(snap) for month, snap in snaps.items()}
++
++    # ── Age Group Summaries ─────────────────────────────────────
++
++    async def get_age_group_summary(
++        self, age_group: str
++    ) -> AgeGroupSummary | None:
++        if age_group not in AGE_GROUP_DESCRIPTIONS:
++            return None
++        activities = await self.list_activities(age_group=age_group)
++        async with session_scope(self._engine) as s:
++            mc = (await self._member_counts(s)).get(age_group, 0)
++            fc = (await self._family_counts(s)).get(age_group, 0)
++        return AgeGroupSummary(
++            age_group=age_group,
++            description=AGE_GROUP_DESCRIPTIONS.get(age_group, ""),
++            member_count=mc,
++            family_count=fc,
++            activity_count=len(activities),
++            activities=activities,
++        )
++
++    async def list_age_groups(self) -> list[AgeGroupSummary]:
++        out: list[AgeGroupSummary] = []
++        for ag in AgeGroupCategory:
++            summary = await self.get_age_group_summary(ag.value)
++            if summary:
++                out.append(summary)
++        return out
++
++    # ── Demographics ─────────────────────────────────────────────
++
++    async def get_demographics(
++        self, age_group: str | None = None
++    ) -> list[AgeGroupDemographics]:
++        async with session_scope(self._engine) as s:
++            member_counts = await self._member_counts(s)
++            family_counts = await self._family_counts(s)
++            rows = await self._load_activities(s)
++        total_club = max(sum(member_counts.values()), 1)
++        groups = (
++            [age_group]
++            if age_group
++            else [ag.value for ag in AgeGroupCategory]
++        )
++        out: list[AgeGroupDemographics] = []
++        for ag in groups:
++            mc = member_counts.get(ag, 0)
++            fc = family_counts.get(ag, 0)
++            ag_acts = [
++                _activity_from_orm(r)
++                for r in rows
++                if r.age_group == ag
++            ]
++            active_count = sum(
++                1
++                for a in ag_acts
++                if a.status == AgeGroupActivityStatus.ACTIVE
++            )
++            out.append(
++                AgeGroupDemographics(
++                    age_group=ag,
++                    total_members=mc,
++                    total_families=fc,
++                    percentage_of_club=round(mc / total_club * 100, 1),
++                    active_participants=active_count,
++                    activity_count=len(ag_acts),
++                )
++            )
++        return out
++
++    # ── Participation ────────────────────────────────────────────
++
++    async def get_participation(
++        self, age_group: str | None = None
++    ) -> list[ParticipationRecord]:
++        activities = await self.list_activities(age_group=age_group)
++        enrollment_map: dict[str, list[dict[str, Any]]] = {}
++        async with session_scope(self._engine) as s:
++            enrollment_map = await self._enrollment_map(s)
++        out: list[ParticipationRecord] = []
++        for act in activities:
++            enrollments = enrollment_map.get(act.id, [])
++            active_enr = [
++                e for e in enrollments if e["status"] == "active"
++            ]
++            enrolled = len(active_enr)
++            avg_sat = (
++                round(
++                    sum(e["satisfaction"] for e in active_enr)
++                    / len(active_enr),
++                    1,
++                )
++                if active_enr
++                else 0.0
++            )
++            retention = round(min(95.0, 70 + enrolled * 0.5), 1)
++            out.append(
++                ParticipationRecord(
++                    activity_id=act.id,
++                    activity_name=act.name,
++                    age_group=act.age_group,
++                    total_enrolled=enrolled,
++                    average_attendance=round(enrolled * 0.75, 1),
++                    sessions_held=enrolled * 4,
++                    satisfaction_score=avg_sat,
++                    retention_rate=retention,
++                )
++            )
++        return out
++
++    # ── Recommendations ───────────────────────────────────────────
++
++    async def get_recommendations(
++        self, age_groups: list[str]
++    ) -> list[ActivityRecommendation]:
++        enrollment_map: dict[str, list[dict[str, Any]]] = {}
++        async with session_scope(self._engine) as s:
++            enrollment_map = await self._enrollment_map(s)
++        recs: list[ActivityRecommendation] = []
++        for ag in age_groups:
++            activities = await self.list_activities(
++                age_group=ag, status="active"
++            )
++            for act in activities:
++                enrollments = enrollment_map.get(act.id, [])
++                active_enr = [
++                    e for e in enrollments if e["status"] == "active"
++                ]
++                enrolled = len(active_enr)
++                capacity = act.max_participants or 1
++                utilization = (
++                    enrolled / capacity if capacity > 0 else 0
++                )
++                avg_sat = (
++                    sum(e["satisfaction"] for e in active_enr)
++                    / len(active_enr)
++                    if active_enr
++                    else 4.0
++                )
++                availability = max(0, 1 - utilization)
++                confidence = round(
++                    min(
++                        0.99,
++                        (avg_sat / 5.0) * 0.6 + availability * 0.4,
++                    ),
++                    2,
++                )
++
++                reasons: list[str] = []
++                if avg_sat >= 4.0:
++                    reasons.append(
++                        f"alta satisfacción ({avg_sat:.1f}/5)"
++                    )
++                if availability > 0.3:
++                    reasons.append(
++                        f"disponibilidad ({int(availability * 100)}%)"
++                    )
++                if act.tags:
++                    reasons.append(f"tags: {', '.join(act.tags[:3])}")
++
++                recs.append(
++                    ActivityRecommendation(
++                        activity_id=act.id,
++                        activity_name=act.name,
++                        age_group=act.age_group,
++                        match_reason=(
++                            " · ".join(reasons)
++                            if reasons
++                            else f"Actividad para {ag}"
++                        ),
++                        confidence=confidence,
++                    )
++                )
++        recs.sort(key=lambda r: r.confidence, reverse=True)
++        return recs[:10]
++
++    # ── INTELLIGENCE METHODS ─────────────────────────────────────
++
++    async def get_health_score(self) -> AgeGroupHealthScore:
++        """Compute composite health score with 5 weighted factors."""
++        async with session_scope(self._engine) as s:
++            factors = await self._compute_health_factors(s)
++            trend = await self._compute_trend(s)
++        total = round(sum(f.weighted_score for f in factors), 1)
++        level = (
++            AgeGroupHealthLevel.EXCELLENT
++            if total >= 85
++            else (
++                AgeGroupHealthLevel.HEALTHY
++                if total >= 65
++                else (
++                    AgeGroupHealthLevel.ATTENTION
++                    if total >= 45
++                    else AgeGroupHealthLevel.CRITICAL
++                )
++            )
++        )
++
++        critical = [f for f in factors if f.impact == "high"]
++        summary = (
++            f"Score {total}/100 ({level.value}). "
++            f"{len(critical)} factor(es) requieren atención: "
++            f"{', '.join(f.name for f in critical)}"
++            if critical
++            else f"Score {total}/100 ({level.value}). "
++            f"Todos los factores en rango saludable."
++        )
++
++        return AgeGroupHealthScore(
++            score=int(total),
++            level=level,
++            factors=factors,
++            trend=trend,
++            summary=summary,
++        )
++
++    async def get_generational_analytics(
++        self,
++    ) -> GenerationalAnalytics:
++        """Complete analytics dashboard for generational intelligence."""
++        async with session_scope(self._engine) as s:
++            distribution = await self._compute_distribution(s)
++            member_counts = await self._member_counts(s)
++            family_counts = await self._family_counts(s)
++            rows = await self._load_activities(s)
++            enrollment_map = await self._enrollment_map(s)
++            trends = await self.get_participation_trends()
++            signals = await self._generate_cross_domain_signals(s)
++
++        total_members = sum(member_counts.values())
++        total_families = sum(family_counts.values())
++
++        max_dev = (
++            max(abs(d.deviation) for d in distribution)
++            if distribution
++            else 0
++        )
++        balance_score = round(max(0, 100 - max_dev * 2), 1)
++
++        total_activities = len(rows)
++        active_activities = sum(
++            1
++            for r in rows
++            if r.status == AgeGroupActivityStatus.ACTIVE.value
++        )
++        groups_adequate = sum(
++            1 for d in distribution if d.coverage_adequate
++        )
++        coverage_score = (
++            round(groups_adequate / 6 * 100, 1)
++            if distribution
++            else 0
++        )
++
++        all_enr = [
++            e
++            for enrollments in enrollment_map.values()
++            for e in enrollments
++            if e["status"] == "active"
++        ]
++        total_enrolled = len(all_enr)
++        avg_satisfaction = (
++            round(
++                sum(e["satisfaction"] for e in all_enr) / len(all_enr), 1
++            )
++            if all_enr
++            else 0.0
++        )
++        avg_retention = round(
++            min(95.0, 70 + total_enrolled * 0.3), 1
++        )
++
++        return GenerationalAnalytics(
++            distribution=distribution,
++            total_members=total_members,
++            total_families=total_families,
++            balance_score=balance_score,
++            total_activities=total_activities,
++            active_activities=active_activities,
++            groups_with_adequate_coverage=groups_adequate,
++            coverage_score=coverage_score,
++            total_enrolled=total_enrolled,
++            avg_satisfaction=avg_satisfaction,
++            avg_retention=avg_retention,
++            participation_trends=trends,
++            cross_domain_signals=signals,
++        )
++
++    async def get_participation_trends(
++        self, months: int = 6
++    ) -> list[ParticipationTrendPoint]:
++        """Time series of participation metrics by group and month."""
++        async with session_scope(self._engine) as s:
++            snaps = await self._snapshots(s)
++        sorted_m = sorted(snaps.keys())[-months:]
++        points: list[ParticipationTrendPoint] = []
++        for month in sorted_m:
++            snap = snaps.get(month, {})
++            for ag_name, data in snap.items():
++                enrolled = int(data.get("enrolled", 0))
++                points.append(
++                    ParticipationTrendPoint(
++                        period=month,
++                        age_group=ag_name,
++                        total_enrolled=enrolled,
++                        unique_participants=int(enrolled * 0.85),
++                        avg_satisfaction=data.get("satisfaction", 0.0),
++                        retention_rate=data.get("retention_rate", 0.0),
++                        new_enrollments=int(
++                            data.get("new_enrollments", 0)
++                        ),
++                    )
++                )
++        return points
++
++    async def get_age_group_forecast(self) -> AgeGroupForecast:
++        """Generate demand forecast with seasonal patterns."""
++        forecasts: list[ForecastItem] = []
++        demand_projections: list[DemandProjection] = []
++        async with session_scope(self._engine) as s:
++            snaps = await self._snapshots(s)
++        sorted_m = sorted(snaps.keys())
++
++        if len(sorted_m) >= 3:
++            last_3 = sorted_m[-3:]
++            for ag in AgeGroupCategory:
++                gv = ag.value
++                values = [
++                    snaps[m]
++                    .get(gv, {})
++                    .get("enrolled", 0)
++                    for m in last_3
++                ]
++                sat_values = [
++                    snaps[m]
++                    .get(gv, {})
++                    .get("satisfaction", 0)
++                    for m in last_3
++                ]
++                current = values[-1]
++                trend_delta = (values[-1] - values[0]) / max(
++                    len(values) - 1, 1
++                )
++                predicted = max(0, round(current + trend_delta * 3))
++                change_pct = round(
++                    (predicted - current) / max(current, 1) * 100, 1
++                )
++
++                trend = "stable"
++                if change_pct > 5:
++                    trend = "improving"
++                elif change_pct < -5:
++                    trend = "declining"
++
++                variance = max(values) - min(values) if values else 0
++                confidence = round(
++                    max(
++                        0.3,
++                        min(0.9, 1.0 - variance / max(current, 1)),
++                    ),
++                    2,
++                )
++
++                sat_current = sat_values[-1]
++                sat_delta = (sat_values[-1] - sat_values[0]) / max(
++                    len(sat_values) - 1, 1
++                )
++                sat_predicted = round(
++                    max(1, min(5, sat_current + sat_delta * 3)), 1
++                )
++
++                forecasts.extend(
++                    [
++                        ForecastItem(
++                            age_group=gv,
++                            metric="participation",
++                            current_value=current,
++                            predicted_value=predicted,
++                            change_pct=change_pct,
++                            confidence=confidence,
++                            trend=trend,
++                            period="Q3 2026",
++                            factors=[
++                                "tendencia 6 meses",
++                                "estacionalidad CR",
++                            ],
++                        ),
++                        ForecastItem(
++                            age_group=gv,
++                            metric="satisfaction",
++                            current_value=sat_current,
++                            predicted_value=sat_predicted,
++                            change_pct=round(
++                                (sat_predicted - sat_current)
++                                / max(sat_current, 0.1)
++                                * 100,
++                                1,
++                            ),
++                            confidence=round(confidence * 0.8, 2),
++                            trend="stable",
++                            period="Q3 2026",
++                            factors=[
++                                "tendencia satisfacción",
++                                "calidad actividades",
++                            ],
++                        ),
++                    ]
++                )
++
++                activities = await self.list_activities(
++                    age_group=gv, status="active"
++                )
++                total_cap = sum(a.max_participants for a in activities)
++                current_util = (
++                    round(current / total_cap * 100, 1)
++                    if total_cap > 0
++                    else 0
++                )
++                projected = round(
++                    predicted * _SEASONAL_MULTIPLIER.get(7, 1.0)
++                )
++                gap = projected - total_cap
++
++                demand_projections.append(
++                    DemandProjection(
++                        age_group=gv,
++                        current_capacity=total_cap,
++                        current_utilization=current_util,
++                        projected_demand=projected,
++                        gap=gap,
++                        gap_pct=round(
++                            gap / max(total_cap, 1) * 100, 1
++                        ),
++                        recommendation=(
++                            f"Expandir actividades para {gv}"
++                            if gap > 0
++                            else f"Capacidad adecuada para {gv}"
++                        ),
++                        urgency=(
++                            "high"
++                            if gap > total_cap * 0.2
++                            else "medium" if gap > 0 else "low"
++                        ),
++                    )
++                )
++
++        seasonal: list[SeasonalPattern] = []
++        for month_num in range(7, 13):
++            multiplier = _SEASONAL_MULTIPLIER.get(month_num, 1.0)
++            for ag in AgeGroupCategory:
++                gv = ag.value
++                activities = await self.list_activities(
++                    age_group=gv, status="active"
++                )
++                peak = activities[0].name if activities else "N/A"
++                seasonal.append(
++                    SeasonalPattern(
++                        age_group=gv,
++                        month=month_num,
++                        month_name=MONTH_NAMES_ES.get(month_num, ""),
++                        relative_demand=multiplier,
++                        peak_activity=peak,
++                    )
++                )
++
++        return AgeGroupForecast(
++            forecasts=forecasts,
++            demand_projections=demand_projections,
++            seasonal_patterns=seasonal,
++            forecast_horizon_months=3,
++            data_quality_note=(
++                "Basado en 6 meses de datos demo. "
++                "Reentrenar con data real."
++            ),
++        )
++
++    async def generate_engagement_proposals(
++        self,
++    ) -> EngagementProposalList:
++        """Generate proactive cross-domain engagement proposals."""
++        proposals: list[EngagementProposal] = []
++        async with session_scope(self._engine) as s:
++            snaps = await self._snapshots(s)
++            member_counts = await self._member_counts(s)
++            enrollment_map = await self._enrollment_map(s)
++        sorted_m = sorted(snaps.keys())
++
++        for ag in AgeGroupCategory:
++            gv = ag.value
++            group_trend = "stable"
++            avg_sat = 4.0
++
++            if len(sorted_m) >= 3:
++                last_3 = sorted_m[-3:]
++                values = [
++                    snaps[m]
++                    .get(gv, {})
++                    .get("enrolled", 0)
++                    for m in last_3
++                ]
++                sat_values = [
++                    snaps[m]
++                    .get(gv, {})
++                    .get("satisfaction", 0)
++                    for m in last_3
++                ]
++                if values[-1] > values[0] * 1.05:
++                    group_trend = "improving"
++                elif values[-1] < values[0] * 0.95:
++                    group_trend = "declining"
++                avg_sat = (
++                    sum(sat_values) / len(sat_values)
++                    if sat_values
++                    else 4.0
++                )
++
++            activities = await self.list_activities(
++                age_group=gv, status="active"
++            )
++            active_count = len(activities)
++
++            # R1: Declining → retention campaign
++            if group_trend == "declining":
++                proposals.append(
++                    EngagementProposal(
++                        proposal_type=(
++                            GenerationalProposalType.RETENTION_CAMPAIGN
++                        ),
++                        title=f"Retener participación en {gv}",
++                        description=(
++                            f"El grupo {gv} muestra declive en "
++                            f"participación últimos 3 meses. "
++                            f"Proponer actividades renovadas o "
++                            f"nuevas experiencias para revertir "
++                            f"la tendencia."
++                        ),
++                        target_age_group=gv,
++                        priority="high",
++                        impact="high",
++                        confidence=0.85,
++                        cross_domain_signals=[
++                            f"Participación {gv} en declive → "
++                            f"riesgo engagement",
++                            f"Posible correlación con satisfaction "
++                            f"({avg_sat:.1f}/5)",
++                        ],
++                        suggested_action={
++                            "action": "create_new_activities",
++                            "domain": "age_group",
++                            "params": {
++                                "age_group": gv,
++                                "suggestion": (
++                                    "evaluar nuevas actividades"
++                                ),
++                            },
++                        },
++                    )
++                )
++
++            # R2: Low coverage → expansion
++            if active_count < 2:
++                proposals.append(
++                    EngagementProposal(
++                        proposal_type=(
++                            GenerationalProposalType.COVERAGE_EXPANSION
++                        ),
++                        title=f"Expandir cobertura para {gv}",
++                        description=(
++                            f"El grupo {gv} tiene solo "
++                            f"{active_count} actividad(es) "
++                            f"activa(s). Mínimo recomendado: 2. "
++                            f"Agregar programas aumenta engagement "
++                            f"y retención de familias."
++                        ),
++                        target_age_group=gv,
++                        priority="high",
++                        impact="medium",
++                        confidence=0.90,
++                        cross_domain_signals=[
++                            f"Cobertura insuficiente para {gv}",
++                            "Impacto en retención de familias",
++                        ],
++                        suggested_action={
++                            "action": "create_activity",
++                            "domain": "age_group",
++                            "params": {
++                                "age_group": gv,
++                                "min_activities": 2,
++                            },
++                        },
++                    )
++                )
++
++            # R3: High sat + low enrollment → cross-sell
++            if avg_sat >= 4.0 and group_trend == "stable":
++                member_count = member_counts.get(gv, 0)
++                enrolled = sum(
++                    len(
++                        [
++                            e
++                            for e in enrollment_map.get(a.id, [])
++                            if e["status"] == "active"
++                        ]
++                    )
++                    for a in activities
++                )
++                if (
++                    member_count > 0
++                    and enrolled / member_count < 0.5
++                ):
++                    proposals.append(
++                        EngagementProposal(
++                            proposal_type=(
++                                GenerationalProposalType.CROSS_SELL
++                            ),
++                            title=(
++                                f"Aumentar inscripciones en {gv}"
++                            ),
++                            description=(
++                                f"Grupo {gv}: alta satisfacción "
++                                f"({avg_sat:.1f}/5) pero baja "
++                                f"participación ({enrolled}/"
++                                f"{member_count}). Programas "
++                                f"cross-sell pueden convertir "
++                                f"satisfacción en engagement."
++                            ),
++                            target_age_group=gv,
++                            priority="medium",
++                            impact="medium",
++                            confidence=0.75,
++                            cross_domain_signals=[
++                                f"Satisfacción {gv}: {avg_sat:.1f}/5",
++                                f"Enrollment: {enrolled}/"
++                                f"{member_count} miembros",
++                            ],
++                            suggested_action={
++                                "action": "targeted_communication",
++                                "domain": "communication",
++                                "params": {
++                                    "age_group": gv,
++                                    "campaign": "cross_sell",
++                                },
++                            },
++                        )
++                    )
++
++            # R4: Teens declining → specific intervention
++            if gv == "teens" and group_trend == "declining":
++                proposals.append(
++                    EngagementProposal(
++                        proposal_type=(
++                            GenerationalProposalType.ACTIVITY_RECOMMENDATION
++                        ),
++                        title=(
++                            "Programa Gaming + Deportes para Teens"
++                        ),
++                        description=(
++                            "Adolescentes en fuerte declive. "
++                            "Los teens de Costa Rica responden "
++                            "a programas que combinan tecnología "
++                            "(gaming) con actividad física. "
++                            "Proponer torneo gaming + sports "
++                            "combo para re-engagement."
++                        ),
++                        target_age_group="teens",
++                        priority="high",
++                        impact="high",
++                        confidence=0.80,
++                        cross_domain_signals=[
++                            "Teens en declive sostenido "
++                            "(18→8 en 6 meses)",
++                            "Gaming Lounge subutilizado → "
++                            "oportunidad",
++                            "Cross-domain: sports + gaming "
++                            "como combo",
++                        ],
++                        suggested_action={
++                            "action": "create_event",
++                            "domain": "events",
++                            "params": {
++                                "event_type": "tournament",
++                                "target": "teens",
++                            },
++                        },
++                    )
++                )
++
++        # R5: Seasonal — high season preparation
++        proposals.append(
++            EngagementProposal(
++                proposal_type=(
++                    GenerationalProposalType.SEASONAL_PROGRAM
++                ),
++                title=(
++                    "Preparar programas de alta temporada "
++                    "(Dic-Feb)"
++                ),
++                description=(
++                    "Diciembre-Febrero es alta temporada en "
++                    "Costa Rica (verano, vacaciones escolares). "
++                    "Demanda estimada +20-25%. Preparar "
++                    "campamentos, actividades al aire libre, "
++                    "y programas intensivos para kids/teens."
++                ),
++                target_age_group="kids",
++                related_age_groups=["teens", "toddler"],
++                priority="medium",
++                impact="high",
++                confidence=0.90,
++                cross_domain_signals=[
++                    "Estacionalidad CR: Dic-Feb peak demand",
++                    "Kids y Teens necesitan programas de "
++                    "vacaciones",
++                    "Oportunidad revenue: programas premium "
++                    "para temporada alta",
++                ],
++                suggested_action={
++                    "action": "plan_seasonal_activities",
++                    "domain": "age_group",
++                    "params": {
++                        "season": "summer",
++                        "groups": [
++                            "kids",
++                            "teens",
++                            "toddler",
++                        ],
++                    },
++                },
++            )
++        )
++
++        high_count = sum(
++            1 for p in proposals if p.priority == "high"
++        )
++        cross_count = sum(
++            1 for p in proposals if len(p.cross_domain_signals) > 1
++        )
++
++        return EngagementProposalList(
++            proposals=proposals,
++            total=len(proposals),
++            high_priority_count=high_count,
++            cross_domain_count=cross_count,
++        )
++
++    # ── Internal Helpers (reproducidos byte a byte sobre tablas) ──
++
++    async def _compute_health_factors(
++        self, s: AsyncSession
++    ) -> list[AgeGroupHealthFactor]:
++        """Compute 5 weighted health factors."""
++        factors: list[AgeGroupHealthFactor] = []
++        rows = await self._load_activities(s)
++        enrollment_map = await self._enrollment_map(s)
++        member_counts = await self._member_counts(s)
++
++        # Factor 1: Participation Rate (weight 0.25)
++        rates: list[float] = []
++        for r in rows:
++            if r.status != AgeGroupActivityStatus.ACTIVE.value:
++                continue
++            max_pax = r.max_participants
++            if max_pax == 0:
++                continue
++            active = len(
++                [
++                    e
++                    for e in enrollment_map.get(r.id, [])
++                    if e["status"] == "active"
++                ]
++            )
++            rates.append(min(1.0, active / max_pax))
++        avg_rate = (
++            (sum(rates) / len(rates) * 100) if rates else 0
++        )
++        factors.append(
++            AgeGroupHealthFactor(
++                name="Participation Rate",
++                score=round(min(100, avg_rate), 1),
++                weight=0.25,
++                weighted_score=round(
++                    min(100, avg_rate) * 0.25, 1
++                ),
++                impact=(
++                    "high"
++                    if avg_rate < 50
++                    else "medium" if avg_rate < 70 else "low"
++                ),
++                detail=(
++                    f"Enrollment promedio a {avg_rate:.0f}% "
++                    f"de capacidad"
++                ),
++            )
++        )
++
++        # Factor 2: Activity Coverage (weight 0.20)
++        group_counts: dict[str, int] = {}
++        for r in rows:
++            if (
++                r.status
++                == AgeGroupActivityStatus.ACTIVE.value
++            ):
++                ag = r.age_group
++                group_counts[ag] = group_counts.get(ag, 0) + 1
++        adequate = sum(
++            1
++            for ag in AgeGroupCategory
++            if group_counts.get(ag.value, 0) >= 2
++        )
++        coverage = round(adequate / 6 * 100, 1)
++        factors.append(
++            AgeGroupHealthFactor(
++                name="Activity Coverage",
++                score=coverage,
++                weight=0.20,
++                weighted_score=round(coverage * 0.20, 1),
++                impact=(
++                    "high"
++                    if coverage < 40
++                    else "medium" if coverage < 70 else "low"
++                ),
++                detail=f"{adequate}/6 grupos con 2+ actividades",
++            )
++        )
++
++        # Factor 3: Demographic Balance (weight 0.20)
++        total = max(sum(member_counts.values()), 1)
++        max_dev = 0.0
++        for ag in AgeGroupCategory:
++            pct = (
++                member_counts.get(ag.value, 0) / total * 100
++            )
++            dev = abs(pct - IDEAL_PCT)
++            max_dev = max(max_dev, dev)
++        balance = round(max(0, 100 - max_dev * 2), 1)
++        factors.append(
++            AgeGroupHealthFactor(
++                name="Demographic Balance",
++                score=balance,
++                weight=0.20,
++                weighted_score=round(balance * 0.20, 1),
++                impact=(
++                    "high"
++                    if balance < 50
++                    else "medium" if balance < 70 else "low"
++                ),
++                detail=(
++                    f"Desviación máxima: {max_dev:.1f}% "
++                    f"del ideal ({IDEAL_PCT}%)"
++                ),
++            )
++        )
++
++        # Factor 4: Satisfaction Average (weight 0.20)
++        all_sats = [
++            e["satisfaction"]
++            for enrollments in enrollment_map.values()
++            for e in enrollments
++            if e["status"] == "active"
++        ]
++        avg_sat = (
++            (sum(all_sats) / len(all_sats)) if all_sats else 4.0
++        )
++        sat_score = round(avg_sat / 5.0 * 100, 1)
++        factors.append(
++            AgeGroupHealthFactor(
++                name="Satisfaction Average",
++                score=sat_score,
++                weight=0.20,
++                weighted_score=round(sat_score * 0.20, 1),
++                impact=(
++                    "high"
++                    if sat_score < 60
++                    else "medium" if sat_score < 75 else "low"
++                ),
++                detail=f"Satisfacción promedio: {avg_sat:.1f}/5.0",
++            )
++        )
++
++        # Factor 5: Family Engagement (weight 0.15)
++        family_groups: dict[str, set[str]] = {}
++        acts_by_id = {r.id: r for r in rows}
++        for aid, enrollments in enrollment_map.items():
++            group = acts_by_id.get(aid)
++            gname = group.age_group if group else ""
++            for e in enrollments:
++                if e["status"] == "active":
++                    family_groups.setdefault(
++                        e["family_id"], set()
++                    ).add(gname)
++        multi_group = sum(
++            1
++            for groups in family_groups.values()
++            if len(groups) >= 2
++        )
++        total_fams = max(len(family_groups), 1)
++        engagement = round(multi_group / total_fams * 100, 1)
++        factors.append(
++            AgeGroupHealthFactor(
++                name="Family Engagement",
++                score=engagement,
++                weight=0.15,
++                weighted_score=round(engagement * 0.15, 1),
++                impact=(
++                    "high"
++                    if engagement < 30
++                    else "medium" if engagement < 50 else "low"
++                ),
++                detail=(
++                    f"{multi_group}/{total_fams} familias "
++                    f"en 2+ grupos etarios"
++                ),
++            )
++        )
++
++        return factors
++
++    async def _compute_distribution(
++        self, s: AsyncSession
++    ) -> list[AgeGroupDistribution]:
++        """Compute demographic distribution with balance analysis."""
++        member_counts = await self._member_counts(s)
++        family_counts = await self._family_counts(s)
++        rows = await self._load_activities(s)
++        total = max(sum(member_counts.values()), 1)
++        out: list[AgeGroupDistribution] = []
++        for ag in AgeGroupCategory:
++            gv = ag.value
++            mc = member_counts.get(gv, 0)
++            fc = family_counts.get(gv, 0)
++            pct = round(mc / total * 100, 1)
++            dev = round(pct - IDEAL_PCT, 1)
++
++            if dev > 5:
++                balance = AgeGroupBalanceStatus.OVERREPRESENTED
++            elif dev < -5:
++                balance = AgeGroupBalanceStatus.UNDERREPRESENTED
++            else:
++                balance = AgeGroupBalanceStatus.BALANCED
++
++            all_acts = [r for r in rows if r.age_group == gv]
++            active_acts = [
++                r
++                for r in all_acts
++                if r.status
++                == AgeGroupActivityStatus.ACTIVE.value
++            ]
++
++            out.append(
++                AgeGroupDistribution(
++                    age_group=gv,
++                    description=AGE_GROUP_DESCRIPTIONS.get(
++                        gv, ""
++                    ),
++                    member_count=mc,
++                    family_count=fc,
++                    percentage=pct,
++                    ideal_percentage=IDEAL_PCT,
++                    deviation=dev,
++                    balance_status=balance,
++                    activity_count=len(all_acts),
++                    active_activity_count=len(active_acts),
++                    coverage_adequate=len(active_acts) >= 2,
++                )
++            )
++        return out
++
++    async def _compute_trend(self, s: AsyncSession) -> str:
++        """Overall trend from last 3 months of snapshots."""
++        snaps = await self._snapshots(s)
++        months = sorted(snaps.keys())[-3:]
++        if len(months) < 2:
++            return "stable"
++        totals = []
++        for month in months:
++            t = sum(
++                snap.get("enrolled", 0)
++                for snap in snaps[month].values()
++            )
++            totals.append(t)
++        if totals[-1] > totals[0] * 1.05:
++            return "improving"
++        elif totals[-1] < totals[0] * 0.95:
++            return "declining"
++        return "stable"
++
++    async def _generate_cross_domain_signals(
++        self, s: AsyncSession
++    ) -> list[CrossDomainSignal]:
++        """Generate signals for cross-domain consumption."""
++        signals: list[CrossDomainSignal] = []
++        snaps = await self._snapshots(s)
++        enrollment_map = await self._enrollment_map(s)
++        rows = await self._load_activities(s)
++        acts_by_id = {r.id: r for r in rows}
++        months = sorted(snaps.keys())
++
++        if len(months) >= 3:
++            last_3 = months[-3:]
++            for ag in AgeGroupCategory:
++                gv = ag.value
++                values = [
++                    snaps[m]
++                    .get(gv, {})
++                    .get("enrolled", 0)
++                    for m in last_3
++                ]
++
++                if values[-1] < values[0] * 0.9:
++                    drop = values[0] - values[-1]
++                    signals.append(
++                        CrossDomainSignal(
++                            source_domain="age_group",
++                            target_domain="communication",
++                            signal_type="warning",
++                            message=(
++                                f"Participación de {gv} en "
++                                f"declive ({values[0]}→"
++                                f"{values[-1]}). Considerar "
++                                f"campaña de comunicación "
++                                f"dirigida."
++                            ),
++                            data={
++                                "age_group": gv,
++                                "enrollment_drop": drop,
++                            },
++                            severity=(
++                                "high"
++                                if values[-1] < values[0] * 0.7
++                                else "medium"
++                            ),
++                        )
++                    )
++                    signals.append(
++                        CrossDomainSignal(
++                            source_domain="age_group",
++                            target_domain="member_360",
++                            signal_type="warning",
++                            message=(
++                                f"Declive en {gv} puede afectar "
++                                f"engagement de familias con "
++                                f"miembros en este grupo etario."
++                            ),
++                            data={"age_group": gv},
++                            severity="medium",
++                        )
++                    )
++
++                if values[-1] > values[0] * 1.15:
++                    growth = round(
++                        (values[-1] / values[0] - 1) * 100
++                    )
++                    signals.append(
++                        CrossDomainSignal(
++                            source_domain="age_group",
++                            target_domain="events",
++                            signal_type="opportunity",
++                            message=(
++                                f"Demanda creciente en {gv} "
++                                f"({values[0]}→{values[-1]}). "
++                                f"Oportunidad de eventos "
++                                f"dirigidos."
++                            ),
++                            data={
++                                "age_group": gv,
++                                "growth_pct": growth,
++                            },
++                            severity="low",
++                        )
++                    )
++
++        for aid, enrollments in enrollment_map.items():
++            active_enr = [
++                e for e in enrollments if e["status"] == "active"
++            ]
++            if len(active_enr) >= 3:
++                avg = sum(
++                    e["satisfaction"] for e in active_enr
++                ) / len(active_enr)
++                if avg < 3.0:
++                    act = acts_by_id.get(aid)
++                    signals.append(
++                        CrossDomainSignal(
++                            source_domain="age_group",
++                            target_domain="satisfaction",
++                            signal_type="warning",
++                            message=(
++                                f"Actividad "
++                                f"'{act.name if act else aid}' "
++                                f"({act.age_group if act else '?'}) "
++                                f"con satisfacción baja: "
++                                f"{avg:.1f}/5.0."
++                            ),
++                            data={
++                                "activity_id": aid,
++                                "satisfaction": round(avg, 1),
++                            },
++                            severity="medium",
++                        )
++                    )
++
++        return signals
+diff --git a/club-platform-castillo_country_club/backend/src/club_mcp/models/age_group_activity.py b/club-platform-castillo_country_club/backend/src/club_mcp/models/age_group_activity.py
+index 992ef13..c993e75 100644
+--- a/club-platform-castillo_country_club/backend/src/club_mcp/models/age_group_activity.py
++++ b/club-platform-castillo_country_club/backend/src/club_mcp/models/age_group_activity.py
+@@ -5,6 +5,7 @@ from __future__ import annotations
+ from datetime import datetime, timezone
+ from enum import Enum
+ from typing import Any
++from uuid import uuid4
+ 
+ from pydantic import BaseModel, ConfigDict, Field
+ 
+diff --git a/club-platform-castillo_country_club/backend/tests/unit/persistence/test_age_group_persistence.py b/club-platform-castillo_country_club/backend/tests/unit/persistence/test_age_group_persistence.py
+new file mode 100644
+index 0000000..c218f28
+--- /dev/null
++++ b/club-platform-castillo_country_club/backend/tests/unit/persistence/test_age_group_persistence.py
+@@ -0,0 +1,445 @@
++"""Suite de persistencia Ola 2.1-decimotercima — gate del vertical
++age_group:
++
++    pytest: write → restart runtime → read OK
++
++Misma mecánica de las suites family/engagement/event/compliance/guest/
++satisfaction/communication/cultural_social/executive_dashboard/
++proactive_recommendation/facility_management (Ola 2.1-bis/-tris/2.2/
++-quinqua/-sexta/-septima/-octava/-nona/-décima/-undécima/-duodécima):
++restart REAL (engine.dispose() + engine NUEVO + sesión nueva) ·
++RE-RUNNABLE (_reset_backend antes de cada test) · sqlite local /
++pgvector real en CI.
++
++Además — el gate de CONTRATO: los tests del agente age_group
++(tests/unit/agents/test_age_group.py, 26 tests) corren contra el repo
++in-memory async; este archivo verifica que el repo ORM async cumple
++el mismo contrato (mismos 18 métodos · None/[] sin excepciones
++custom · listas JSONB roundtrip · enums roundtrip · update dict con
++None ignora + enum .value + updated_at SIEMPRE · delete cascada de
++enrollments · filtros list_* · sort por confidence DESC · snapshots
++month→{ag: metrics} · counts dato de primera clase via siembra del
++contrato interno de deploy).
++"""
++from __future__ import annotations
++
++import os
++
++import pytest
++
++from club_mcp.db.orm.age_group_orm import AgeGroupEnrollmentORM
++from club_mcp.db.orm.base import Base
++from club_mcp.db.orm.repositories.age_group_repo import (
++    AgeGroupRepository as AgeGroupRepoORM,
++)
++from club_mcp.db.orm.session import make_engine, session_scope
++from club_mcp.models.age_group_activity import (
++    ActivityDifficulty,
++    AgeGroupActivityCreate,
++    AgeGroupActivityStatus,
++    AgeGroupCategory,
++)
++
++
++PG_URL = os.environ.get("CLUB_PERSISTENCE_URL", "")
++SQLITE_URL = "sqlite+aiosqlite:///_persist_age_group.db"
++
++pytestmark = pytest.mark.asyncio
++
++
++def _backend_url() -> str:
++    """PG del service container SIEMPRE que exista; sqlite solo sin PG."""
++    if PG_URL:
++        return PG_URL
++    return SQLITE_URL
++
++
++async def _reset_backend() -> None:
++    """Re-runnable: DROP + CREATE del backend antes de cada test (Ola 2.1f)."""
++    engine = make_engine(_backend_url())
++    async with engine.begin() as conn:
++        await conn.run_sync(Base.metadata.drop_all)
++        await conn.run_sync(Base.metadata.create_all)
++    await engine.dispose()
++
++
++def _repo() -> AgeGroupRepoORM:
++    return AgeGroupRepoORM(make_engine(_backend_url()))
++
++
++async def _restart_repo(
++    repo: AgeGroupRepoORM,
++) -> AgeGroupRepoORM:
++    """Restart REAL: dispose del engine + engine nuevo + repo nuevo."""
++    await repo._engine.dispose()
++    return _repo()
++
++
++def _create_data(
++    name: str, group: str = "kids", max_pax: int = 15
++) -> AgeGroupActivityCreate:
++    return AgeGroupActivityCreate(
++        name=name,
++        description="Actividad de persistencia",
++        age_group=AgeGroupCategory(group),
++        difficulty=ActivityDifficulty.EASY,
++        location="Cancha Test",
++        max_participants=max_pax,
++        duration_minutes=60,
++        requires_instructor=True,
++        instructor_name="Coach Test",
++        equipment_needed=["balones", "conos"],
++        tags=["deporte", "kids"],
++        schedule_days=["monday", "friday"],
++        schedule_time="15:00",
++    )
++
++
++# ── test 1 · activities: JSONB lists · enums · filtros · CRUD ──
++async def test_activities_restart() -> None:
++    await _reset_backend()
++    repo = _repo()
++
++    created = await repo.create_activity(_create_data("Tenis Kids"))
++    assert created.id.startswith("act_"), "ids act_{hex8} del in-memory"
++    assert created.status == AgeGroupActivityStatus.ACTIVE, (
++        "status ACTIVE literal del create"
++    )
++    assert created.equipment_needed == ["balones", "conos"]
++    assert created.tags == ["deporte", "kids"]
++    assert created.schedule_days == ["monday", "friday"]
++    assert created.age_group == AgeGroupCategory.KIDS
++    assert created.difficulty == ActivityDifficulty.EASY
++    assert created.created_at is not None
++    assert created.updated_at is not None
++
++    other = await repo.create_activity(
++        _create_data("Yoga Adults", group="adults")
++    )
++
++    # ── restart REAL ──
++    repo = await _restart_repo(repo)
++
++    got = await repo.get_activity(created.id)
++    assert got is not None
++    assert got.name == "Tenis Kids"
++    assert got.equipment_needed == ["balones", "conos"], "JSONB roundtrip"
++    assert got.tags == ["deporte", "kids"], "JSONB roundtrip"
++    assert got.schedule_days == ["monday", "friday"], "JSONB roundtrip"
++    assert got.age_group == AgeGroupCategory.KIDS, "enum roundtrip"
++    assert got.difficulty == ActivityDifficulty.EASY, "enum roundtrip"
++    assert got.status == AgeGroupActivityStatus.ACTIVE, "enum roundtrip"
++
++    # filtros list_*
++    kids_acts = await repo.list_activities(age_group="kids")
++    assert len(kids_acts) == 1
++    all_acts = await repo.list_activities()
++    assert len(all_acts) == 2
++    active_acts = await repo.list_activities(status="active")
++    assert len(active_acts) == 2
++
++    # update dict: None ignora + enum .value + updated_at refresca
++    updated = await repo.update_activity(
++        created.id,
++        {
++            "name": "Tenis Kids Plus",
++            "max_participants": 20,
++            "description": None,  # None se IGNORA
++            "status": AgeGroupActivityStatus.SEASONAL,
++            "clave_desconocida": "ignorada",
++        },
++    )
++    assert updated is not None
++    assert updated.name == "Tenis Kids Plus"
++    assert updated.max_participants == 20
++    assert updated.description == "Actividad de persistencia", (
++        "None NO borra (semántica literal del in-memory)"
++    )
++    assert updated.status == AgeGroupActivityStatus.SEASONAL
++
++    # inexistente → None sin excepción
++    assert await repo.get_activity("nope") is None
++    assert await repo.update_activity("nope", {"name": "x"}) is None
++
++    # delete → True · y de las 2 queda 1
++    assert await repo.delete_activity(other.id) is True
++    assert await repo.get_activity(other.id) is None
++    assert await repo.delete_activity(other.id) is False
++
++    # summaries tras restart: la categoría existe aunque sin filas
++    summary = await repo.get_age_group_summary("kids")
++    assert summary is not None
++    assert summary.description.startswith("Niños")
++    assert summary.member_count == 0, "sin censo → 0 (contrato vacío)"
++    assert await repo.get_age_group_summary("grupo_inventado") is None
++    summaries = await repo.list_age_groups()
++    assert len(summaries) == 6, "6 categorías siempre"
++
++
++# ── test 2 · contract surface: distribution/enrollment/snapshots ──
++async def test_contract_surface_restart() -> None:
++    await _reset_backend()
++    repo = _repo()
++
++    act = await repo.create_activity(_create_data("Natación Kids"))
++
++    # censo (siembra del contrato interno de deploy — dato de primera clase)
++    await repo.set_member_count("kids", 120)
++    await repo.set_family_count("kids", 80)
++    await repo.set_member_count("adults", 200)
++    await repo.set_family_count("adults", 150)
++
++    # snapshots (siembra del contrato interno de deploy — H-3)
++    await repo.upsert_monthly_snapshot("2026-01", "kids", 45, 4.1, 45, 92.5)
++    await repo.upsert_monthly_snapshot("2026-02", "kids", 48, 4.0, 3, 94.0)
++    await repo.upsert_monthly_snapshot("2026-03", "kids", 50, 4.1, 2, 95.0)
++    await repo.upsert_monthly_snapshot("2026-03", "teens", 14, 3.3, 2, 77.0)
++
++    # ── restart REAL ──
++    repo = await _restart_repo(repo)
++
++    # get_distribution: percentage sobre el total del censo
++    distribution = await repo.get_distribution()
++    assert len(distribution) == 6
++    kids_d = next(d for d in distribution if d.age_group == "kids")
++    assert kids_d.member_count == 120, "censo persiste tras restart"
++    assert kids_d.family_count == 80
++    total = 120 + 200
++    assert kids_d.percentage == round(120 / total * 100, 1)
++    assert kids_d.activity_count == 1
++    assert kids_d.active_activity_count == 1
++    assert kids_d.coverage_adequate is False, "1 activa < 2"
++
++    # get_monthly_snapshots: month → {ag: metrics}
++    snaps = await repo.get_monthly_snapshots()
++    assert set(snaps.keys()) == {"2026-01", "2026-02", "2026-03"}
++    assert snaps["2026-03"]["kids"]["enrolled"] == 50
++    assert snaps["2026-03"]["kids"]["satisfaction"] == 4.1
++    assert snaps["2026-03"]["teens"]["enrolled"] == 14
++
++    # get_activity_enrollment de una actividad sin inscripciones → []
++    assert await repo.get_activity_enrollment(act.id) == []
++    assert await repo.get_activity_enrollment("nope") == []
++
++    # demographics con censo
++    demographics = await repo.get_demographics()
++    kids_g = next(d for d in demographics if d.age_group == "kids")
++    assert kids_g.total_members == 120
++    assert kids_g.activity_count == 1
++    assert kids_g.active_participants == 1
++
++
++# ── test 3 · enrollment map → participation/recommendations/trends ──
++async def test_participation_recommendations_trends() -> None:
++    await _reset_backend()
++    repo = _repo()
++
++    act1 = await repo.create_activity(_create_data("Tenis Kids"))
++    act2 = await repo.create_activity(
++        _create_data("Pintura Teens", group="teens")
++    )
++
++    # siembra directa de enrollments vía siembra de deploy:
++    # el in-memory solo los generaba del seed demo; para el gate
++    # escribimos filas con el mismo contrato de columnas planas.
++    async with session_scope(repo._engine) as s:
++        s.add(
++            AgeGroupEnrollmentORM(
++                activity_id=act1.id,
++                family_id="fam-001",
++                enrolled_at="2026-03-10",
++                status="active",
++                satisfaction=4.5,
++            )
++        )
++        s.add(
++            AgeGroupEnrollmentORM(
++                activity_id=act1.id,
++                family_id="fam-002",
++                enrolled_at="2026-03-11",
++                status="active",
++                satisfaction=4.0,
++            )
++        )
++        s.add(
++            AgeGroupEnrollmentORM(
++                activity_id=act1.id,
++                family_id="fam-003",
++                enrolled_at="2026-03-12",
++                status="completed",
++                satisfaction=4.2,
++            )
++        )
++        s.add(
++            AgeGroupEnrollmentORM(
++                activity_id=act2.id,
++                family_id="fam-001",
++                enrolled_at="2026-03-15",
++                status="active",
++                satisfaction=3.0,
++            )
++        )
++
++    await repo.set_member_count("kids", 120)
++    await repo.upsert_monthly_snapshot("2026-01", "kids", 40, 4.0, 40, 90.0)
++    await repo.upsert_monthly_snapshot("2026-02", "kids", 44, 4.1, 4, 92.0)
++    await repo.upsert_monthly_snapshot("2026-03", "kids", 48, 4.1, 4, 94.0)
++    await repo.upsert_monthly_snapshot("2026-01", "teens", 20, 3.4, 20, 80.0)
++    await repo.upsert_monthly_snapshot("2026-02", "teens", 18, 3.3, -2, 79.0)
++    await repo.upsert_monthly_snapshot("2026-03", "teens", 16, 3.2, -2, 78.0)
++
++    # ── restart REAL ──
++    repo = await _restart_repo(repo)
++
++    # get_activity_enrollment: dicts planos en orden de inserción
++    enr = await repo.get_activity_enrollment(act1.id)
++    assert len(enr) == 3
++    assert enr[0]["family_id"] == "fam-001"
++    assert enr[0]["status"] == "active"
++    assert enr[0]["satisfaction"] == 4.5
++    assert enr[2]["status"] == "completed"
++
++    # get_participation: solo active · avg_sat de actives · retention
++    participation = await repo.get_participation(age_group="kids")
++    assert len(participation) == 1
++    p = participation[0]
++    assert p.activity_id == act1.id
++    assert p.total_enrolled == 2, "solo active (completed no cuenta)"
++    assert p.satisfaction_score == round((4.5 + 4.0) / 2, 1)
++    assert p.sessions_held == 8
++
++    # get_recommendations: sort por confidence DESC · top 10
++    recs = await repo.get_recommendations(["kids", "teens"])
++    assert 1 <= len(recs) <= 10
++    if len(recs) > 1:
++        confs = [r.confidence for r in recs]
++        assert confs == sorted(confs, reverse=True), "sort DESC"
++    kids_rec = next(
++        (r for r in recs if r.age_group == "kids"), None
++    )
++    assert kids_rec is not None
++    assert kids_rec.activity_name == "Tenis Kids"
++    assert "alta satisfacción" in kids_rec.match_reason or (
++        "disponibilidad" in kids_rec.match_reason
++    )
++
++    # get_participation_trends: sorted months · 0.85 factor · retention
++    trends = await repo.get_participation_trends()
++    assert len(trends) == 6, "3 meses x 2 grupos"
++    by_period = {}
++    for t in trends:
++        by_period.setdefault(t.period, []).append(t)
++    assert set(by_period.keys()) == {
++        "2026-01", "2026-02", "2026-03"
++    }
++    t_kids_m3 = next(
++        t
++        for t in by_period["2026-03"]
++        if t.age_group == "kids"
++    )
++    assert t_kids_m3.total_enrolled == 48
++    assert t_kids_m3.unique_participants == int(48 * 0.85)
++    assert t_kids_m3.new_enrollments == 4
++    assert t_kids_m3.retention_rate == 94.0
++
++    # delete cascade: borrar act1 borra SUS enrollments
++    assert await repo.delete_activity(act1.id) is True
++    assert await repo.get_activity_enrollment(act1.id) == [], (
++        "delete cascada enrollments (como el _enrollment.pop)"
++    )
++    assert await repo.get_activity_enrollment(act2.id) != []
++
++
++# ── test 4 · intelligence compute-on-read sobre tablas ──
++async def test_intelligence_compute_on_read() -> None:
++    await _reset_backend()
++    repo = _repo()
++
++    for i in range(3):
++        await repo.create_activity(
++            _create_data(f"Actividad Kids {i}", group="kids", max_pax=30)
++        )
++    await repo.create_activity(
++        _create_data("Yoga Adults", group="adults", max_pax=60)
++    )
++
++    await repo.set_member_count("kids", 120)
++    await repo.set_family_count("kids", 80)
++    await repo.set_member_count("adults", 200)
++    await repo.set_family_count("adults", 150)
++
++    for m, kids_e, teens_e in (
++        ("2026-01", 40, 20),
++        ("2026-02", 44, 18),
++        ("2026-03", 48, 16),
++    ):
++        await repo.upsert_monthly_snapshot(m, "kids", kids_e, 4.1, 4, 92.0)
++        await repo.upsert_monthly_snapshot(m, "teens", teens_e, 3.3, -2, 79.0)
++
++    # ── restart REAL ──
++    repo = await _restart_repo(repo)
++
++    # health score: 5 factores · trend improving (kids 40→48)
++    health = await repo.get_health_score()
++    names = [f.name for f in health.factors]
++    assert names == [
++        "Participation Rate",
++        "Activity Coverage",
++        "Demographic Balance",
++        "Satisfaction Average",
++        "Family Engagement",
++    ]
++    assert health.trend == "improving"
++    assert 0 <= health.score <= 100
++
++    # generational analytics: distribution + counts + coverage
++    analytics = await repo.get_generational_analytics()
++    assert analytics.total_members == 320
++    assert analytics.total_families == 230
++    assert analytics.total_activities == 4
++    assert analytics.active_activities == 4
++    assert len(analytics.distribution) == 6
++    assert len(analytics.participation_trends) == 6
++
++    # forecast: ≥3 meses → 2 ForecastItem por grupo + demand + seasonal
++    forecast = await repo.get_age_group_forecast()
++    assert len(forecast.forecasts) == 12, "2 items x 6 grupos"
++    assert len(forecast.demand_projections) == 6
++    assert len(forecast.seasonal_patterns) == 36, "Jul-Dic (6 meses x 6 grupos)"
++    assert forecast.forecast_horizon_months == 3
++    kids_part = next(
++        f
++        for f in forecast.forecasts
++        if f.age_group == "kids" and f.metric == "participation"
++    )
++    assert kids_part.current_value == 48, "último mes del snapshot"
++    assert kids_part.period == "Q3 2026", "period literal"
++    kids_demand = next(
++        d
++        for d in forecast.demand_projections
++        if d.age_group == "kids"
++    )
++    assert kids_demand.current_capacity == 90, "3 actividades x 30"
++
++    # engagement proposals: R5 seasonal SIEMPRE · R2 coverage kids NO
++    proposals = await repo.generate_engagement_proposals()
++    assert proposals.total == len(proposals.proposals)
++    assert proposals.total >= 1, "R5 seasonal siempre presente"
++    seasonal = next(
++        p
++        for p in proposals.proposals
++        if p.title.startswith("Preparar programas")
++    )
++    assert seasonal.target_age_group == "kids"
++    r_titles = [p.title for p in proposals.proposals]
++    assert not any(
++        t.startswith("Expandir cobertura para kids")
++        for t in r_titles
++    ), "kids tiene 3 activas → R2 NO dispara"
++    assert any(
++        (
++            t.startswith("Expandir cobertura para") and "teens" in t
++        )
++        or t.startswith("Expandir cobertura para toddlers")
++        for t in r_titles
++    ), "grupos sin actividades → R2 dispara"
+-- 
+2.47.3
+

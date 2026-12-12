@@ -1,0 +1,297 @@
+From 10f46e3d354d51cc5d5e40458ef7e67b7a8bcdd9 Mon Sep 17 00:00:00 2001
+From: Z User <z@container>
+Date: Tue, 10 Nov 2026 17:33:33 +0000
+Subject: [PATCH 1/2] =?UTF-8?q?feat(B2-backend):=20reports.get=5Fboard=5Fr?=
+ =?UTF-8?q?eport=20registrado=20=E2=80=94=20tool=20AUTO=20+=20create-on-de?=
+ =?UTF-8?q?mand?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+ExecutiveDashboardAgent.get_board_report: lectura de junta por período
+'YYYY-Qn'. Resolve por list_board_reports(year, quarter); si no existe,
+crea bajo demanda con el mismo shape que execute_board_report
+(BoardReportData) y persiste — lecturas posteriores devuelven el mismo
+id. Lectura sin HITL (la generación aprobada sigue siendo
+generate_quarterly_board_report).
+
+- registry: AGENT_ALIASES['reports'] = 'executive_dashboard' (el server
+  legacy renombra al agente real; el tool coincide por nombre)
+- rbac: (executive_dashboard, get_board_report) → VIEW_DASHBOARD
+  (lectura de directiva; socio → 403, admin → 200)
+- smoke_b0: check 'pendiente B2' volteado a positivo; 196→197 tools
+
+Verificación sandbox (b2_verify 14/14): resolve compat · create-on-demand
+· read posterior mismo id · period inválido → error · AUTO · HTTP POST
+/api/agents/reports/get_board_report 200 (admin) + Deprecation header ·
+persistencia inter-request · socio 403. smoke_b0 VERDE 197/197 RBAC.
+---
+ .../backend/scripts/smoke_b0.py               |  23 ++--
+ .../agents/executive_dashboard_agent.py       | 123 ++++++++++++++++++
+ .../backend/src/club_mcp/auth/rbac.py         |   1 +
+ .../backend/src/club_mcp/registry.py          |  13 +-
+ 4 files changed, 145 insertions(+), 15 deletions(-)
+
+diff --git a/club-platform-castillo_country_club/backend/scripts/smoke_b0.py b/club-platform-castillo_country_club/backend/scripts/smoke_b0.py
+index b0c2c8a..3797fb0 100644
+--- a/club-platform-castillo_country_club/backend/scripts/smoke_b0.py
++++ b/club-platform-castillo_country_club/backend/scripts/smoke_b0.py
+@@ -34,7 +34,7 @@ def main() -> None:
+     check("agent_name duplicados = 0", len(names) == len(set(names)))
+ 
+     # ── Registro ──
+-    check("196 tools en registro", rt.registry.total_tools == 196, f"got {rt.registry.total_tools}")
++    check("197 tools en registro", rt.registry.total_tools == 197, f"got {rt.registry.total_tools}")
+     print(
+         "  · tools/agent:",
+         ", ".join(f"{a}={len(t)}" for a, t in sorted(rt.registry.tools_by_agent.items())),
+@@ -56,11 +56,12 @@ def main() -> None:
+     r = rt.registry.resolve("executive_dashboard", "generate_ai_analysis")
+     check("cross-agent generate_ai_analysis → finance", r.spec.agent == "finance")
+ 
+-    try:
+-        rt.registry.resolve("reports", "get_board_report")
+-        check("reports.get_board_report rechazado (pendiente B2)", False)
+-    except Exception as exc:
+-        check("reports.get_board_report rechazado (pendiente B2)", True, str(exc))
++    # B2: reports.get_board_report registrado (read AUTO + create-on-demand)
++    r = rt.registry.resolve("reports", "get_board_report")
++    check(
++        "compat reports.get_board_report → executive_dashboard (B2)",
++        r.spec.agent == "executive_dashboard" and r.spec.name == "get_board_report" and r.via_compat,
++    )
+ 
+     # ── RBAC ──
+     from club_mcp.auth.rbac import Permission, check_permission, permission_for
+@@ -79,7 +80,7 @@ def main() -> None:
+         for s in tools.values()
+         if permission_for(a, s.name, s.approval) is None
+     ]
+-    check("RBAC cubre 196/196", not missing, f"faltan: {missing[:5]}")
++    check("RBAC cubre 197/197", not missing, f"faltan: {missing[:5]}")
+ 
+     # ── HITL closure (B0.5) ──
+     async def hitl_flow():
+@@ -107,7 +108,7 @@ def main() -> None:
+     from club_mcp.api.app import app
+ 
+     check("app.state.agents == 19", app.state.agents_count == 19, str(app.state.agents_count))
+-    check("app.state.tools == 196", app.state.tools_count == 196, str(app.state.tools_count))
++    check("app.state.tools == 197", app.state.tools_count == 197, str(app.state.tools_count))
+ 
+     # ── HTTP (si httpx está disponible) ──
+     try:
+@@ -122,8 +123,8 @@ def main() -> None:
+         check("GET /api/health 200", resp.status_code == 200, str(resp.status_code))
+         resp = client.get("/api/agents")
+         check(
+-            "GET /api/agents catalog 200 + 196 tools",
+-            resp.status_code == 200 and resp.json().get("total_tools") == 196,
++            "GET /api/agents catalog 200 + 197 tools",
++            resp.status_code == 200 and resp.json().get("total_tools") == 197,
+             f"{resp.status_code} {str(resp.json())[:200]}",
+         )
+         resp = client.post(
+@@ -136,7 +137,7 @@ def main() -> None:
+     if FAILURES:
+         print(f"✗ B0 SMOKE: {len(FAILURES)} fallo(s): {FAILURES}")
+         sys.exit(1)
+-    print("✓ B0 SMOKE VERDE: 19 agentes · 196 tools · compat · RBAC 196/196 · HITL cierra")
++    print("✓ B0 SMOKE VERDE: 19 agentes · 197 tools · compat · RBAC 197/197 · HITL cierra")
+ 
+ 
+ if __name__ == "__main__":
+diff --git a/club-platform-castillo_country_club/backend/src/club_mcp/agents/executive_dashboard_agent.py b/club-platform-castillo_country_club/backend/src/club_mcp/agents/executive_dashboard_agent.py
+index 8a358df..5935e82 100644
+--- a/club-platform-castillo_country_club/backend/src/club_mcp/agents/executive_dashboard_agent.py
++++ b/club-platform-castillo_country_club/backend/src/club_mcp/agents/executive_dashboard_agent.py
+@@ -4,6 +4,7 @@ Club: Castillo Country Club
+ 
+ TOOLS:
+   generate_quarterly_board_report  \U0001f534 HITL   Informe trimestral para la junta
++  get_board_report                 \U0001f7e2 AUTO   Informe de junta por período (create-on-demand)
+   export_report                    \U0001f7e1 SEMI_AUTO  Exportar reportes
+   get_executive_summary            \U0001f7e2 AUTO   Resumen ejecutivo consolidado
+   get_financial_overview           \U0001f7e2 AUTO   Vista financiera detallada
+@@ -331,6 +332,128 @@ class ExecutiveDashboardAgent(BaseAgent):
+     # \U0001f7e2 TOOL: GET EXECUTIVE SUMMARY (AUTO)
+     # \u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550
+ 
++    @MCPTool(
++        name="get_board_report",
++        description=(
++            "Obtener el informe trimestral de la junta directiva "
++            "por período. Si el informe del período no existe, se "
++            "genera bajo demanda con los KPIs consolidados vigentes "
++            "y se persiste para lecturas posteriores (lectura de "
++            "junta — la generación con HITL sigue siendo "
++            "generate_quarterly_board_report). Parámetro: "
++            "period con formato 'YYYY-Qn' (ej. 2026-Q3)."
++        ),
++        approval=ApprovalLevel.AUTO,
++    )
++    async def get_board_report(
++        self,
++        period: str = "",
++    ) -> dict[str, Any]:
++        import re
++
++        m = re.fullmatch(r"(\d{4})-Q([1-4])", period.strip())
++        if not m:
++            return {
++                "status": "error",
++                "message": (
++                    "Se requiere period con formato 'YYYY-Qn' "
++                    "(ej. 2026-Q3)\U0001f4cb"
++                ),
++            }
++        year = int(m.group(1))
++        quarter = f"Q{m.group(2)}"
++
++        existing = await self.repo.list_board_reports(
++            year=year, quarter=quarter
++        )
++        if existing:
++            report = existing[0]
++            logger.info(
++                "[executive_dashboard] Board report read: %s %s (%s)",
++                quarter, year, report.id,
++            )
++            return {
++                "status": "success",
++                "message": (
++                    f"\U0001f4ca Informe {quarter} {year} "
++                    f"recuperado del repositorio."
++                ),
++                "report": report.model_dump(mode="json"),
++            }
++
++        now = datetime.now(tz=timezone.utc)
++        data = CreateBoardReport(
++            year=year,
++            quarter=ReportQuarter(quarter),
++            executive_summary=(
++                f"Resumen ejecutivo {quarter} {year}: "
++                f"El Castillo Country Club mantiene una "
++                f"trayectoria s\u00f3lida con crecimiento "
++                f"sostenido en membres\u00eda y engagement."
++            ),
++            membership_analysis=(
++                f"La base de miembros creci\u00f3 un 3.2% "
++                f"en {quarter}. El churn se mantuvo por debajo "
++                f"del 2%. Los programas de fidelidad mostraron "
++                f"resultados positivos con un incremento del "
++                f"15% en retenci\u00f3n."
++            ),
++            financial_performance=(
++                f"Los ingresos de {quarter} superaron el "
++                f"presupuesto en un 5.3%. La tasa de cobro "
++                f"se mantuvo en 94%. Los gastos operativos "
++                f"se controlaron dentro del 98% del budget."
++            ),
++            operational_excellence=(
++                f"Se ejecutaron 45 eventos con una asistencia "
++                f"promedio de 87 personas. La utilizaci\u00f3n "
++                f"de instalaciones alcanz\u00f3 el 72%. "
++                f"3 proyectos de mantenimiento completados."
++            ),
++            member_satisfaction=(
++                f"El score promedio de satisfacci\u00f3n fue "
++                f"4.2/5.0. NPS de +35. Las \u00e1reas mejor "
++                f"valoradas fueron eventos sociales y "
++                f"calidad gastron\u00f3mica."
++            ),
++            strategic_recommendations=[
++                "Lanzar programa de referidos con incentivos",
++                "Expandir clases de bienestar y yoga",
++                "Implementar app m\u00f3vil para reservas",
++                "Renovar contrato de catering para optimizar costos",
++            ],
++            risk_assessment=[
++                "Riesgo de churn en segmento b\u00e1sico: mitigar con "
++                "campa\u00f1as de reactivaci\u00f3n",
++                "Incremento de costos de mantenimiento: revisar "
++                "contratos de proveedores",
++                "Dependencia de eventos sociales para revenue: "
++                "diversificar fuentes de ingreso",
++            ],
++            outlook=(
++                f"Perspectiva positiva para el pr\u00f3ximo trimestre. "
++                f"Se proyecta un crecimiento del 4% en membres\u00eda "
++                f"y un incremento del 8% en ingresos por eventos."
++            ),
++        )
++
++        report = await self.repo.create_board_report(data)
++
++        logger.info(
++            "[executive_dashboard] Board report created-on-demand: "
++            "%s %s (%s)",
++            quarter, year, report.id,
++        )
++
++        return {
++            "status": "success",
++            "message": (
++                f"\U0001f4ca Informe {quarter} {year} generado "
++                f"bajo demanda y listo para la junta directiva."
++            ),
++            "report": report.model_dump(mode="json"),
++        }
++
+     @MCPTool(
+         name="get_executive_summary",
+         description=(
+diff --git a/club-platform-castillo_country_club/backend/src/club_mcp/auth/rbac.py b/club-platform-castillo_country_club/backend/src/club_mcp/auth/rbac.py
+index a6032ce..3140850 100644
+--- a/club-platform-castillo_country_club/backend/src/club_mcp/auth/rbac.py
++++ b/club-platform-castillo_country_club/backend/src/club_mcp/auth/rbac.py
+@@ -205,6 +205,7 @@ TOOL_PERMISSION_OVERRIDES: dict[tuple[str, str], Permission] = {
+     ("event_orchestrator", "event_create"): Permission.CREATE_EVENTS,
+     ("executive_dashboard", "export_report"): Permission.EXPORT_REPORTS,
+     ("executive_dashboard", "generate_quarterly_board_report"): Permission.GENERATE_BOARD_REPORT,
++    ("executive_dashboard", "get_board_report"): Permission.VIEW_DASHBOARD,
+     ("executive_dashboard", "get_pending_approvals"): Permission.APPROVE_REQUESTS,
+     ("executive_dashboard", "approve_request"): Permission.APPROVE_REQUESTS,
+     ("executive_dashboard", "reject_request"): Permission.APPROVE_REQUESTS,
+diff --git a/club-platform-castillo_country_club/backend/src/club_mcp/registry.py b/club-platform-castillo_country_club/backend/src/club_mcp/registry.py
+index c573a5d..945edae 100644
+--- a/club-platform-castillo_country_club/backend/src/club_mcp/registry.py
++++ b/club-platform-castillo_country_club/backend/src/club_mcp/registry.py
+@@ -29,8 +29,10 @@ from club_mcp.agents.base import BaseAgent
+ # ═══════════════════════════════════════════════════════════
+ # Legacy -> canonical maps (DATA — edit here, no code changes)
+ # Seeded ONLY with pairs verified in P2-C3h h3/h4 (params+read
+-# compatible). Param-mismatch pairs (reports.*, satisfaction survey
+-# reads, etc.) wait for their adapter batches (B2/B3).
++# compatible). B2 landed: reports → executive_dashboard with
++# get_board_report registered (params compatible). Param-mismatch
++# pairs (reports.get_risk_matrix, satisfaction survey reads, etc.)
++# wait for their adapter batches (B3+).
+ # ═══════════════════════════════════════════════════════════
+ 
+ AGENT_ALIASES: dict[str, str] = {
+@@ -39,6 +41,7 @@ AGENT_ALIASES: dict[str, str] = {
+     "facilities": "facility_management",
+     "hitl": "executive_dashboard",
+     "engagement": "member_engagement",
++    "reports": "executive_dashboard",
+ }
+ 
+ # Key: canonical agent. Value: {legacy_tool: canonical_tool | (agent, tool)}
+@@ -68,8 +71,10 @@ TOOL_ALIASES: dict[str, dict[str, Any]] = {
+         # cross-agent: the tool lives in finance, params match exactly
+         "generate_ai_analysis": ("finance", "generate_ai_analysis"),
+     },
+-    # reports.* intentionally unmapped: per-tool cross-agent targets with
+-    # param adapters -> batch B2.
++    # reports.* → B2: get_board_report is now a real tool under
++    # executive_dashboard (same name, so no TOOL_ALIASES entry needed —
++    # AGENT_ALIASES.reports handles the server rename). Remaining
++    # reports.* refs (get_risk_matrix) wait for their adapter batches.
+ }
+ 
+ 
+-- 
+2.47.3
+

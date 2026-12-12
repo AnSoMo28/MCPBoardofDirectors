@@ -1,0 +1,393 @@
+From 0011049cb993e51a1fdf0470316c464390cba3c3 Mon Sep 17 00:00:00 2001
+From: Z User <z@container>
+Date: Wed, 11 Nov 2026 02:52:26 +0000
+Subject: =?UTF-8?q?feat(B4-backend):=20event=20reads=20+=20audit-driven=20?=
+ =?UTF-8?q?aliases=20=E2=80=94=20events.*=20resuelve?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+- 2 tools AUTO: get_event (repo.get_event wrapper) + list_events
+  (search_events con filtros query/category/status/fechas + paginación)
+- AGENT_ALIASES: events → event_orchestrator (el server del frontend)
+- TOOL_ALIASES: finance.decision_simulate → advisor simulate_scenario;
+  age_group.get_activity_health_score → get_age_group_health_score;
+  guest_management_insights → get_guest_analytics_enhanced
+- smoke: 205→207 + checks B4 (events ×2, renames ×3, cross-agent ×1)
+- tests: +12 (suite 818 passed, cero regresión)
+---
+ .../backend/scripts/smoke_b0.py               |  31 +++-
+ .../src/club_mcp/agents/event_orchestrator.py |  73 ++++++++
+ .../backend/src/club_mcp/registry.py          |  16 ++
+ .../tests/unit/registry/test_b4_tools.py      | 157 ++++++++++++++++++
+ 4 files changed, 271 insertions(+), 6 deletions(-)
+ create mode 100644 club-platform-castillo_country_club/backend/tests/unit/registry/test_b4_tools.py
+
+diff --git a/club-platform-castillo_country_club/backend/scripts/smoke_b0.py b/club-platform-castillo_country_club/backend/scripts/smoke_b0.py
+index 9c44657..78cd815 100644
+--- a/club-platform-castillo_country_club/backend/scripts/smoke_b0.py
++++ b/club-platform-castillo_country_club/backend/scripts/smoke_b0.py
+@@ -34,7 +34,7 @@ def main() -> None:
+     check("agent_name duplicados = 0", len(names) == len(set(names)))
+ 
+     # ── Registro ──
+-    check("205 tools en registro", rt.registry.total_tools == 205, f"got {rt.registry.total_tools}")
++    check("207 tools en registro", rt.registry.total_tools == 207, f"got {rt.registry.total_tools}")
+     print(
+         "  · tools/agent:",
+         ", ".join(f"{a}={len(t)}" for a, t in sorted(rt.registry.tools_by_agent.items())),
+@@ -90,6 +90,25 @@ def main() -> None:
+             f"→ {r.spec.agent}.{r.spec.name}",
+         )
+ 
++    # B4: event reads + renames audit-driven.
++    for legacy_agent, legacy_tool, target in (
++        ("events", "get_event", "get_event"),
++        ("events", "list_events", "list_events"),
++        ("age_group", "get_activity_health_score", "get_age_group_health_score"),
++        ("guest_management", "guest_management_insights", "get_guest_analytics_enhanced"),
++    ):
++        r = rt.registry.resolve(legacy_agent, legacy_tool)
++        check(
++            f"compat {legacy_agent}.{legacy_tool} (B4)",
++            r.spec.name == target and r.via_compat,
++            f"→ {r.spec.agent}.{r.spec.name}",
++        )
++    r = rt.registry.resolve("finance", "decision_simulate")
++    check(
++        "compat finance.decision_simulate → advisor_intelligence (B4)",
++        r.spec.agent == "advisor_intelligence" and r.spec.name == "simulate_scenario",
++    )
++
+     # ── RBAC ──
+     from club_mcp.auth.rbac import Permission, check_permission, permission_for
+ 
+@@ -107,7 +126,7 @@ def main() -> None:
+         for s in tools.values()
+         if permission_for(a, s.name, s.approval) is None
+     ]
+-    check("RBAC cubre 205/205", not missing, f"faltan: {missing[:5]}")
++    check("RBAC cubre 207/207", not missing, f"faltan: {missing[:5]}")
+ 
+     # ── HITL closure (B0.5) ──
+     async def hitl_flow():
+@@ -135,7 +154,7 @@ def main() -> None:
+     from club_mcp.api.app import app
+ 
+     check("app.state.agents == 19", app.state.agents_count == 19, str(app.state.agents_count))
+-    check("app.state.tools == 205", app.state.tools_count == 205, str(app.state.tools_count))
++    check("app.state.tools == 207", app.state.tools_count == 207, str(app.state.tools_count))
+ 
+     # ── HTTP (si httpx está disponible) ──
+     try:
+@@ -150,8 +169,8 @@ def main() -> None:
+         check("GET /api/health 200", resp.status_code == 200, str(resp.status_code))
+         resp = client.get("/api/agents")
+         check(
+-            "GET /api/agents catalog 200 + 205 tools",
+-            resp.status_code == 200 and resp.json().get("total_tools") == 205,
++            "GET /api/agents catalog 200 + 207 tools",
++            resp.status_code == 200 and resp.json().get("total_tools") == 207,
+             f"{resp.status_code} {str(resp.json())[:200]}",
+         )
+         resp = client.post(
+@@ -164,7 +183,7 @@ def main() -> None:
+     if FAILURES:
+         print(f"✗ B0 SMOKE: {len(FAILURES)} fallo(s): {FAILURES}")
+         sys.exit(1)
+-    print("✓ B0 SMOKE VERDE: 19 agentes · 205 tools · compat · RBAC 205/205 · HITL cierra")
++    print("✓ B0 SMOKE VERDE: 19 agentes · 207 tools · compat · RBAC 207/207 · HITL cierra")
+ 
+ 
+ if __name__ == "__main__":
+diff --git a/club-platform-castillo_country_club/backend/src/club_mcp/agents/event_orchestrator.py b/club-platform-castillo_country_club/backend/src/club_mcp/agents/event_orchestrator.py
+index 74bc1f0..dc4a0ad 100644
+--- a/club-platform-castillo_country_club/backend/src/club_mcp/agents/event_orchestrator.py
++++ b/club-platform-castillo_country_club/backend/src/club_mcp/agents/event_orchestrator.py
+@@ -15,6 +15,7 @@ from club_mcp.hitl.approval_types import ApprovalLevel
+ from club_mcp.models.event import (
+     EventCategory,
+     EventCreate,
++    EventSearchParams,
+     EventStatus,
+     RSVPStatus,
+     VendorContractStatus,
+@@ -589,6 +590,78 @@ class EventOrchestratorAgent(BaseAgent):
+             "data": cloned.model_dump(mode="json"),
+         }
+ 
++
++    # ─────────────────────────────────────────────────────────
++    # B4 TOOLS: EVENT READS (AUTO × 2)
++    # VI §6 flagged events.get_event / list_events as capability-
++    # without-tool: event_repo already had get_event (L84) and
++    # search_events (L108). These wrappers expose them with the
++    # search params the mi-club pages send (query/category/status/
++    # dates + pagination).
++    # ─────────────────────────────────────────────────────────
++
++    @MCPTool(
++        "get_event",
++        "Obtener el detalle completo de un evento.",
++        approval=ApprovalLevel.AUTO,
++    )
++    async def get_event(self, event_id: str = "") -> dict[str, Any]:
++        if not event_id:
++            return {"status": "error", "message": "Se requiere event_id 📅"}
++        event = self.event_repo.get_event(event_id)
++        if event is None:
++            return {
++                "status": "not_found",
++                "message": f"No encontramos el evento '{event_id}'.",
++            }
++        return {
++            "status": "success",
++            "message": f"📅 {event.title} — {event.status.value}",
++            "event": event.model_dump(mode="json"),
++        }
++
++    @MCPTool(
++        "list_events",
++        "Listar y filtrar eventos con paginación.",
++        approval=ApprovalLevel.AUTO,
++    )
++    async def list_events(
++        self,
++        query: str | None = None,
++        category: str | None = None,
++        status: str | None = None,
++        date_from: str | None = None,
++        date_to: str | None = None,
++        page: int = 1,
++        page_size: int = 20,
++    ) -> dict[str, Any]:
++        if page < 1 or not 1 <= page_size <= 100:
++            return {
++                "status": "error",
++                "message": "page >= 1 y page_size entre 1 y 100.",
++            }
++        try:
++            params = EventSearchParams(
++                query=query,
++                category=EventCategory(category) if category else None,
++                status=EventStatus(status) if status else None,
++                date_from=datetime.fromisoformat(date_from) if date_from else None,
++                date_to=datetime.fromisoformat(date_to) if date_to else None,
++                page=page,
++                page_size=page_size,
++            )
++        except ValueError as exc:
++            return {"status": "error", "message": f"Filtro inválido: {exc}"}
++        events = self.event_repo.search_events(params)
++        return {
++            "status": "success",
++            "message": f"📅 {len(events)} evento(s) encontrado(s).",
++            "events": [e.model_dump(mode="json") for e in events],
++            "total": len(events),
++            "page": page,
++            "page_size": page_size,
++        }
++
+     # ─────────────────────────────────────────────────────────
+     # Tool 8: event_get_calendar  🟢 AUTO
+     # ─────────────────────────────────────────────────────────
+diff --git a/club-platform-castillo_country_club/backend/src/club_mcp/registry.py b/club-platform-castillo_country_club/backend/src/club_mcp/registry.py
+index c6d0ed4..f374d27 100644
+--- a/club-platform-castillo_country_club/backend/src/club_mcp/registry.py
++++ b/club-platform-castillo_country_club/backend/src/club_mcp/registry.py
+@@ -42,6 +42,9 @@ AGENT_ALIASES: dict[str, str] = {
+     "hitl": "executive_dashboard",
+     "engagement": "member_engagement",
+     "reports": "executive_dashboard",
++    # B4: frontend server name for the event agent (matches the
++    # mock-registry block, which already used "events").
++    "events": "event_orchestrator",
+ }
+ 
+ # Key: canonical agent. Value: {legacy_tool: target | (agent, tool) | Adapter}
+@@ -142,6 +145,19 @@ TOOL_ALIASES: dict[str, dict[str, Any]] = {
+         # serves the canonical names for all four).
+         "narrative_generate": ("advisor_intelligence", "generate_insight_narrative"),
+         "scenario_simulate": ("advisor_intelligence", "simulate_scenario"),
++        # B4: useDecisionDocument's third simulation read — same advisor
++        # scenario engine, params are dicts passed as-is.
++        "decision_simulate": ("advisor_intelligence", "simulate_scenario"),
++    },
++    "age_group": {
++        # B4: the age-group dashboard reads the health score under an
++        # activity-flavored name; the canonical tool is the same read.
++        "get_activity_health_score": "get_age_group_health_score",
++    },
++    "guest_management": {
++        # B4: GuestAnalytics calls the "insights" name; the enhanced
++        # analytics tool is the same read with a richer payload.
++        "guest_management_insights": "get_guest_analytics_enhanced",
+     },
+     "member_engagement": {
+         # B3: engagement.* survey reads are cross-agent — the tools live
+diff --git a/club-platform-castillo_country_club/backend/tests/unit/registry/test_b4_tools.py b/club-platform-castillo_country_club/backend/tests/unit/registry/test_b4_tools.py
+new file mode 100644
+index 0000000..c75da58
+--- /dev/null
++++ b/club-platform-castillo_country_club/backend/tests/unit/registry/test_b4_tools.py
+@@ -0,0 +1,157 @@
++"""
++B4 tools — event reads + audit-driven renames.
++
++Covers:
++  * event_orchestrator.get_event / list_events (repo wrappers, AUTO)
++  * registry aliases: finance.decision_simulate, age_group.activity_health,
++    guest_management.insights, events → event_orchestrator agent alias
++"""
++
++from __future__ import annotations
++
++import asyncio
++
++import pytest
++
++from club_mcp.agents.event_orchestrator import EventOrchestratorAgent
++from club_mcp.db.repositories.event_repo import EventRepository
++from club_mcp.models.event import EventCreate
++
++def _run(coro):
++    return asyncio.run(coro)
++
++
++def _seed(repo: EventRepository) -> str:
++    data = {
++        "title": "Fiesta de Fin de Año",
++        "description": "La celebración más esperada",
++        "category": "festive",
++        "event_type": "open",
++        "date_start": "2025-12-31T18:00:00",
++        "date_end": "2026-01-01T02:00:00",
++        "location": "Jardín Principal",
++        "max_capacity": 500,
++        "pricing_model": "paid",
++        "price_per_person": 25000.0,
++        "is_members_only": True,
++        "allow_guests": True,
++        "max_guests_per_family": 4,
++        "requires_rsvp": True,
++        "tags": ["fin-de-año", "familia"],
++        "created_by": "admin_001",
++    }
++    ev = repo.create_event(EventCreate(**data))
++    repo.create_event(
++        EventCreate(
++            **{
++                **data,
++                "title": "Torneo de Tenis Familiar",
++                "category": "sports",
++                "date_start": "2025-12-28T09:00:00",
++                "date_end": "2025-12-28T17:00:00",
++                "location": "Canchas de Tenis",
++                "max_capacity": 100,
++                "pricing_model": "free",
++                "price_per_person": 0.0,
++                "tags": ["tenis"],
++            }
++        )
++    )
++    return ev.id
++
++
++def _agent():
++    return EventOrchestratorAgent(EventRepository())
++
++
++# ── get_event ──────────────────────────────────────────────
++
++class TestGetEvent:
++    def test_requires_event_id(self):
++        assert _run(_agent().get_event(""))["status"] == "error"
++
++    def test_not_found(self):
++        assert _run(_agent().get_event("evt-x"))["status"] == "not_found"
++
++    def test_returns_full_event(self):
++        agent = _agent()
++        eid = _seed(agent.event_repo)
++        out = _run(agent.get_event(eid))
++        assert out["status"] == "success"
++        assert out["event"]["id"] == eid
++        assert out["event"]["title"] == "Fiesta de Fin de Año"
++        assert "date_start" in out["event"]
++
++
++# ── list_events ────────────────────────────────────────────
++
++class TestListEvents:
++    def test_pagination_validation(self):
++        assert _run(_agent().list_events(page=0))["status"] == "error"
++        assert _run(_agent().list_events(page_size=0))["status"] == "error"
++
++    def test_lists_all_seeded(self):
++        agent = _agent()
++        _seed(agent.event_repo)
++        out = _run(agent.list_events())
++        assert out["status"] == "success"
++        assert out["total"] == 2
++        assert len(out["events"]) == 2
++        assert out["page"] == 1
++
++    def test_category_filter(self):
++        agent = _agent()
++        _seed(agent.event_repo)
++        out = _run(agent.list_events(category="sports"))
++        assert out["total"] == 1
++        assert out["events"][0]["title"] == "Torneo de Tenis Familiar"
++
++    def test_invalid_category_rejected(self):
++        assert _run(_agent().list_events(category="nope"))["status"] == "error"
++
++    def test_page_window(self):
++        agent = _agent()
++        _seed(agent.event_repo)
++        out = _run(agent.list_events(page=2, page_size=1))
++        assert out["status"] == "success"
++        assert len(out["events"]) == 1
++        assert out["page"] == 2
++
++
++# ── registry aliases (B4) ─────────────────────────────────
++
++class TestB4Aliases:
++    def test_events_agent_alias(self):
++        from club_mcp.bootstrap import get_runtime
++
++        rt = get_runtime()
++        for tool in ("get_event", "list_events", "event_get_calendar"):
++            r = rt.registry.resolve("events", tool)
++            assert r.spec.agent == "event_orchestrator"
++            assert r.via_compat
++
++    def test_finance_decision_simulate_cross_agent(self):
++        from club_mcp.bootstrap import get_runtime
++
++        r = get_runtime().registry.resolve("finance", "decision_simulate")
++        assert r.spec.agent == "advisor_intelligence"
++        assert r.spec.name == "simulate_scenario"
++        assert r.via_compat
++
++    def test_age_group_health_rename(self):
++        from club_mcp.bootstrap import get_runtime
++
++        r = get_runtime().registry.resolve(
++            "age_group", "get_activity_health_score"
++        )
++        assert r.spec.name == "get_age_group_health_score"
++        assert r.via_compat
++
++    def test_guest_insights_rename(self):
++        from club_mcp.bootstrap import get_runtime
++
++        r = get_runtime().registry.resolve(
++            "guest_management", "guest_management_insights"
++        )
++        assert r.spec.name == "get_guest_analytics_enhanced"
++        assert r.via_compat
+-- 
+2.47.3
+

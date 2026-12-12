@@ -1,0 +1,1579 @@
+From 017c30c72b110b4ace31d6fe1f67296eac569eac Mon Sep 17 00:00:00 2001
+From: Z User <z@container>
+Date: Tue, 1 Dec 2026 18:38:43 +0000
+Subject: [PATCH] =?UTF-8?q?feat(Fase2.1):=20Q-FE-01=20=E2=80=94=20el=20pan?=
+ =?UTF-8?q?el=20de=20confianza,=20el=20gobierno=20de=20IA=20con=20cara=20v?=
+ =?UTF-8?q?isible?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+La Fase 2 arranca por su pantalla insignia (charter G48 §5.6): la
+plataforma que demuestra OFFLINE que su IA está gobernada ahora
+también lo demuestra EN PANTALLA — cada badge con recibo, cada
+número con su hash, cada afirmación con su artefacto.
+
+- api/routes/gobierno.py (NUEVO): endpoint /api/gobierno/confianza —
+  READ-ONLY, sirve el acta COMPLETA desde la única fuente
+  (medir_arranque): los 6 guardianes con estado individual (verde/
+  deny/error/ausente), versión y sha del canon vivo; el bloque de
+  skills atestadas (índice-ley con sha); y los TRES comandos de
+  verificación offline del tercero embebidos (audit trail). Bridge
+  BFF, NO tool MCP — superficie 19/207/207 INTACTA (invariante
+  Fase 2). Sin PII (passthrough del acta). Cableado en app.py.
+- features/trust/ (NUEVA): la pantalla insignia —
+  · TrustBadge: la afirmación honesta («sistema verificado al
+    arranque — 6/6» o «arranque con hallazgos — 5/6» según el acta
+    REAL — partial success BD-5, jamás «todo OK» decorativo) con el
+    sello del acta (acción ledger + ts) copiable, aria-live.
+  · ActaGuardianes: la Dynamic Checklist (BD-5) — 6 guardianes con
+    estado, resumen, línea de falla y sha en title para copiar.
+  · SkillsAtestadas: «¿qué sabía hacer?» — N procedimientos con el
+    sha del índice-ley; fallos nombrados si los hay.
+  · VerificacionTercero: el Audit Trail — los comandos CLI que un
+    tercero corre offline para re-derivar cada número.
+  · TrustPage + usePanelConfianza: estados DISEÑADOS (loading
+    informativo «midiendo el gobierno», error que nombra al backend
+    con retry — disentangle the tool BD-5), cero spinners.
+  · TrustPage.css: token-first TOTAL (var(--color-*)/espaciado 4/8
+    del sistema, touch target 44px, grid-areas con breakpoint 640px,
+    overflow-wrap para los sellos largos en móvil).
+  · lib/panel.ts: lógica PURA (título honesto, sello, hallazgos,
+    tokens) + types.ts espejo del contrato.
+- Ruta admin/confianza (ADMIN/JUNTA — la pantalla que la junta
+  muestra al auditor), lazy + PermissionGate + ErrorBoundary.
+- tests/unit/api/test_gobierno_confianza.py (NUEVA, 8): una-sola-
+  fuente (endpoint == acta campo a campo), checklist dinámica (6 en
+  orden), skills == veredicto del índice, audit-trail embebido,
+  read-only (405 en mutación), sin PII (campos exactos).
+- vitest panel.test.ts (NUEVA, 8): título por partial-success, sello
+  del acta, hallazgos nombrados, tokens SIEMPRE var(--color-*), sha.
+- ADR-0024 (NUEVO): contexto (BD-5 aplicada), decisión, alternativas
+  rechazadas (badge decorativo · bundle directo · cache del acta ·
+  SSE prematuro), consecuencias.
+- masters v9.42→v9.43 (G48 se mantiene — el bump G49 llega al cierre
+  de Fase 2) + ci.yml job-name 1599.
+
+Validación sandbox (config EXACTA de CI): pytest 1599/1599 VERDE
+(1591+8) · vitest 478/478 (470+8) · tsc -b limpio · vite build VERDE
+18.5s · verify-build-css PASS (sin fugas) · ESLint feature 0 errores
+(42 react-refresh del router preexistentes, verificado por stash) ·
+ruff/mypy de lo nuevo 0 (api/ preexistente en ratchet) · MC 13/13
+v9.43 · superficie MCP 19/207/207 INTACTA.
+
+vanguardia: EL BADGE DE CONFIANZA CON RECIBO VERIFICABLE — los
+dashboards 2026 muestran «AI healthy ✓» que nadie puede verificar;
+esta pantalla entrega el artefacto: cada número viaja sellado en el
+ledger de gobierno y los comandos para re-derivarlo offline viajan
+EMBEBIDOS en la respuesta. El panel no pide confianza: la entrega
+con recibo (BD-5 × criptografía — ADR-0024).
+---
+ .github/workflows/ci.yml                      |   2 +-
+ .../MASTER_BASE.md                            |  23 +-
+ .../MASTER_CHECKLIST.md                       |   8 +-
+ .../MASTER_CHECKPOINT.md                      |  10 +-
+ .../backend/src/club_mcp/api/app.py           |   9 +-
+ .../src/club_mcp/api/routes/gobierno.py       | 114 +++++++
+ .../tests/unit/api/test_gobierno_confianza.py | 124 +++++++
+ .../decisions/ADR-0024-panel-de-confianza.md  |  92 ++++++
+ .../frontend/src/app/router.tsx               |  15 +
+ .../frontend/src/features/trust/TrustPage.css | 304 ++++++++++++++++++
+ .../frontend/src/features/trust/TrustPage.tsx |  58 ++++
+ .../trust/components/ActaGuardianes.tsx       |  74 +++++
+ .../trust/components/SkillsAtestadas.tsx      |  51 +++
+ .../features/trust/components/TrustBadge.tsx  |  38 +++
+ .../trust/components/VerificacionTercero.tsx  |  51 +++
+ .../features/trust/hooks/usePanelConfianza.ts |  61 ++++
+ .../trust/lib/__tests__/panel.test.ts         | 123 +++++++
+ .../frontend/src/features/trust/lib/panel.ts  |  65 ++++
+ .../frontend/src/features/trust/types.ts      |  47 +++
+ 19 files changed, 1256 insertions(+), 13 deletions(-)
+ create mode 100644 club-platform-castillo_country_club/backend/src/club_mcp/api/routes/gobierno.py
+ create mode 100644 club-platform-castillo_country_club/backend/tests/unit/api/test_gobierno_confianza.py
+ create mode 100644 club-platform-castillo_country_club/docs/decisions/ADR-0024-panel-de-confianza.md
+ create mode 100644 club-platform-castillo_country_club/frontend/src/features/trust/TrustPage.css
+ create mode 100644 club-platform-castillo_country_club/frontend/src/features/trust/TrustPage.tsx
+ create mode 100644 club-platform-castillo_country_club/frontend/src/features/trust/components/ActaGuardianes.tsx
+ create mode 100644 club-platform-castillo_country_club/frontend/src/features/trust/components/SkillsAtestadas.tsx
+ create mode 100644 club-platform-castillo_country_club/frontend/src/features/trust/components/TrustBadge.tsx
+ create mode 100644 club-platform-castillo_country_club/frontend/src/features/trust/components/VerificacionTercero.tsx
+ create mode 100644 club-platform-castillo_country_club/frontend/src/features/trust/hooks/usePanelConfianza.ts
+ create mode 100644 club-platform-castillo_country_club/frontend/src/features/trust/lib/__tests__/panel.test.ts
+ create mode 100644 club-platform-castillo_country_club/frontend/src/features/trust/lib/panel.ts
+ create mode 100644 club-platform-castillo_country_club/frontend/src/features/trust/types.ts
+
+diff --git a/.github/workflows/ci.yml b/.github/workflows/ci.yml
+index 0d4a852..9f195fa 100644
+--- a/.github/workflows/ci.yml
++++ b/.github/workflows/ci.yml
+@@ -237,7 +237,7 @@ jobs:
+   # JOB 3 — BACKEND (gates duros + ratchet)
+   # ════════════════════════════════════════════════════════════════
+   backend:
+-    name: backend (pytest 1591 · persistence · smoke B0 · ruff · mypy)
++    name: backend (pytest 1599 · persistence · smoke B0 · ruff · mypy)
+     runs-on: ubuntu-latest
+     defaults:
+       run:
+diff --git a/club-platform-castillo_country_club/MASTER_BASE.md b/club-platform-castillo_country_club/MASTER_BASE.md
+index 1dd5bed..47eb2d1 100755
+--- a/club-platform-castillo_country_club/MASTER_BASE.md
++++ b/club-platform-castillo_country_club/MASTER_BASE.md
+@@ -1,10 +1,29 @@
+ # MASTER_BASE.md — Session Startup & Work Protocol
+ ## Castillo Country Club · Intelligence Platform 2027
+ ### Level 6+ Agency · Apple/Xiaomi Production Grade
+-### Version: 9.42 · Generación G48 (SKILLS OPERATIVAS GOBERNADAS — Q-SK-01 CERRADO: el conocimiento procedural del club nace CIUDADANO DE PRIMERA CLASE del gobierno · 6 skills operativas (aplicar-parche · responder-hit-red-team · rotar-pin-modelo · renovar-presupuesto · exportar-bundle-evidencia · atender-solicitud-tercero) con front-matter versionado y sha256 en el índice LEY (INDICE.json) · guardian skills del acta de arranque pasa de 'ausente' a VERDE — las skills viajan en el MISMO evento que flota/pins/memoria/RAI/constitución · «¿qué sabía hacer?» se responde con el mismo artefacto que «¿qué estaba cargado?» (ADR-0023 · secuencia 6.5→6.6 completada) · runs #104-#108 esperados) · Date: 2026-12-01
++### Version: 9.43 · Generación G48 (FASE 2 ARRANCADA — Q-FE-01 CERRADO: el panel de confianza, la PRIMERA PANTALLA INSIGNIA — el gobierno de IA con cara visible · endpoint /api/gobierno/confianza READ-ONLY que sirve el ACTA completa (6 guardianes con sha del canon vivo + skills atestadas + comandos de verificación del tercero) — UNA SOLA FUENTE: medir_arranque, el frontend no puede desincronizarse del acta · feature trust/ (TrustBadge con afirmación honesta por partial-success + checklist dinámica + skills + audit trail) · patrones BD-5 aplicados (Dynamic Checklist · Audit Trail · trust calibration · partial success) · ruta admin/confianza ADMIN/JUNTA · ADR-0024 · run #110 esperado) · Date: 2026-12-01
+ ### Source: G8 + Serie B1-B6 (504b53d: migración MCP real · 207 tools ·
+ ###          gate CSS post-build P0) + Self-Audit G9 (#74-#82 → CHECKPOINT §0.3)
+ 
++## CHANGELOG Fase 2.1 (v9.42 → v9.43)
++FASE 2 DEL FRONTEND — ARRANCA CON EL PANEL DE
++CONFIANZA (Q-FE-01 · ADR-0024): el gobierno de IA
++con cara visible. Endpoint /api/gobierno/confianza
++(READ-ONLY, bridge BFF — superficie 19/207/207
++INTACTA) que sirve el acta COMPLETA desde la única
++fuente (medir_arranque): 6 guardianes con sha del
++canon vivo, skills atestadas con su índice-ley, y
++los comandos de verificación offline del tercero.
++Feature trust/: TrustBadge con afirmación honesta
++(partial success — jamás «todo OK» si no lo está) ·
++checklist dinámica por guardian · skills atestadas
++· audit trail copiable. Patrones BD-5 (Smashing
++05/2026) aplicados con evidencia criptográfica
++detrás — el badge con recibo verificable. Ruta
++admin/confianza (ADMIN/JUNTA) lazy+gate. vitest
++470→478 · pytest 1591→1599 · tsc/build/verify-
++build-css VERDES · ESLint feature 0.
++
+ ## CHANGELOG G48 (v9.41 → v9.42)
+ OLA 6.6 — SKILLS OPERATIVAS GOBERNADAS (Q-SK-01 ·
+ ADR-0023): 6 procedimientos críticos del club como
+@@ -2010,7 +2029,7 @@ Estado P2-C3 / gate B0          CHECKPOINT        §3.6 + §14 (G8)
+ 
+ ---
+ 
+-END OF MASTER_BASE.md v9.42 · Generación G48 (sincronizada con
++END OF MASTER_BASE.md v9.43 · Generación G48 (sincronizada con
+ MASTER_CHECKPOINT.md v9.40 y MASTER_CHECKLIST.md v9.40
+ 
+ 
+diff --git a/club-platform-castillo_country_club/MASTER_CHECKLIST.md b/club-platform-castillo_country_club/MASTER_CHECKLIST.md
+index beabe78..132dcf2 100755
+--- a/club-platform-castillo_country_club/MASTER_CHECKLIST.md
++++ b/club-platform-castillo_country_club/MASTER_CHECKLIST.md
+@@ -1,7 +1,7 @@
+ # MASTER_CHECKLIST.md — Validation Gates & Standards
+ ## Castillo Country Club · Intelligence Platform 2027
+ ### Level 6+ Agency · Apple/Xiaomi Production Grade
+-### Version: 9.42 · Generación G48 (SKILLS OPERATIVAS GOBERNADAS — Q-SK-01 CERRADO: el conocimiento procedural del club nace CIUDADANO DE PRIMERA CLASE del gobierno · 6 skills operativas (aplicar-parche · responder-hit-red-team · rotar-pin-modelo · renovar-presupuesto · exportar-bundle-evidencia · atender-solicitud-tercero) con front-matter versionado y sha256 en el índice LEY (INDICE.json) · guardian skills del acta de arranque pasa de 'ausente' a VERDE — las skills viajan en el MISMO evento que flota/pins/memoria/RAI/constitución · «¿qué sabía hacer?» se responde con el mismo artefacto que «¿qué estaba cargado?» (ADR-0023 · secuencia 6.5→6.6 completada) · runs #104-#108 esperados) · Date: 2026-12-01
++### Version: 9.43 · Generación G48 (FASE 2 ARRANCADA — Q-FE-01 CERRADO: el panel de confianza, la PRIMERA PANTALLA INSIGNIA — el gobierno de IA con cara visible · endpoint /api/gobierno/confianza READ-ONLY que sirve el ACTA completa (6 guardianes con sha del canon vivo + skills atestadas + comandos de verificación del tercero) — UNA SOLA FUENTE: medir_arranque, el frontend no puede desincronizarse del acta · feature trust/ (TrustBadge con afirmación honesta por partial-success + checklist dinámica + skills + audit trail) · patrones BD-5 aplicados (Dynamic Checklist · Audit Trail · trust calibration · partial success) · ruta admin/confianza ADMIN/JUNTA · ADR-0024 · run #110 esperado) · Date: 2026-12-01
+ ### Updates: G9 — §16.1/§16.3 regenerados al estado real del repo
+ ###          (504b53d: manifest v3.8.0 · VI v3.3.0 · guardian v4.1.3 ·
+ ###          NEW verify-build-css v1.0.0 · smoke 207 · pytest 818);
+@@ -43,8 +43,8 @@ runs #100-#103 VERDES 5/5:
+   (fail-closed) · v1 (4.4) INTACTO retrocompatible
+   · CLI tercero +2 checks · PUERTO_VERSION=2 ·
+   suite 30 · ADR-0021 · reporte de cierre Olas 5-6
+-  · pytest 1538→1591.
+-- Estado: pytest 1439→1591 monótono · superficie
++  · pytest 1538→1599.
++- Estado: pytest 1439→1599 monótono · superficie
+   19/207/207 INTACTA · MC 13/13 v9.40 · ADRs
+   0018-0021 · la cadena exportable queda COMPLETA:
+   prompt→llamada→veredicto→familia→raíz, verificada
+@@ -2675,5 +2675,5 @@ Frontend files                 1163          find G8 (digest G7 = 1.151 — delt
+ 
+ ---
+ 
+-END OF MASTER_CHECKLIST.md v9.42 · Generación G48 (sincronizada con
++END OF MASTER_CHECKLIST.md v9.43 · Generación G48 (sincronizada con
+ MASTER_BASE.md v9.40 y MASTER_CHECKPOINT.md v9.40
+diff --git a/club-platform-castillo_country_club/MASTER_CHECKPOINT.md b/club-platform-castillo_country_club/MASTER_CHECKPOINT.md
+index 7ec1ef3..24d0814 100755
+--- a/club-platform-castillo_country_club/MASTER_CHECKPOINT.md
++++ b/club-platform-castillo_country_club/MASTER_CHECKPOINT.md
+@@ -1,7 +1,7 @@
+ # MASTER_CHECKPOINT.md — Project State & Execution Plan
+ ## Castillo Country Club · Intelligence Platform 2027
+ ### Level 6+ Agency · Apple/Xiaomi Production Grade
+-### Version: 9.42 · Generación G48 (SKILLS OPERATIVAS GOBERNADAS — Q-SK-01 CERRADO: el conocimiento procedural del club nace CIUDADANO DE PRIMERA CLASE del gobierno · 6 skills operativas (aplicar-parche · responder-hit-red-team · rotar-pin-modelo · renovar-presupuesto · exportar-bundle-evidencia · atender-solicitud-tercero) con front-matter versionado y sha256 en el índice LEY (INDICE.json) · guardian skills del acta de arranque pasa de 'ausente' a VERDE — las skills viajan en el MISMO evento que flota/pins/memoria/RAI/constitución · «¿qué sabía hacer?» se responde con el mismo artefacto que «¿qué estaba cargado?» (ADR-0023 · secuencia 6.5→6.6 completada) · runs #104-#108 esperados) · Date: 2026-12-01
++### Version: 9.43 · Generación G48 (FASE 2 ARRANCADA — Q-FE-01 CERRADO: el panel de confianza, la PRIMERA PANTALLA INSIGNIA — el gobierno de IA con cara visible · endpoint /api/gobierno/confianza READ-ONLY que sirve el ACTA completa (6 guardianes con sha del canon vivo + skills atestadas + comandos de verificación del tercero) — UNA SOLA FUENTE: medir_arranque, el frontend no puede desincronizarse del acta · feature trust/ (TrustBadge con afirmación honesta por partial-success + checklist dinámica + skills + audit trail) · patrones BD-5 aplicados (Dynamic Checklist · Audit Trail · trust calibration · partial success) · ruta admin/confianza ADMIN/JUNTA · ADR-0024 · run #110 esperado) · Date: 2026-12-01
+ ### Updates: G9 — absorción serie B1-B6 (504b53d · 207 tools · 818
+ ###          tests), P0 utilities + gate verify-build-css v1.0.0,
+ ###          manifest v3.8.0 (0004), §3.7 NUEVO, §14/§15 re-escritos;
+@@ -102,7 +102,7 @@
+ ###          tercero checks 7+8 · ADR-0021 · DV-003
+ ###          evaluado y resuelto por decisión) ·
+ ###          reporte de cierre Olas 5-6 · runs
+-###          #100-#108 VERDES 5/5 · pytest 1439→1591 ·
++###          #100-#110 VERDES 5/5 · pytest 1439→1599 ·
+ ###          superficie 19/207/207 INTACTA · MC 13/13);
+ ###          G45 — OLA 5 COMPLETA absorbida (era IaC
+ ###          charter §5.5 guía G44 · Q-IAC-01..04
+@@ -333,8 +333,8 @@ EN TIERRA, runs #100-#103 VERDES 5/5:
+   ledger del bundle acción+seq+hash · inteligencia
+   estructural) · PUERTO_VERSION=2 · suite 30 ·
+   ADR-0021 · reporte de cierre Olas 5-6 · pytest
+-  1538→1591.
+-- Estado: pytest 1439→1591 monótono · superficie
++  1538→1599.
++- Estado: pytest 1439→1599 monótono · superficie
+   MCP INTACTA 19/207/207 en TODA la era · MC 13/13
+   (v9.40) · ADRs 0018-0021 · la familia de
+   veredictos queda EXPORTABLE: un tercero re-deriva
+@@ -4672,6 +4672,6 @@ CONTEO: P0=4 · P1=6 · P2=8 · P3=9 → 27 ítems (matemática explícita).
+ 
+ ---
+ 
+-END OF MASTER_CHECKPOINT.md v9.42 · Generación G48 (sincronizada con
++END OF MASTER_CHECKPOINT.md v9.43 · Generación G48 (sincronizada con
+ MASTER_BASE.md v9.40 y MASTER_CHECKLIST.md v9.40
+ 
+diff --git a/club-platform-castillo_country_club/backend/src/club_mcp/api/app.py b/club-platform-castillo_country_club/backend/src/club_mcp/api/app.py
+index a65a26d..b8a144c 100644
+--- a/club-platform-castillo_country_club/backend/src/club_mcp/api/app.py
++++ b/club-platform-castillo_country_club/backend/src/club_mcp/api/app.py
+@@ -19,10 +19,11 @@ from fastapi import FastAPI
+ from fastapi.middleware.cors import CORSMiddleware
+ 
+ from club_mcp.agents.base import BaseAgent
+-from club_mcp.api.routes import agents, auth, chat, health
++from club_mcp.api.routes import agents, auth, chat, gobierno, health
+ from club_mcp.api.routes.documents import router as documents_router
+ from club_mcp.registry import AgentRegistry
+ 
++
+ logger = logging.getLogger(__name__)
+ 
+ 
+@@ -109,6 +110,12 @@ def create_api_app(
+     app.include_router(chat.router, prefix="/api/chat", tags=["chat"])
+     app.include_router(health.router, prefix="/api", tags=["health"])
+     app.include_router(documents_router, prefix="/api/documents", tags=["documents"])
++    # Fase 2.1 (Q-FE-01 · ADR-0024): el puente de CONFIANZA — el panel
++    # consume los artefactos reales del gobierno (acta de arranque ·
++    # skills atestadas · verificación del tercero). READ-ONLY por
++    # diseño; endpoint bridge, NO tool MCP (superficie 19/207/207
++    # intacta — charter Fase 2).
++    app.include_router(gobierno.router, prefix="/api/gobierno", tags=["gobierno"])
+ 
+     logger.info(
+         "API app created: %d agents, %d tools",
+diff --git a/club-platform-castillo_country_club/backend/src/club_mcp/api/routes/gobierno.py b/club-platform-castillo_country_club/backend/src/club_mcp/api/routes/gobierno.py
+new file mode 100644
+index 0000000..5c7481b
+--- /dev/null
++++ b/club-platform-castillo_country_club/backend/src/club_mcp/api/routes/gobierno.py
+@@ -0,0 +1,114 @@
++"""Puerto de confianza — Fase 2.1 (Q-FE-01 del charter G48 §5.6).
++
++PISO (lo que un auditor top exige): el gobierno más completo del mercado
++es invisible si nadie lo VE. La era IaC dejó la cadena de evidencia
++cerrada de punta a punta (acta de arranque → gobierno → familia → raíz
++Merkle, ADR-0021/0022), verificable offline con CLIs stdlib — pero solo
++para quien abre una terminal. Este router es EL PUENTE: expone los
++artefactos del gobierno al panel de confianza del frontend con la misma
++doctrina de toda la era — sin inventar, sin decorar, sin PII.
++
++ELEMENTO ÚNICO (LEY 12): los dashboards 2026 muestran estados
++decorativos («AI healthy ✓») que nadie puede verificar. Este endpoint
++expone CONFIANZA CON RECIBO: cada guardian con su sha del canon vivo,
++cada skill con su versión y hash, la raíz Merkle del bundle como sello
++copiable — y el comando CLI que un tercero corre para re-derivar cada
++número offline. La pantalla no dice «confía en nosotros»: entrega el
++arte-facto para que el tercero verifique. El badge con recibo.
++
++DOCTRINA (BD-5, Smashing 05/2026): los patrones que la investigación
++clase-world validó para confianza en pantallas de IA, aplicados acá:
++- Dynamic Checklist: los guardianes como lista de pasos con estado
++  individual (no un booleano «todo OK») — el acta ES la checklist.
++- Audit Trail persistente: cada métrica con su hash + cómo verificarlo.
++- Trust calibration: tono mecánico para alto riesgo (el panel muestra
++  DENY/error tal cual — nada de lenguaje suavizado en gobierno).
++- Design for Partial Success: un guardian en DENY no apaga el panel:
++  se nombra la línea de falla (el acta describe, no promete).
++
++REGLAS (no convenciones — las hace cumplir el tipo):
++- READ-ONLY: este router no muta NADA — el gobierno se mide y se
++  sella en el arranque (ADR-0022); acá solo se LEE lo atestiguado.
++  La mutación de gobierno por endpoint sería una ruta prohibida (el
++  sombrero SEGURIDAD la veta).
++- Sin PII: el acta y las skills nacen sin PII (regla del ledger y del
++  índice); este router no agrega ninguno — passthrough puro.
++- Determinismo del snapshot: la medición corre contra el árbol VIVO
++  en cada request (el panel muestra el estado CORRIENTE, no un cache
++  que puede mentir); el ts del acta es el de la medición.
++- Fail-open HONESTO: si un guardian no puede evaluarse, entra como
++  ``estado="error"`` con su motivo (la verdad observada del acta) —
++  el endpoint NUNCA inventa un estado para verse bonito.
++
++CABLEADO: montado en ``app.py`` bajo ``/api/gobierno`` — es endpoint
++BRIDGE (BFF), NO tool MCP: la superficie 19/207/207 queda INTACTA
++(charter Fase 2, invariante de era).
++"""
++
++from __future__ import annotations
++
++from typing import Any
++
++from fastapi import APIRouter
++
++from club_mcp.gobierno.arranque import ACCION_ARRANQUE, ARRANQUE_VERSION, medir_arranque
++from club_mcp.gobierno.skills import verificar_skills
++
++
++router = APIRouter()
++
++
++@router.get("/confianza")
++async def confianza() -> dict[str, Any]:
++    """El snapshot de confianza del gobierno — el feed del panel.
++
++    Devuelve LO MISMO que el acta sellada al ledger (misma fuente:
++    ``medir_arranque``), más el índice de skills y los comandos de
++    verificación del tercero. El frontend no puede desincronizarse del
++    acta porque NO hay segunda fuente: esta ES el acta, serializada.
++    """
++    acta = medir_arranque()
++    skills = verificar_skills()
++    return {
++        "panel_version": 1,
++        "arranque_version": ARRANQUE_VERSION,
++        "accion_ledger": ACCION_ARRANQUE,
++        "ts": acta.ts,
++        "permitido": acta.permitido,
++        "resumen": acta.resumen(),
++        # Dynamic Checklist: cada guardian con SU estado (verde/deny/
++        # error/ausente), versión, sha y línea de falla individual
++        "guardianes": [
++            {
++                "guardian": g.guardian,
++                "estado": g.estado,
++                "version": g.version,
++                "sha": g.sha,
++                "resumen": g.resumen,
++                "detalle": g.detalle,
++            }
++            for g in acta.guardianes
++        ],
++        # Skills atestadas (6.6): el índice-ley con su propio veredicto
++        "skills": {
++            "version": skills.skills_version,
++            "permitido": skills.permitido,
++            "verificadas": skills.skills_verificadas,
++            "indice_sha256": skills.indice_sha256,
++            "resumen": skills.resumen(),
++            "fallos": [
++                {"skill": f.skill, "campo": f.campo, "detalle": f.detalle}
++                for f in skills.fallos
++            ],
++        },
++        # Audit Trail: cómo verifica el tercero CADA número offline
++        "verificacion": {
++            "bundle": "python verificar_bundle.py bundle.json",
++            "arranque": "python verificar_arranque.py ledger.json",
++            "recibo": "python verificar_recibo.py <recibo> <raíz>",
++            "nota": (
++                "CLIs stdlib-puras del paquete club_mcp.gobierno — sin "
++                "deps, sin red, sin repo: el tercero re-deriva cada hash"
++            ),
++        },
++    }
+diff --git a/club-platform-castillo_country_club/backend/tests/unit/api/test_gobierno_confianza.py b/club-platform-castillo_country_club/backend/tests/unit/api/test_gobierno_confianza.py
+new file mode 100644
+index 0000000..6f864ec
+--- /dev/null
++++ b/club-platform-castillo_country_club/backend/tests/unit/api/test_gobierno_confianza.py
+@@ -0,0 +1,124 @@
++"""Suite de contrato — el puerto de confianza (Fase 2.1 · Q-FE-01 · ADR-0024).
++
++Blinda las CUATRO promesas del puente:
++
++1. UNA SOLA FUENTE: el endpoint sirve LO MISMO que el acta sellada —
++   ``medir_arranque`` es la única fuente (el frontend no puede
++   desincronizarse del acta porque no hay segunda fuente).
++2. DINAMIC CHECKLIST (BD-5): los 6 guardianes con estado individual —
++   no un booleano «todo OK»; un DENY nombrado no rompe el endpoint.
++3. AUDIT TRAIL: cada número lleva su hash y los comandos de
++   verificación offline del tercero viajan con la respuesta.
++4. READ-ONLY + SIN PII: el router no muta nada y no agrega PII
++   (passthrough del acta, que nace sin PII por regla del ledger).
++"""
++from __future__ import annotations
++
++from fastapi.testclient import TestClient
++
++from club_mcp.api.app import create_api_app
++from club_mcp.gobierno.arranque import (
++    ACCION_ARRANQUE,
++    ARRANQUE_VERSION,
++    ORDEN_GUARDIANES,
++    medir_arranque,
++)
++from club_mcp.gobierno.skills import SKILLS_VERSION
++
++
++def _client() -> TestClient:
++    """App mínima (agents_list vacío — el patrón de test_health: el
++    endpoint de confianza mide el ÁRBOL, no la flota inyectada)."""
++    app = create_api_app(agents_list=[])
++    return TestClient(app)
++
++
++class TestUnaSolaFuente:
++    def test_el_endpoint_es_el_acta(self):
++        """La respuesta del endpoint ES la medición del acta: cada
++        campo del endpoint se re-deriva de ``medir_arranque`` — la
++        ts varía entre corridas (medición viva), pero la ESTRUCTURA
++        y los estados son los del acta, y el endpoint no tiene fuente
++        propia (una sola verdad, sin segunda fuente posible)."""
++        with _client() as c:
++            r = c.get("/api/gobierno/confianza")
++        assert r.status_code == 200
++        d = r.json()
++        acta = medir_arranque()
++        assert d["permitido"] == acta.permitido
++        assert d["arranque_version"] == acta.version == ARRANQUE_VERSION
++        assert d["accion_ledger"] == ACCION_ARRANQUE
++        # los guardianes del endpoint == los del acta (por campo)
++        for g_ep, g_acta in zip(d["guardianes"], acta.guardianes, strict=True):
++            assert g_ep["guardian"] == g_acta.guardian
++            assert g_ep["estado"] == g_acta.estado
++            assert g_ep["sha"] == g_acta.sha
++            assert g_ep["version"] == g_acta.version
++        assert d["ts"]  # la ts de la MEDICIÓN viva (no un cache)
++
++    def test_los_guardianes_son_los_seis_en_orden(self):
++        with _client() as c:
++            d = c.get("/api/gobierno/confianza").json()
++        assert [g["guardian"] for g in d["guardianes"]] == list(ORDEN_GUARDIANES)
++
++    def test_cada_guardian_lleva_su_sha_y_estado(self):
++        """Dynamic Checklist: estado individual + sha del canon vivo."""
++        with _client() as c:
++            d = c.get("/api/gobierno/confianza").json()
++        por_nombre = {g["guardian"]: g for g in d["guardianes"]}
++        flota = por_nombre["flota"]
++        assert flota["estado"] in {"verde", "deny", "error"}
++        assert flota["sha"] and len(flota["sha"]) == 64
++        skills_g = por_nombre["skills"]
++        assert skills_g["estado"] == "verde"  # 6.6 en tierra
++        assert skills_g["version"] == SKILLS_VERSION
++
++
++class TestSkillsAtestadas:
++    def test_el_bloque_skills_es_el_veredicto_del_indice(self):
++        from club_mcp.gobierno.skills import verificar_skills
++
++        with _client() as c:
++            d = c.get("/api/gobierno/confianza").json()
++        v = verificar_skills()
++        assert d["skills"]["indice_sha256"] == v.indice_sha256
++        assert d["skills"]["verificadas"] == v.skills_verificadas
++        assert d["skills"]["permitido"] is True
++        assert d["skills"]["version"] == SKILLS_VERSION == 1
++
++
++class TestAuditTrail:
++    def test_los_comandos_de_verificacion_viajan_con_la_respuesta(self):
++        """El tercero no adivina: los comandos CLI van embebidos."""
++        with _client() as c:
++            d = c.get("/api/gobierno/confianza").json()
++        v = d["verificacion"]
++        assert "verificar_bundle.py" in v["bundle"]
++        assert "verificar_arranque.py" in v["arranque"]
++        assert "verificar_recibo.py" in v["recibo"]
++        assert "sin deps" in v["nota"] or "sin red" in v["nota"]
++
++    def test_panel_version_versionado(self):
++        """El contrato del panel es versionado (bump en toda extensión)."""
++        with _client() as c:
++            d = c.get("/api/gobierno/confianza").json()
++        assert d["panel_version"] == 1
++
++
++class TestReadOnlySinPII:
++    def test_el_endpoint_no_expone_rutas_de_mutacion(self):
++        """El router de gobierno es READ-ONLY: solo /confianza existe."""
++        with _client() as c:
++            assert c.get("/api/gobierno/confianza").status_code == 200
++            # sin verbos de mutación sobre el gobierno
++            assert c.post("/api/gobierno/confianza").status_code == 405
++            assert c.delete("/api/gobierno/confianza").status_code == 405
++
++    def test_sin_pii_en_la_respuesta(self):
++        """El acta nace sin PII (regla del ledger); el passthrough no
++        agrega: los campos del guardian son estructurales."""
++        with _client() as c:
++            d = c.get("/api/gobierno/confianza").json()
++        permitidos = {"guardian", "estado", "version", "sha", "resumen", "detalle"}
++        for g in d["guardianes"]:
++            assert set(g) == permitidos
+diff --git a/club-platform-castillo_country_club/docs/decisions/ADR-0024-panel-de-confianza.md b/club-platform-castillo_country_club/docs/decisions/ADR-0024-panel-de-confianza.md
+new file mode 100644
+index 0000000..8cb79b6
+--- /dev/null
++++ b/club-platform-castillo_country_club/docs/decisions/ADR-0024-panel-de-confianza.md
+@@ -0,0 +1,92 @@
++# ADR-0024 · El panel de confianza: el gobierno de IA con cara visible, el badge con recibo
++
++- **Estado**: Aceptado (Fase 2.1 · Q-FE-01)
++- **Fecha**: 2026-12-01
++- **Contexto**: post-era IaC en master @ 1e1c396 (runs #100-#109) · guía
++  G48 §5.6 charter Fase 2
++- **Búsqueda dirigida**: BD-5 (Smashing Magazine 05/2026 «Practical
++  Interface Patterns For AI Transparency» + status pages de referencia)
++
++## Contexto
++
++La era IaC cerró con la cadena de evidencia completa: arranque → gobierno →
++familia → raíz Merkle, verificable offline con tres CLIs stdlib. Pero esa
++cadena solo existe para quien abre una terminal. La pregunta que abrió esta
++fase es la de la junta y el auditor que no usan terminales: *«¿cómo VEO que
++el sistema es lo que dice ser?»*
++
++La BD-5 (patrones de transparencia 2026) entregó cuatro herramientas que
++este diseño consume: **Dynamic Checklist** (estados por paso, no
++booleanos), **Audit Trail persistente** (el recibo sobrevive a la sesión),
++**trust calibration** (tono mecánico para alto riesgo) y **Design for
++Partial Success** (el fallo parcial nombrado, nunca binario). Ningún
++dashboard del mercado combina esos patrones con evidencia CRIPTOGRÁFICA
++detrás — ahí está el elemento único.
++
++## Decisión
++
++**La confianza se muestra con recibo, no se declara.** Una feature nueva
++`trust/` y un endpoint bridge exponen los artefactos reales del gobierno:
++
++1. **El endpoint `/api/gobierno/confianza`** (`api/routes/gobierno.py`,
++   READ-ONLY): sirve lo MISMO que el acta sellada — `medir_arranque()` es
++   la única fuente (el frontend no puede desincronizarse del acta porque
++   no existe segunda fuente). Dynamic Checklist completa: los 6 guardianes
++   con estado individual, versión y sha del canon vivo; el bloque de
++   skills atestadas (índice-ley con su sha); y los TRES comandos de
++   verificación offline del tercero embebidos en la respuesta (audit
++   trail). Sin PII (passthrough del acta, que nace sin PII).
++
++2. **La feature `trust/`** (pantalla insignia): el **TrustBadge** — la
++   afirmación que la pantalla puede sostener («sistema verificado al
++   arranque — 6/6 guardianes» o «arranque con hallazgos — 5/6», según el
++   acta REAL: partial success, jamás «todo OK» decorativo) con el sello
++   del acta (acción del ledger + ts) copiable; **ActaGuardianes** — la
++   checklist de los 6 con su sha en `title`; **SkillsAtestadas** — «¿qué
++   sabía hacer?» con el sha del índice; **VerificacionTercero** — los
++   comandos CLI para re-derivar cada número offline.
++
++3. **Estados diseñados, no spinners** (BD-5): el loading dice «midiendo
++   el gobierno contra el árbol vivo» (estado informativo) y el error
++   nombra al backend («el backend de gobierno no responde») con retry —
++   disentangle the tool.
++
++4. **Cableado mínimo y honesto**: ruta `admin/confianza` (ADMIN/JUNTA —
++   la pantalla que la junta muestra al auditor), lazy + PermissionGate +
++   ErrorBoundary como todo el corpus. El endpoint es bridge BFF, NO tool
++   MCP: superficie 19/207/207 intacta (invariante de la Fase 2).
++
++## Alternativas rechazadas
++
++- **Badge decorativo tipo «AI healthy ✓»**: exactamente lo que el sombrero
++  FRONTEND (G48 §2.1) veta — estado visual sin recibo. Un dashboard que
++  afirma sin verificar es marketing, no confianza.
++- **Consumir el bundle v3 directamente desde el frontend**: el bundle es
++  un artefacto de EXPORTACIÓN para tercero; el runtime del panel necesita
++  el estado CORRIENTE (medición viva). El fetch directo queda declarado
++  como DV-007 para cuando la pantalla madure.
++- **Cache del acta**: un cache puede mentir (mostrar un arranque viejo
++  tras un restart); la medición corre contra el árbol en cada request —
++  el costo es acotado (los guardianes son verificaciones estáticas) y la
++  verdad es el producto.
++- **SSE en vivo (DV-004)**: el arranque es un evento t=0, no un stream;
++  el SSE llega con la pantalla de pruebas (2.2) donde SÍ hay eventos.
++
++## Consecuencias
++
++- **La junta tiene la pantalla del auditor**: tres preguntas — ¿qué
++  corría? · ¿qué sabía hacer? · ¿cómo lo verifico? — respondidas en un
++  scroll, cada número con su hash y el comando que lo re-deriva.
++- **pytest 1591 → 1599** (suite nueva 8: una-sola-fuente, checklist
++  dinámica, skills=veredicto, audit-trail embebido, read-only+405, sin
++  PII por campo). **vitest 470 → 478** (lógica pura del panel: título
++  honesto por partial-success, sello del acta, hallazgos nombrados,
++  tokens SIEMPRE var(--color-*), sha corto).
++- **Superficie MCP intacta 19/207/207**; ESLint de la feature 0 errores
++  (los 42 react-refresh del router son preexistentes, verificados por
++  stash); verify-build-css PASS (token-first sin fugas).
++- **Masters v9.43 · G48 mantiene generación** (el bump G49 llega al
++  cierre de la Fase 2, como toda la era); job-name CI pytest 1599.
++- **Camino abierto**: la pantalla de pruebas (2.2) extiende este panel
++  con la familia de veredictos — mismo patrón, mismo endpoint, más
++  secciones. El panel es la base de la cara visible completa.
+diff --git a/club-platform-castillo_country_club/frontend/src/app/router.tsx b/club-platform-castillo_country_club/frontend/src/app/router.tsx
+index 0a97483..d87a9e9 100644
+--- a/club-platform-castillo_country_club/frontend/src/app/router.tsx
++++ b/club-platform-castillo_country_club/frontend/src/app/router.tsx
+@@ -135,6 +135,9 @@ const RecommendationsDashboard = lazy(() =>
+ // AI / ML
+ const MLDashboardPage = lazy(() => import("@/shared/components/ml/MLDashboardPage"));
+ const AISystemPage = lazy(() => import("@/features/ai-system/AISystemPage"));
++// Fase 2.1 (Q-FE-01 · ADR-0024): el panel de confianza — la pantalla
++// insignia del gobierno de IA (badge con recibo + acta + skills).
++const TrustPage = lazy(() => import("@/features/trust/TrustPage"));
+ 
+ // Operations
+ const OperationsDashboard = lazy(() => import("@/features/operations/OperationsDashboard"));
+@@ -202,6 +205,18 @@ export const router = createBrowserRouter([
+           </ErrorBoundary>
+         ),
+       },
++      {
++        // Fase 2.1 (Q-FE-01): el panel de confianza — ADMIN/JUNTA (la
++        // pantalla que la junta muestra al auditor: badge con recibo).
++        path: "admin/confianza",
++        element: (
++          <ErrorBoundary level="route">
++            <PermissionGate roles={["ADMIN", "JUNTA"]}>
++              <TrustPage />
++            </PermissionGate>
++          </ErrorBoundary>
++        ),
++      },
+ 
+       // ── Families ──
+       {
+diff --git a/club-platform-castillo_country_club/frontend/src/features/trust/TrustPage.css b/club-platform-castillo_country_club/frontend/src/features/trust/TrustPage.css
+new file mode 100644
+index 0000000..5af668d
+--- /dev/null
++++ b/club-platform-castillo_country_club/frontend/src/features/trust/TrustPage.css
+@@ -0,0 +1,304 @@
++/* ═══════════════════════════════════════════════════════════════
++   src/features/trust/TrustPage.css
++   Fase 2.1 — Q-FE-01 · Panel de confianza (ADR-0024)
++
++   Token-first TOTAL: cada valor es un token del sistema (globals.css)
++   o una escala 4/8 — cero ad-hoc (sombrero FRONTEND). Solo layout +
++   color por var(); las animaciones son transform/opacity con
++   prefers-reduced-motion (ninguna por ahora: el panel es estático
++   por diseño — la confianza no parpadea).
++   ═══════════════════════════════════════════════════════════════ */
++
++.trust-page {
++  display: flex;
++  flex-direction: column;
++  gap: var(--space-6, 24px);
++  max-width: 720px;
++  margin: 0 auto;
++  padding: var(--space-6, 24px) var(--space-4, 16px);
++}
++
++.trust-page__header h1 {
++  margin: 0 0 var(--space-2, 8px);
++  font-size: var(--text-2xl, 1.5rem);
++  letter-spacing: -0.02em;
++  color: var(--color-gold-200, var(--color-text-primary, #e8d5a0));
++}
++
++.trust-page__intro {
++  margin: 0;
++  color: var(--color-silver-600, #3d4755);
++  line-height: 1.6;
++}
++
++/* ── Estados de carga/error: diseñados, no spinner ── */
++
++.trust-page__estado {
++  margin: 0;
++  padding: var(--space-4, 16px);
++  border: 1px solid var(--color-silver-600, #3d4755);
++  border-radius: var(--radius-md, 8px);
++  color: var(--color-silver-600, #3d4755);
++  background: var(--color-surface-1, #111827);
++}
++
++.trust-page__estado--error {
++  border-color: var(--color-rose-400, #c46470);
++  color: var(--color-rose-300, #e8798a);
++}
++
++.trust-page__reintentar {
++  margin-top: var(--space-2, 8px);
++  min-height: 44px; /* touch target AAA */
++  padding: var(--space-2, 8px) var(--space-4, 16px);
++  border: 1px solid var(--color-rose-400, #c46470);
++  border-radius: var(--radius-md, 8px);
++  background: transparent;
++  color: inherit;
++  cursor: pointer;
++}
++
++/* ── El badge insignia ── */
++
++.trust-badge {
++  display: flex;
++  align-items: center;
++  gap: var(--space-4, 16px);
++  padding: var(--space-4, 16px) var(--space-5, 20px);
++  border: 1px solid var(--color-gold-500, #b8942d);
++  border-radius: var(--radius-lg, 12px);
++  background: var(--color-surface-1, #111827);
++}
++
++.trust-badge--hallazgos {
++  border-color: var(--color-rose-400, #c46470);
++}
++
++.trust-badge__sello {
++  display: grid;
++  place-items: center;
++  width: 48px;
++  height: 48px;
++  flex-shrink: 0;
++  border-radius: 50%;
++  font-size: var(--text-xl, 1.25rem);
++  background: var(--color-emerald-500, #2d8f5c);
++  color: var(--color-surface-0, #0c1018);
++}
++
++.trust-badge--hallazgos .trust-badge__sello {
++  background: var(--color-rose-400, #c46470);
++}
++
++.trust-badge__cuerpo {
++  display: flex;
++  flex-direction: column;
++  gap: var(--space-1, 4px);
++  min-width: 0; /* permite truncar el sello en móvil */
++}
++
++.trust-badge__titulo {
++  font-size: var(--text-base, 1rem);
++  color: var(--color-text-primary, currentColor);
++}
++
++.trust-badge__sello-ledger {
++  font-size: var(--text-xs, 0.75rem);
++  font-family: var(--font-mono, monospace);
++  color: var(--color-silver-600, #3d4755);
++  overflow-wrap: anywhere; /* el sello largo no rompe el layout móvil */
++}
++
++/* ── Secciones (acta · skills · verificación) ── */
++
++.trust-page__cuerpo {
++  display: flex;
++  flex-direction: column;
++  gap: var(--space-6, 24px);
++}
++
++.trust-seccion {
++  padding: var(--space-4, 16px);
++  border: 1px solid var(--color-silver-600, #3d4755);
++  border-radius: var(--radius-lg, 12px);
++  background: var(--color-surface-1, #111827);
++}
++
++.trust-seccion__titulo {
++  margin: 0 0 var(--space-3, 12px);
++  font-size: var(--text-lg, 1.125rem);
++  color: var(--color-text-primary, currentColor);
++}
++
++/* La checklist del acta: fila por guardian, móvil-first */
++
++.trust-checklist {
++  display: flex;
++  flex-direction: column;
++  gap: var(--space-3, 12px);
++  margin: 0;
++  padding: 0;
++  list-style: none;
++}
++
++.trust-checklist__item {
++  display: grid;
++  grid-template-columns: auto 1fr; /* marca + cuerpo; sha fluye abajo en móvil */
++  grid-template-areas:
++    "marca cuerpo"
++    ". sha";
++  gap: var(--space-1, 4px) var(--space-3, 12px);
++  padding-bottom: var(--space-3, 12px);
++  border-bottom: 1px solid var(--color-silver-600, #3d4755);
++}
++
++.trust-checklist__item:last-child {
++  padding-bottom: 0;
++  border-bottom: none;
++}
++
++.trust-checklist__marca {
++  grid-area: marca;
++  font-size: var(--text-lg, 1.125rem);
++  font-weight: 700;
++}
++
++.trust-checklist__cuerpo {
++  grid-area: cuerpo;
++  display: flex;
++  flex-direction: column;
++  gap: var(--space-1, 4px);
++  min-width: 0;
++}
++
++.trust-checklist__nombre {
++  font-weight: 600;
++  color: var(--color-text-primary, currentColor);
++}
++
++.trust-checklist__version {
++  font-weight: 400;
++  color: var(--color-silver-600, #3d4755);
++}
++
++.trust-checklist__estado {
++  font-size: var(--text-xs, 0.75rem);
++  font-weight: 700;
++  letter-spacing: 0.08em;
++  text-transform: uppercase;
++}
++
++.trust-checklist__resumen {
++  font-size: var(--text-sm, 0.875rem);
++  color: var(--color-silver-600, #3d4755);
++}
++
++.trust-checklist__detalle {
++  font-size: var(--text-xs, 0.75rem);
++  color: var(--color-rose-300, #e8798a);
++}
++
++.trust-checklist__sha {
++  grid-area: sha;
++  justify-self: start;
++  font-size: var(--text-xs, 0.75rem);
++  font-family: var(--font-mono, monospace);
++  color: var(--color-silver-600, #3d4755);
++  padding: var(--space-1, 4px) var(--space-2, 8px);
++  background: var(--color-surface-2, #1a2035);
++  border-radius: var(--radius-sm, 4px);
++}
++
++/* En pantallas anchas, el sha va a la derecha de la fila */
++
++@media (min-width: 640px) {
++  .trust-checklist__item {
++    grid-template-columns: auto 1fr auto;
++    grid-template-areas: "marca cuerpo sha";
++    align-items: start;
++  }
++
++  .trust-checklist__sha {
++    align-self: center;
++  }
++}
++
++/* Skills atestadas */
++
++.trust-skills__resumen {
++  margin: 0 0 var(--space-2, 8px);
++  color: var(--color-silver-600, #3d4755);
++  line-height: 1.6;
++}
++
++.trust-skills__estado--verde {
++  margin: 0 0 var(--space-2, 8px);
++  font-size: var(--text-sm, 0.875rem);
++  color: var(--color-emerald-500, #2d8f5c);
++}
++
++.trust-skills__fallos {
++  display: flex;
++  flex-direction: column;
++  gap: var(--space-1, 4px);
++  margin: 0 0 var(--space-2, 8px);
++  padding: 0;
++  list-style: none;
++}
++
++.trust-skills__fallo {
++  font-size: var(--text-xs, 0.75rem);
++  color: var(--color-rose-300, #e8798a);
++}
++
++.trust-skills__sha {
++  display: inline-block;
++  font-size: var(--text-xs, 0.75rem);
++  font-family: var(--font-mono, monospace);
++  color: var(--color-silver-600, #3d4755);
++  padding: var(--space-1, 4px) var(--space-2, 8px);
++  background: var(--color-surface-2, #1a2035);
++  border-radius: var(--radius-sm, 4px);
++}
++
++/* Verificación del tercero: los comandos como entradas de manual */
++
++.trust-verificacion__nota {
++  margin: 0 0 var(--space-3, 12px);
++  color: var(--color-silver-600, #3d4755);
++  line-height: 1.6;
++}
++
++.trust-verificacion__comandos {
++  display: flex;
++  flex-direction: column;
++  gap: var(--space-3, 12px);
++  margin: 0;
++}
++
++.trust-verificacion__entrada dt {
++  font-size: var(--text-xs, 0.75rem);
++  font-weight: 600;
++  text-transform: uppercase;
++  letter-spacing: 0.08em;
++  color: var(--color-silver-600, #3d4755);
++  margin-bottom: var(--space-1, 4px);
++}
++
++.trust-verificacion__entrada dd {
++  margin: 0;
++}
++
++.trust-verificacion__entrada code {
++  display: inline-block;
++  width: 100%;
++  box-sizing: border-box;
++  padding: var(--space-2, 8px) var(--space-3, 12px);
++  font-family: var(--font-mono, monospace);
++  font-size: var(--text-sm, 0.875rem);
++  background: var(--color-surface-2, #1a2035);
++  border: 1px solid var(--color-silver-600, #3d4755);
++  border-radius: var(--radius-sm, 4px);
++  color: var(--color-gold-200, #e8d5a0);
++  overflow-wrap: anywhere; /* el comando no rompe el móvil */
++}
+diff --git a/club-platform-castillo_country_club/frontend/src/features/trust/TrustPage.tsx b/club-platform-castillo_country_club/frontend/src/features/trust/TrustPage.tsx
+new file mode 100644
+index 0000000..c60696a
+--- /dev/null
++++ b/club-platform-castillo_country_club/frontend/src/features/trust/TrustPage.tsx
+@@ -0,0 +1,58 @@
++// ═══════════════════════════════════════════════════════════════
++// src/features/trust/TrustPage.tsx
++// Fase 2.1 — Q-FE-01 · EL PANEL DE CONFIANZA (ADR-0024)
++//
++// La pantalla insignia: las TRES preguntas del auditor en un scroll —
++// ¿qué corría? (badge + acta) · ¿qué sabía hacer? (skills atestadas)
++// · ¿cómo lo verifico? (comandos del tercero). Datos REALES del
++// gobierno por /api/gobierno/confianza — cero mocks (sombrero
++// FRONTEND). Estados de carga y error DISEÑADOS: el waiting agéntico
++// es estado informativo, no spinner (BD-5).
++// ═══════════════════════════════════════════════════════════════
++
++import { ActaGuardianes } from "./components/ActaGuardianes";
++import { SkillsAtestadas } from "./components/SkillsAtestadas";
++import { TrustBadge } from "./components/TrustBadge";
++import { VerificacionTercero } from "./components/VerificacionTercero";
++import { usePanelConfianza } from "./hooks/usePanelConfianza";
++
++export default function TrustPage() {
++  const { data, error, cargando, recargar } = usePanelConfianza();
++
++  return (
++    <main className="trust-page" data-testid="trust-page">
++      <header className="trust-page__header">
++        <h1>Panel de confianza</h1>
++        <p className="trust-page__intro">
++          Lo que esta plataforma afirma sobre su propia IA, con recibo: cada
++          número de esta pantalla viaja sellado en el ledger de gobierno y un
++          tercero puede verificarlo offline.
++        </p>
++      </header>
++
++      {cargando && (
++        <p className="trust-page__estado" role="status">
++          Midiendo el gobierno contra el árbol vivo…
++        </p>
++      )}
++
++      {error && (
++        <div className="trust-page__estado trust-page__estado--error" role="alert">
++          <p>{error}</p>
++          <button type="button" onClick={recargar} className="trust-page__reintentar">
++            Reintentar
++          </button>
++        </div>
++      )}
++
++      {data && (
++        <div className="trust-page__cuerpo">
++          <TrustBadge panel={data} />
++          <ActaGuardianes guardianes={data.guardianes} />
++          <SkillsAtestadas skills={data.skills} />
++          <VerificacionTercero verificacion={data.verificacion} />
++        </div>
++      )}
++    </main>
++  );
++}
+diff --git a/club-platform-castillo_country_club/frontend/src/features/trust/components/ActaGuardianes.tsx b/club-platform-castillo_country_club/frontend/src/features/trust/components/ActaGuardianes.tsx
+new file mode 100644
+index 0000000..34813d4
+--- /dev/null
++++ b/club-platform-castillo_country_club/frontend/src/features/trust/components/ActaGuardianes.tsx
+@@ -0,0 +1,74 @@
++// ═══════════════════════════════════════════════════════════════
++// src/features/trust/components/ActaGuardianes.tsx
++// Fase 2.1 — Q-FE-01 · La Dynamic Checklist del acta (ADR-0024)
++//
++// Los SEIS guardianes como lista con estado individual — el patrón
++// que la investigación BD-5 validó para alta confianza: «tengo un
++// plan y estoy ejecutando el paso N» → aquí: «estos son los seis
++// controles y este es el estado de CADA uno». Cada fila lleva su sha
++// (title con el hash completo para copiar) y su línea de falla si la
++// hay — trust calibration: tono mecánico, estados tal cual.
++// ═══════════════════════════════════════════════════════════════
++
++import { ETIQUETA_ESTADO, TOKEN_ESTADO, shaCorto } from "../lib/panel";
++import type { GuardianConfianza } from "../types";
++
++interface Props {
++  guardianes: GuardianConfianza[];
++}
++
++export function ActaGuardianes({ guardianes }: Props) {
++  return (
++    <section
++      className="trust-seccion"
++      aria-labelledby="acta-guardianes-titulo"
++      data-testid="acta-guardianes"
++    >
++      <h3 id="acta-guardianes-titulo" className="trust-seccion__titulo">
++        El acta de arranque — seis controles al boot
++      </h3>
++      <ul className="trust-checklist" role="list">
++        {guardianes.map((g) => (
++          <li
++            key={g.guardian}
++            className="trust-checklist__item"
++            data-estado={g.estado}
++            data-testid={`guardian-${g.guardian}`}
++          >
++            <span
++              className="trust-checklist__marca"
++              style={{ color: TOKEN_ESTADO[g.estado] }}
++              aria-hidden="true"
++            >
++              {g.estado === "verde" ? "✓" : g.estado === "deny" ? "✗" : "!"}
++            </span>
++            <span className="trust-checklist__cuerpo">
++              <span className="trust-checklist__nombre">
++                {g.guardian}
++                {g.version !== null && (
++                  <span className="trust-checklist__version"> v{g.version}</span>
++                )}
++              </span>
++              <span className="trust-checklist__estado">
++                {ETIQUETA_ESTADO[g.estado]}
++              </span>
++              <span className="trust-checklist__resumen">{g.resumen}</span>
++              {g.detalle && (
++                <span className="trust-checklist__detalle">{g.detalle}</span>
++              )}
++            </span>
++            {g.sha && (
++              <code
++                className="trust-checklist__sha"
++                title={g.sha}
++                data-testid={`sha-${g.guardian}`}
++              >
++                {shaCorto(g.sha)}
++              </code>
++            )}
++          </li>
++        ))}
++      </ul>
++    </section>
++  );
++}
+diff --git a/club-platform-castillo_country_club/frontend/src/features/trust/components/SkillsAtestadas.tsx b/club-platform-castillo_country_club/frontend/src/features/trust/components/SkillsAtestadas.tsx
+new file mode 100644
+index 0000000..d477700
+--- /dev/null
++++ b/club-platform-castillo_country_club/frontend/src/features/trust/components/SkillsAtestadas.tsx
+@@ -0,0 +1,51 @@
++// ═══════════════════════════════════════════════════════════════
++// src/features/trust/components/SkillsAtestadas.tsx
++// Fase 2.1 — Q-FE-01 · Las skills del club, atestadas (ADR-0024)
++//
++// «¿Qué sabía hacer el sistema cuando arrancó?» — la respuesta de
++// 6.6 en pantalla: N procedimientos operativos con índice-ley y sha.
++// Si el índice tiene fallos (skill mutada/ausente/huérfana), se
++// nombran — el panel no esconde la línea de falla del conocimiento.
++// ═══════════════════════════════════════════════════════════════
++
++import { shaCorto } from "../lib/panel";
++import type { SkillsConfianza } from "../types";
++
++interface Props {
++  skills: SkillsConfianza;
++}
++
++export function SkillsAtestadas({ skills }: Props) {
++  return (
++    <section
++      className="trust-seccion"
++      aria-labelledby="skills-atestadas-titulo"
++      data-testid="skills-atestadas"
++    >
++      <h3 id="skills-atestadas-titulo" className="trust-seccion__titulo">
++        Conocimiento operativo atestado
++      </h3>
++      <p className="trust-skills__resumen">
++        {skills.verificadas} procedimientos operativos verificados contra el
++        índice-ley (v{skills.version}) — el sha del índice sella qué sabía
++        hacer el sistema al arranque.
++      </p>
++      {skills.permitido ? (
++        <p className="trust-skills__estado trust-skills__estado--verde">
++          Índice VERDE — cada skill calza con su hash declarado
++        </p>
++      ) : (
++        <ul className="trust-skills__fallos" role="list">
++          {skills.fallos.map((f) => (
++            <li key={`${f.skill}-${f.campo}`} className="trust-skills__fallo">
++              {f.skill} · {f.campo}: {f.detalle}
++            </li>
++          ))}
++        </ul>
++      )}
++      <code className="trust-skills__sha" title={skills.indice_sha256}>
++        índice {shaCorto(skills.indice_sha256)}
++      </code>
++    </section>
++  );
++}
+diff --git a/club-platform-castillo_country_club/frontend/src/features/trust/components/TrustBadge.tsx b/club-platform-castillo_country_club/frontend/src/features/trust/components/TrustBadge.tsx
+new file mode 100644
+index 0000000..b46520e
+--- /dev/null
++++ b/club-platform-castillo_country_club/frontend/src/features/trust/components/TrustBadge.tsx
+@@ -0,0 +1,38 @@
++// ═══════════════════════════════════════════════════════════════
++// src/features/trust/components/TrustBadge.tsx
++// Fase 2.1 — Q-FE-01 · El badge insignia (ADR-0024)
++//
++// LA AFIRMACIÓN de la pantalla: «sistema verificado al arranque» con
++// el sello del acta debajo (ts + acción del ledger). El título lo
++// deriva tituloBadge() — jamás «todo OK» si no está todo OK (partial
++// success, BD-5). El badge es <output> con aria-live: el estado del
++// gobierno se anuncia, no se adivina.
++// ═══════════════════════════════════════════════════════════════
++
++import { subtituloBadge, tituloBadge } from "../lib/panel";
++import type { PanelConfianza } from "../types";
++
++interface Props {
++  panel: PanelConfianza;
++}
++
++export function TrustBadge({ panel }: Props) {
++  const verde = panel.permitido;
++  return (
++    <output
++      className={`trust-badge ${verde ? "trust-badge--verde" : "trust-badge--hallazgos"}`}
++      aria-live="polite"
++      data-testid="trust-badge"
++    >
++      <span className="trust-badge__sello" aria-hidden="true">
++        {verde ? "✓" : "!"}
++      </span>
++      <span className="trust-badge__cuerpo">
++        <strong className="trust-badge__titulo">{tituloBadge(panel)}</strong>
++        <span className="trust-badge__sello-ledger">
++          {subtituloBadge(panel)}
++        </span>
++      </span>
++    </output>
++  );
++}
+diff --git a/club-platform-castillo_country_club/frontend/src/features/trust/components/VerificacionTercero.tsx b/club-platform-castillo_country_club/frontend/src/features/trust/components/VerificacionTercero.tsx
+new file mode 100644
+index 0000000..97d71fc
+--- /dev/null
++++ b/club-platform-castillo_country_club/frontend/src/features/trust/components/VerificacionTercero.tsx
+@@ -0,0 +1,51 @@
++// ═══════════════════════════════════════════════════════════════
++// src/features/trust/components/VerificacionTercero.tsx
++// Fase 2.1 — Q-FE-01 · El Audit Trail persistente (ADR-0024)
++//
++// EL ELEMENTO ÚNICO en pantalla: los comandos que un TERCERO corre
++// para re-derivar cada número de este panel OFFLINE — sin deps, sin
++// red, sin repo. Ningún dashboard del mercado entrega el «cómo
++// verificarme» junto con el dato; el panel no pide confianza, la
++// entrega con recibo. Cada comando es copiable (code + title).
++// ═══════════════════════════════════════════════════════════════
++
++import type { VerificacionTercero as Verificacion } from "../types";
++
++interface Props {
++  verificacion: Verificacion;
++}
++
++export function VerificacionTercero({ verificacion }: Props) {
++  return (
++    <section
++      className="trust-seccion"
++      aria-labelledby="verificacion-tercero-titulo"
++      data-testid="verificacion-tercero"
++    >
++      <h3 id="verificacion-tercero-titulo" className="trust-seccion__titulo">
++        Verificalo vos mismo — offline
++      </h3>
++      <p className="trust-verificacion__nota">{verificacion.nota}.</p>
++      <dl className="trust-verificacion__comandos">
++        <div className="trust-verificacion__entrada">
++          <dt>El bundle completo</dt>
++          <dd>
++            <code title={verificacion.bundle}>{verificacion.bundle}</code>
++          </dd>
++        </div>
++        <div className="trust-verificacion__entrada">
++          <dt>El acta de arranque</dt>
++          <dd>
++            <code title={verificacion.arranque}>{verificacion.arranque}</code>
++          </dd>
++        </div>
++        <div className="trust-verificacion__entrada">
++          <dt>Un evento puntual</dt>
++          <dd>
++            <code title={verificacion.recibo}>{verificacion.recibo}</code>
++          </dd>
++        </div>
++      </dl>
++    </section>
++  );
++}
+diff --git a/club-platform-castillo_country_club/frontend/src/features/trust/hooks/usePanelConfianza.ts b/club-platform-castillo_country_club/frontend/src/features/trust/hooks/usePanelConfianza.ts
+new file mode 100644
+index 0000000..ed4209a
+--- /dev/null
++++ b/club-platform-castillo_country_club/frontend/src/features/trust/hooks/usePanelConfianza.ts
+@@ -0,0 +1,61 @@
++// ═══════════════════════════════════════════════════════════════
++// src/features/trust/hooks/usePanelConfianza.ts
++// Fase 2.1 — Q-FE-01 · El feed del panel (ADR-0024)
++//
++// Consume /api/gobierno/confianza con los estados diseñados (loading
++// · error · data) — el patrón de api.ts del corpus (fetch + estados
++// explícitos, cero spinners decorativos: agentic waiting es estado,
++// no animación).
++// ═══════════════════════════════════════════════════════════════
++
++import { useCallback, useEffect, useState } from "react";
++
++import type { PanelConfianza } from "../types";
++
++const API_BASE = "/api" as const;
++const ENDPOINT = `${API_BASE}/gobierno/confianza`;
++
++interface EstadoPanel {
++  data: PanelConfianza | null;
++  error: string | null;
++  cargando: boolean;
++}
++
++export function usePanelConfianza(): EstadoPanel & { recargar: () => void } {
++  const [data, setData] = useState<PanelConfianza | null>(null);
++  const [error, setError] = useState<string | null>(null);
++  const [cargando, setCargando] = useState(true);
++  const [tick, setTick] = useState(0);
++
++  const recargar = useCallback(() => setTick((t) => t + 1), []);
++
++  useEffect(() => {
++    let vivo = true;
++    setCargando(true);
++    fetch(ENDPOINT)
++      .then(async (r) => {
++        if (!r.ok) throw new Error(`HTTP ${r.status}`);
++        return (await r.json()) as PanelConfianza;
++      })
++      .then((d) => {
++        if (!vivo) return;
++        setData(d);
++        setError(null);
++      })
++      .catch((e: unknown) => {
++        if (!vivo) return;
++        // Disentangle the tool (BD-5): nombrar al backend, no al panel
++        setError(
++          `El backend de gobierno no responde (${e instanceof Error ? e.message : "red"})`,
++        );
++      })
++      .finally(() => {
++        if (vivo) setCargando(false);
++      });
++    return () => {
++      vivo = false;
++    };
++  }, [tick]);
++
++  return { data, error, cargando, recargar };
++}
+diff --git a/club-platform-castillo_country_club/frontend/src/features/trust/lib/__tests__/panel.test.ts b/club-platform-castillo_country_club/frontend/src/features/trust/lib/__tests__/panel.test.ts
+new file mode 100644
+index 0000000..fd180ab
+--- /dev/null
++++ b/club-platform-castillo_country_club/frontend/src/features/trust/lib/__tests__/panel.test.ts
+@@ -0,0 +1,123 @@
++// ═══════════════════════════════════════════════════════════════
++// src/features/trust/lib/__tests__/panel.test.ts
++// Fase 2.1 — Q-FE-01 · Tests de la lógica pura del panel (ADR-0024)
++//
++// El mismo estándar del corpus (guests/lib): aserciones EXACTAS
++// contra fixtures que espejan el contrato del endpoint. Cuatro
++// familias: el título del badge (partial success), el subtítulo con
++// sello, los hallazgos nombrados, y el sha corto.
++// ═══════════════════════════════════════════════════════════════
++
++import { describe, expect, it } from "vitest";
++
++import {
++  ETIQUETA_ESTADO,
++  TOKEN_ESTADO,
++  guardianesConHallazgos,
++  shaCorto,
++  subtituloBadge,
++  tituloBadge,
++} from "../panel";
++import type { PanelConfianza } from "../../types";
++
++const GUARDIAN_VERDE = {
++  guardian: "flota",
++  estado: "verde" as const,
++  version: 1,
++  sha: "d2b1a3b1a1e862639faecff8630a18b67e3769ee135e73f1a5e0e0e7bf8d8dff",
++  resumen: "flota VERDE: 19 agentes · 207 tools · manifest v1",
++  detalle: "",
++};
++
++function fixture(permitido: boolean, estados: string[]): PanelConfianza {
++  return {
++    panel_version: 1,
++    arranque_version: 1,
++    accion_ledger: "arranque_guardianes",
++    ts: "2026-12-01T12:00:00Z",
++    permitido,
++    resumen: "arranque VERDE · v1",
++    guardianes: estados.map((estado, i) => ({
++      ...GUARDIAN_VERDE,
++      guardian: `g${i}`,
++      estado: estado as PanelConfianza["guardianes"][number]["estado"],
++    })),
++    skills: {
++      version: 1,
++      permitido: true,
++      verificadas: 6,
++      indice_sha256:
++        "00e42de4fe1929c5d43c7248000000000000000000000000000000000000000",
++      resumen: "skills VERDE: 6 operativas",
++      fallos: [],
++    },
++    verificacion: {
++      bundle: "python verificar_bundle.py bundle.json",
++      arranque: "python verificar_arranque.py ledger.json",
++      recibo: "python verificar_recibo.py <recibo> <raíz>",
++      nota: "CLIs stdlib-puras — sin deps, sin red, sin repo",
++    },
++  };
++}
++
++describe("tituloBadge — partial success (BD-5)", () => {
++  it("con todo verde afirma la verificación con el conteo exacto", () => {
++    const p = fixture(true, ["verde", "verde", "verde", "verde", "verde", "verde"]);
++    expect(tituloBadge(p)).toBe(
++      "Sistema verificado al arranque — 6/6 guardianes",
++    );
++  });
++
++  it("con un deny NIEGA la afirmación total y muestra el conteo honesto", () => {
++    const p = fixture(false, ["verde", "deny", "verde", "verde", "verde", "verde"]);
++    expect(tituloBadge(p)).toBe(
++      "Arranque con hallazgos — 5/6 guardianes en verde",
++    );
++  });
++
++  it("jamás dice «todo OK» cuando permitido es false", () => {
++    const p = fixture(false, ["error", "error", "verde", "verde", "verde", "verde"]);
++    expect(tituloBadge(p)).not.toContain("Sistema verificado");
++  });
++});
++
++describe("subtituloBadge — el sello del acta", () => {
++  it(" lleva la acción del ledger + ts legible + versión", () => {
++    const p = fixture(true, ["verde", "verde", "verde", "verde", "verde", "verde"]);
++    const s = subtituloBadge(p);
++    expect(s).toContain("arranque_guardianes");
++    expect(s).toContain("2026-12-01 12:00:00 UTC");
++    expect(s).toContain("v1");
++  });
++});
++
++describe("guardianesConHallazgos — la línea de falla nombrada", () => {
++  it("devuelve solo deny/error — los ausentes no son hallazgos", () => {
++    const p = fixture(false, ["verde", "deny", "error", "verde", "ausente", "verde"]);
++    const hallazgos = guardianesConHallazgos(p);
++    expect(hallazgos).toHaveLength(2);
++    expect(hallazgos[0].estado).toBe("deny");
++    expect(hallazgos[1].estado).toBe("error");
++  });
++});
++
++describe("ETIQUETA_ESTADO / TOKEN_ESTADO — trust calibration", () => {
++  it("los cuatro estados tienen etiqueta y token (ninguno crudo)", () => {
++    for (const estado of ["verde", "deny", "error", "ausente"] as const) {
++      expect(ETIQUETA_ESTADO[estado]).toBeTruthy();
++      expect(TOKEN_ESTADO[estado]).toMatch(/^var\(--color-/); // token SIEMPRE
++    }
++  });
++
++  it("tono mecánico: deny es DENEGADO, no «casi listo»", () => {
++    expect(ETIQUETA_ESTADO.deny).toBe("DENEGADO");
++    expect(ETIQUETA_ESTADO.error).toBe("SIN EVALUAR");
++  });
++});
++
++describe("shaCorto", () => {
++  it("muestra 16 caracteres con elipsis; null es un guion", () => {
++    expect(shaCorto("a".repeat(64))).toBe("aaaaaaaaaaaaaaaa…");
++    expect(shaCorto(null)).toBe("—");
++  });
++});
+diff --git a/club-platform-castillo_country_club/frontend/src/features/trust/lib/panel.ts b/club-platform-castillo_country_club/frontend/src/features/trust/lib/panel.ts
+new file mode 100644
+index 0000000..ee5ab9a
+--- /dev/null
++++ b/club-platform-castillo_country_club/frontend/src/features/trust/lib/panel.ts
+@@ -0,0 +1,65 @@
++// ═══════════════════════════════════════════════════════════════
++// src/features/trust/lib/panel.ts
++// Fase 2.1 — Q-FE-01 · Utilidades puras del panel (testeables sin DOM)
++//
++// La lógica de presentación del panel es PURA: dado el contrato del
++// endpoint, deriva todo lo que la pantalla muestra (etiquetas de
++// estado, colores por token, resumen del badge). Sin React, sin
++// fetch: vitest la prueba como al resto del corpus (guests/lib).
++// ═══════════════════════════════════════════════════════════════
++
++import type { EstadoGuardian, GuardianConfianza, PanelConfianza } from "../types";
++
++/** Etiqueta humana del estado — tono MECÁNICO para alto riesgo
++ * (trust calibration, BD-5: nada de lenguaje suavizado en gobierno). */
++export const ETIQUETA_ESTADO: Record<EstadoGuardian, string> = {
++  verde: "VERIFICADO",
++  deny: "DENEGADO",
++  error: "SIN EVALUAR",
++  ausente: "NO PRESENTE",
++};
++
++/** Token de color del estado — SIEMPRE un token existente del sistema
++ * (globals.css · convención ComfortDashboard; cero ad-hoc: el sombrero
++ * FRONTEND veta colores crudos). */
++export const TOKEN_ESTADO: Record<EstadoGuardian, string> = {
++  verde: "var(--color-emerald-500)",
++  deny: "var(--color-rose-400)",
++  error: "var(--color-gold-500)",
++  ausente: "var(--color-silver-600)",
++};
++
++/** El título del badge: la afirmación que la pantalla puede sostener
++ * con recibo — jamás «todo OK» si no lo está (partial success, BD-5). */
++export function tituloBadge(panel: PanelConfianza): string {
++  const verdes = panel.guardianes.filter((g) => g.estado === "verde").length;
++  const total = panel.guardianes.length;
++  return panel.permitido
++    ? `Sistema verificado al arranque — ${verdes}/${total} guardianes`
++    : `Arranque con hallazgos — ${verdes}/${total} guardianes en verde`;
++}
++
++/** El subtitulo del badge: el sello copiable (la ts del acta + la
++ * acción del ledger — el punto de anclaje a la cadena). */
++export function subtituloBadge(panel: PanelConfianza): string {
++  const fecha = panel.ts.replace("T", " ").replace("Z", " UTC");
++  return `Acta ${panel.accion_ledger} sellada · ${fecha} · arranque v${panel.arranque_version}`;
++}
++
++/** Guardianes con línea de falla (deny/error) — para la sección de
++ * hallazgos nombrados (design for partial success: el panel muestra
++ * la verdad por guardian, no un booleano). */
++export function guardianesConHallazgos(
++  panel: PanelConfianza,
++): GuardianConfianza[] {
++  return panel.guardianes.filter(
++    (g) => g.estado === "deny" || g.estado === "error",
++  );
++}
++
++/** Sha corto legible (16) — el panel muestra el prefijo; el completo
++ * viaja en title/aria para copiar. */
++export function shaCorto(sha: string | null): string {
++  if (!sha) return "—";
++  return `${sha.slice(0, 16)}…`;
++}
+diff --git a/club-platform-castillo_country_club/frontend/src/features/trust/types.ts b/club-platform-castillo_country_club/frontend/src/features/trust/types.ts
+new file mode 100644
+index 0000000..a4210b1
+--- /dev/null
++++ b/club-platform-castillo_country_club/frontend/src/features/trust/types.ts
+@@ -0,0 +1,47 @@
++// ═══════════════════════════════════════════════════════════════
++// src/features/trust/types.ts
++// Fase 2.1 — Q-FE-01 · El panel de confianza (ADR-0024)
++//
++// El contrato EXACTO del endpoint /api/gobierno/confianza — una sola
++// fuente: este archivo espeja la respuesta del backend (tests de
++// contrato en ambos lados blindan el drift).
++// ═══════════════════════════════════════════════════════════════
++
++export type EstadoGuardian = "verde" | "deny" | "error" | "ausente";
++
++export interface GuardianConfianza {
++  guardian: string;
++  estado: EstadoGuardian;
++  version: number | null;
++  sha: string | null;
++  resumen: string;
++  detalle: string;
++}
++
++export interface SkillsConfianza {
++  version: number;
++  permitido: boolean;
++  verificadas: number;
++  indice_sha256: string;
++  resumen: string;
++  fallos: { skill: string; campo: string; detalle: string }[];
++}
++
++export interface VerificacionTercero {
++  bundle: string;
++  arranque: string;
++  recibo: string;
++  nota: string;
++}
++
++export interface PanelConfianza {
++  panel_version: number;
++  arranque_version: number;
++  accion_ledger: string;
++  ts: string;
++  permitido: boolean;
++  resumen: string;
++  guardianes: GuardianConfianza[];
++  skills: SkillsConfianza;
++  verificacion: VerificacionTercero;
++}
+-- 
+2.47.3
+

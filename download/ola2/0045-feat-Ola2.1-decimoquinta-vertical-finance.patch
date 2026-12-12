@@ -1,0 +1,2195 @@
+From d55b29977a63c99e60cfa5da3360458b172f16b5 Mon Sep 17 00:00:00 2001
+From: Castillo AI <ai@castillo.cr>
+Date: Sat, 21 Nov 2026 04:56:13 +0000
+Subject: [PATCH] =?UTF-8?q?feat(Ola2.1-decimoquinta):=20vertical=20finance?=
+ =?UTF-8?q?=20=E2=80=94=205=20tablas=20+=20repo=20async=20contrato=20exact?=
+ =?UTF-8?q?o=20(17=20m=C3=A9todos)=20+=20cirug=C3=ADa=20async=20del=20in-m?=
+ =?UTF-8?q?emory=20(17/17)=20+=20vistas=20async=20del=20contrato=200042=20?=
+ =?UTF-8?q?+=20swap=20OPT-IN=2015=C2=BA=20repo=20(alembic=200015=20+=20sui?=
+ =?UTF-8?q?te=204)?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ .github/workflows/ci.yml                      |   2 +-
+ .../backend/alembic/versions/0015_finance.py  | 138 ++++
+ .../backend/src/club_mcp/agents/finance.py    |  60 +-
+ .../backend/src/club_mcp/bootstrap.py         |   9 +-
+ .../backend/src/club_mcp/db/orm/__init__.py   |   6 +-
+ .../src/club_mcp/db/orm/finance_orm.py        | 140 ++++
+ .../db/orm/repositories/finance_repo.py       | 733 ++++++++++++++++++
+ .../club_mcp/db/repositories/finance_repo.py  |  58 +-
+ .../backend/tests/unit/agents/test_finance.py |  51 +-
+ .../persistence/test_finance_persistence.py   | 431 ++++++++++
+ .../tests/unit/registry/test_b3_tools.py      |  29 +-
+ 11 files changed, 1558 insertions(+), 99 deletions(-)
+ create mode 100644 club-platform-castillo_country_club/backend/alembic/versions/0015_finance.py
+ create mode 100644 club-platform-castillo_country_club/backend/src/club_mcp/db/orm/finance_orm.py
+ create mode 100644 club-platform-castillo_country_club/backend/src/club_mcp/db/orm/repositories/finance_repo.py
+ create mode 100644 club-platform-castillo_country_club/backend/tests/unit/persistence/test_finance_persistence.py
+
+diff --git a/.github/workflows/ci.yml b/.github/workflows/ci.yml
+index 93f2811..6e3b573 100644
+--- a/.github/workflows/ci.yml
++++ b/.github/workflows/ci.yml
+@@ -356,7 +356,7 @@ jobs:
+       # tournament metrics · equipment lifecycle · coaching
+       # effectiveness · seasonal patterns · member profile) ·
+       # contrato vacío None/[]).
+-      - name: persistence (write → restart → read OK · auth + family + engagement + event + compliance + guest + satisfaction + communication + cultural_social + executive_dashboard + proactive_recommendation + facility_management + age_group + sports_recreation)
++      - name: persistence (write → restart → read OK · auth + family + engagement + event + compliance + guest + satisfaction + communication + cultural_social + executive_dashboard + proactive_recommendation + facility_management + age_group + sports_recreation + finance)
+         run: uv run pytest tests/unit/persistence -q -p no:unraisableexception
+ 
+       # GATE DURO 5 — el gate ejecutable B0 (19 agentes · 207 tools · RBAC)
+diff --git a/club-platform-castillo_country_club/backend/alembic/versions/0015_finance.py b/club-platform-castillo_country_club/backend/alembic/versions/0015_finance.py
+new file mode 100644
+index 0000000..b39f73a
+--- /dev/null
++++ b/club-platform-castillo_country_club/backend/alembic/versions/0015_finance.py
+@@ -0,0 +1,138 @@
++"""Ola 2.1-decimoquinta — 5 tablas del dominio Finance.
++
++Revision ID: 0015
++Revises: 0014
++Create Date: 2026-11-21
++
++Espejo 1:1 de db/orm/finance_orm.py (FinanceExpenseORM ·
++FinanceInvoiceORM · FinancePaymentORM · FinanceBudgetORM ·
++FinanceCashBalanceORM) — constraint names deterministas por la
++naming_convention de Base (pk_<table>).
++
++JSONB (postgres) con variante JSON (sqlite/dev) para las listas/dicts
++del agregado: items (facturas) — mismo criterio que families §3.8-bis
++hasta sports §3.8-DECIMOCUARTA.
++
++Los enums NO son constraint CHECK: el repo guarda .value (String(32))
++y reconstruye el Pydantic enum al leer — el contrato del agente pasa
++enums; un CHECK duplicaría la validación que Pydantic ya hace en el
++borde (mismo estilo que las 14 verticales previas).
++
++Estados de primera clase (H-3): finance_budgets (PK natural
++category) nace con las 9 filas ExpenseCategory 0.0 — la siembra la
++garantiza el repo (_ensure_seed_states, idempotente) porque el
++in-memory las siembra en __init__; finance_cash_balance (singleton
++id=1) nace con el ₡45,000,000 inicial — el seed del comentario del
++in-memory es estado REAL observable vía get_cash_position.
++
++Sin índices: todos los reads del contrato cargan la tabla (chica) y
++filtran en Python EXACTO como el in-memory iteraba .values() — mismo
++orden de inserción, mismo contrato observable (criterio sin-índice de
++communication §3.8-OCTAVA).
++"""
++from collections.abc import Sequence
++
++import sqlalchemy as sa
++from sqlalchemy.dialects import postgresql
++
++from club_mcp.db.orm.base import Base
++
++
++revision: str = "0015"
++down_revision: str | None = "0014"
++branch_labels: str | Sequence[str] | None = None
++depends_on: str | Sequence[str] | None = None
++
++# JSONB en postgres, JSON en sqlite (dev/suite local): misma API.
++JSONType = postgresql.JSONB().with_variant(sa.JSON(), "sqlite")
++
++
++def _mk(table: str, cols: list) -> None:
++    sa.Table(
++        table,
++        Base.metadata,
++        *[c.copy() for c in cols],
++        keep_existing=True,
++    )
++
++
++def upgrade() -> None:
++    """5 tablas del vertical finance."""
++    # finance_expenses — date solo si el Create no trae (la fija el repo)
++    _mk(
++        "finance_expenses",
++        [
++            sa.Column("id", sa.String(24), primary_key=True),
++            sa.Column("description", sa.String(240), nullable=False),
++            sa.Column("amount", sa.Float(), nullable=False),
++            sa.Column("category", sa.String(32), nullable=False),
++            sa.Column("vendor", sa.String(240), nullable=False, server_default=""),
++            sa.Column("date", sa.String(16), nullable=False, server_default=""),
++            sa.Column("notes", sa.Text(), nullable=False, server_default=""),
++            sa.Column("receipt_url", sa.Text(), nullable=False, server_default=""),
++            sa.Column("created_at", sa.Text(), nullable=True),
++        ],
++    )
++    # finance_invoices — items JSONB · status DRAFT · paid_date "" del create
++    _mk(
++        "finance_invoices",
++        [
++            sa.Column("id", sa.String(24), primary_key=True),
++            sa.Column("family_id", sa.String(64), nullable=False),
++            sa.Column("family_name", sa.String(240), nullable=False, server_default=""),
++            sa.Column("items", JSONType, nullable=False),
++            sa.Column("subtotal", sa.Float(), nullable=False, server_default="0"),
++            sa.Column("tax", sa.Float(), nullable=False, server_default="0"),
++            sa.Column("total", sa.Float(), nullable=False, server_default="0"),
++            sa.Column("status", sa.String(32), nullable=False, server_default="draft"),
++            sa.Column("due_date", sa.String(16), nullable=False, server_default=""),
++            sa.Column("paid_date", sa.String(16), nullable=False, server_default=""),
++            sa.Column("notes", sa.Text(), nullable=False, server_default=""),
++            sa.Column("created_at", sa.Text(), nullable=True),
++        ],
++    )
++    # finance_payments — status PENDING del create · method .value
++    _mk(
++        "finance_payments",
++        [
++            sa.Column("id", sa.String(24), primary_key=True),
++            sa.Column("invoice_id", sa.String(24), nullable=False, server_default=""),
++            sa.Column("family_id", sa.String(64), nullable=False),
++            sa.Column("family_name", sa.String(240), nullable=False, server_default=""),
++            sa.Column("amount", sa.Float(), nullable=False),
++            sa.Column("method", sa.String(32), nullable=False, server_default="transfer"),
++            sa.Column("status", sa.String(32), nullable=False, server_default="pending"),
++            sa.Column("reference", sa.String(64), nullable=False, server_default=""),
++            sa.Column("date", sa.String(16), nullable=False, server_default=""),
++            sa.Column("notes", sa.Text(), nullable=False, server_default=""),
++            sa.Column("created_at", sa.Text(), nullable=True),
++        ],
++    )
++    # finance_budgets — H-3: dict[str, float] → tabla (PK natural category)
++    _mk(
++        "finance_budgets",
++        [
++            sa.Column("category", sa.String(32), primary_key=True),
++            sa.Column("amount", sa.Float(), nullable=False, server_default="0"),
++        ],
++    )
++    # finance_cash_balance — H-3: singleton id=1 con el ₡45M inicial
++    _mk(
++        "finance_cash_balance",
++        [
++            sa.Column("id", sa.Integer(), primary_key=True),
++            sa.Column("balance", sa.Float(), nullable=False, server_default="45000000.0"),
++        ],
++    )
++
++
++def downgrade() -> None:
++    """5 tablas del vertical finance (down determinista)."""
++    for t in (
++        "finance_cash_balance",
++        "finance_budgets",
++        "finance_payments",
++        "finance_invoices",
++        "finance_expenses",
++    ):
++        sa.Table(t, Base.metadata).drop(checkfirst=True)
+diff --git a/club-platform-castillo_country_club/backend/src/club_mcp/agents/finance.py b/club-platform-castillo_country_club/backend/src/club_mcp/agents/finance.py
+index 37a00c0..fd9d83d 100644
+--- a/club-platform-castillo_country_club/backend/src/club_mcp/agents/finance.py
++++ b/club-platform-castillo_country_club/backend/src/club_mcp/agents/finance.py
+@@ -144,7 +144,7 @@ class FinanceAgent(BaseAgent):
+     ) -> dict[str, Any]:
+         """Execute expense creation post-approval."""
+         validated = ExpenseCreate(**expense_data)
+-        expense = self.repo.create_expense(validated)
++        expense = await self.repo.create_expense(validated)
+ 
+         return {
+             "status": "success",
+@@ -225,7 +225,7 @@ class FinanceAgent(BaseAgent):
+     ) -> dict[str, Any]:
+         """Execute invoice creation post-approval."""
+         validated = InvoiceCreate(**invoice_data)
+-        invoice = self.repo.create_invoice(validated)
++        invoice = await self.repo.create_invoice(validated)
+ 
+         return {
+             "status": "success",
+@@ -250,7 +250,7 @@ class FinanceAgent(BaseAgent):
+         period: str = "monthly",
+     ) -> dict[str, Any]:
+         """Check budget status."""
+-        budget = self.repo.get_budget(period)
++        budget = await self.repo.get_budget(period)
+         emoji = "✅" if budget.utilization_pct < 80 else "⚠️"
+ 
+         return {
+@@ -339,15 +339,15 @@ class FinanceAgent(BaseAgent):
+     ) -> dict[str, Any]:
+         """Execute payment processing post-approval."""
+         validated = PaymentCreate(**payment_data)
+-        payment = self.repo.create_payment(validated)
++        payment = await self.repo.create_payment(validated)
+         # Auto-approve the payment post HITL approval
+-        payment = self.repo.update_payment_status(payment.id, "paid") or payment
++        payment = await self.repo.update_payment_status(payment.id, "paid") or payment
+ 
+         # If linked to an invoice, mark it as paid
+         if validated.invoice_id:
+-            inv = self.repo.get_invoice(validated.invoice_id)
++            inv = await self.repo.get_invoice(validated.invoice_id)
+             if inv:
+-                self.repo.update_invoice_status(validated.invoice_id, "paid")
++                await self.repo.update_invoice_status(validated.invoice_id, "paid")
+ 
+         return {
+             "status": "success",
+@@ -386,7 +386,7 @@ class FinanceAgent(BaseAgent):
+                 "message": "La fecha de inicio debe ser anterior a la fecha de fin.",
+             }
+ 
+-        report = self.repo.generate_report(report_type, date_from, date_to)
++        report = await self.repo.generate_report(report_type, date_from, date_to)
+ 
+         return {
+             "status": "success",
+@@ -410,7 +410,7 @@ class FinanceAgent(BaseAgent):
+         family_id: str,
+     ) -> dict[str, Any]:
+         """Get account status for a family."""
+-        status = self.repo.get_account_status(family_id)
++        status = await self.repo.get_account_status(family_id)
+ 
+         if not status or (not status.invoices and status.total_invoiced == 0):
+             return {
+@@ -480,7 +480,7 @@ class FinanceAgent(BaseAgent):
+             }
+ 
+         rows: list[dict[str, Any]] = []
+-        for inv in self.repo.list_invoices(family_id=family_id):
++        for inv in await self.repo.list_invoices(family_id=family_id):
+             rows.append({
+                 "id": inv.id,
+                 "date": (inv.due_date or str(inv.created_at.date())),
+@@ -490,7 +490,7 @@ class FinanceAgent(BaseAgent):
+                 "status": inv.status.value,
+                 "method": "",
+             })
+-        for pay in self.repo.list_payments(family_id=family_id):
++        for pay in await self.repo.list_payments(family_id=family_id):
+             rows.append({
+                 "id": pay.id,
+                 "date": pay.date or "",
+@@ -544,7 +544,7 @@ class FinanceAgent(BaseAgent):
+                 "status": "error",
+                 "message": "Se requiere family_id 🧾",
+             }
+-        invoices = self.repo.list_invoices(
++        invoices = await self.repo.list_invoices(
+             family_id=family_id,
+             status=status or None,
+         )
+@@ -601,7 +601,7 @@ class FinanceAgent(BaseAgent):
+                 "message": "El presupuesto no puede ser negativo.",
+             }
+ 
+-        self.repo.set_budget(cat_enum.value, budget_amount)
++        await self.repo.set_budget(cat_enum.value, budget_amount)
+ 
+         return {
+             "status": "success",
+@@ -639,12 +639,12 @@ class FinanceAgent(BaseAgent):
+ 
+         # ── 1. Gather data ──
+         try:
+-            budget = self.repo.get_budget(budget_period)
++            budget = await self.repo.get_budget(budget_period)
+         except Exception:
+             budget = BudgetSummary(period=budget_period)
+ 
+         try:
+-            report = self.repo.generate_report("income_expense", date_from, date_to)
++            report = await self.repo.generate_report("income_expense", date_from, date_to)
+         except Exception:
+             report = FinancialReport(
+                 report_type="income_expense",
+@@ -1376,7 +1376,7 @@ class FinanceAgent(BaseAgent):
+ 
+         # 1. Gather data
+         try:
+-            report = self.repo.generate_report(
++            report = await self.repo.generate_report(
+                 "income_expense", date_from, date_to
+             )
+         except Exception:
+@@ -1387,7 +1387,7 @@ class FinanceAgent(BaseAgent):
+             )
+ 
+         try:
+-            budget = self.repo.get_budget(budget_period)
++            budget = await self.repo.get_budget(budget_period)
+         except Exception:
+             budget = BudgetSummary(period=budget_period)
+ 
+@@ -1404,15 +1404,15 @@ class FinanceAgent(BaseAgent):
+         )
+ 
+         # 3. Cash position
+-        cash_position = self.repo.get_cash_position()
++        cash_position = await self.repo.get_cash_position()
+ 
+         # 4. Accounts receivable + aging
+-        ar_data = self.repo.get_accounts_receivable_summary()
++        ar_data = await self.repo.get_accounts_receivable_summary()
+         accounts_receivable = ar_data["total_ar"]
+         ar_aging: list[FinancialARAgingBucket] = ar_data["aging"]
+ 
+         # 5. Collection ratio
+-        all_invoices = self.repo.list_invoices()
++        all_invoices = await self.repo.list_invoices()
+         total_invoiced = sum(inv.total for inv in all_invoices)
+         total_paid_inv = sum(
+             inv.total for inv in all_invoices
+@@ -1425,7 +1425,7 @@ class FinanceAgent(BaseAgent):
+ 
+         # 6. Monthly trend
+         monthly_trend: list[FinancialMonthlyTrend] = (
+-            self.repo.get_monthly_trend(date_from, date_to)
++            await self.repo.get_monthly_trend(date_from, date_to)
+         )
+ 
+         # 7. Revenue by source
+@@ -1517,12 +1517,12 @@ class FinanceAgent(BaseAgent):
+ 
+         # ── 1. Gather all data (same as generate_ai_analysis) ──
+         try:
+-            budget = self.repo.get_budget(budget_period)
++            budget = await self.repo.get_budget(budget_period)
+         except Exception:
+             budget = BudgetSummary(period=budget_period)
+ 
+         try:
+-            report = self.repo.generate_report(
++            report = await self.repo.generate_report(
+                 "income_expense", date_from, date_to
+             )
+         except Exception:
+@@ -1562,7 +1562,7 @@ class FinanceAgent(BaseAgent):
+ 
+         cash_position = 0.0
+         try:
+-            cash_position = self.repo.get_cash_position()
++            cash_position = await self.repo.get_cash_position()
+         except Exception:
+             logger.exception("[finance] Failed to load cash position")
+ 
+@@ -1757,7 +1757,7 @@ class FinanceAgent(BaseAgent):
+         months = self._months_in_period(period)
+ 
+         try:
+-            report = self.repo.generate_report(
++            report = await self.repo.generate_report(
+                 "income_expense", date_from, date_to
+             )
+         except Exception:
+@@ -1768,7 +1768,7 @@ class FinanceAgent(BaseAgent):
+             )
+ 
+         try:
+-            budget = self.repo.get_budget(budget_period)
++            budget = await self.repo.get_budget(budget_period)
+         except Exception:
+             budget = BudgetSummary(period=budget_period)
+ 
+@@ -1812,7 +1812,7 @@ class FinanceAgent(BaseAgent):
+         annualizer = 12 / max(months, 1)
+ 
+         try:
+-            budget = self.repo.get_budget(budget_period)
++            budget = await self.repo.get_budget(budget_period)
+         except Exception:
+             budget = BudgetSummary(period=budget_period)
+ 
+@@ -1947,7 +1947,7 @@ class FinanceAgent(BaseAgent):
+         months = self._months_in_period(period)
+ 
+         try:
+-            report = self.repo.generate_report(
++            report = await self.repo.generate_report(
+                 "income_expense", date_from, date_to
+             )
+         except Exception:
+@@ -2040,12 +2040,12 @@ class FinanceAgent(BaseAgent):
+         months = self._months_in_period(period)
+ 
+         try:
+-            budget = self.repo.get_budget(budget_period)
++            budget = await self.repo.get_budget(budget_period)
+         except Exception:
+             budget = BudgetSummary(period=budget_period)
+ 
+         try:
+-            report = self.repo.generate_report(
++            report = await self.repo.generate_report(
+                 "income_expense", date_from, date_to
+             )
+         except Exception:
+diff --git a/club-platform-castillo_country_club/backend/src/club_mcp/bootstrap.py b/club-platform-castillo_country_club/backend/src/club_mcp/bootstrap.py
+index d67e578..83b7561 100755
+--- a/club-platform-castillo_country_club/backend/src/club_mcp/bootstrap.py
++++ b/club-platform-castillo_country_club/backend/src/club_mcp/bootstrap.py
+@@ -240,7 +240,8 @@ def build_runtime() -> Runtime:
+             "2.1-undécima: proactive_recommendation · "
+             "2.1-duodécima: facility_management · "
+             "2.1-decimatercera: age_group · "
+-            "2.1-decimocuarta: sports_recreation)"
++            "2.1-decimocuarta: sports_recreation · "
++            "2.1-decimoquinta: finance)"
+         )
+ 
+     def _orm_repo(key: str) -> Any | None:
+@@ -325,6 +326,12 @@ def build_runtime() -> Runtime:
+             )
+ 
+             return _SportsRepoORM(_persist_engine)
++        if key == "finance_repo":
++            from club_mcp.db.orm.repositories.finance_repo import (
++                FinanceRepository as _FinanceRepoORM,
++            )
++
++            return _FinanceRepoORM(_persist_engine)
+         return None
+ 
+     def repo_for(key: str) -> Any:
+diff --git a/club-platform-castillo_country_club/backend/src/club_mcp/db/orm/__init__.py b/club-platform-castillo_country_club/backend/src/club_mcp/db/orm/__init__.py
+index 1e2d1ba..2ba3668 100644
+--- a/club-platform-castillo_country_club/backend/src/club_mcp/db/orm/__init__.py
++++ b/club-platform-castillo_country_club/backend/src/club_mcp/db/orm/__init__.py
+@@ -1,11 +1,11 @@
+ """db.orm — persistencia real (Ola 2.1): ORM + alembic.
+ 
+-Paquete HERMANO de db.repositories (5 repos in-memory
+-restantes — Q-PER-01; 14 verticales ya migradas: auth + family +
++Paquete HERMANO de db.repositories (4 repos in-memory
++restantes — Q-PER-01; 15 verticales ya migradas: auth + family +
+ engagement + event + compliance + guest + satisfaction +
+ communication + cultural_social + executive_dashboard +
+ proactive_recommendation + facility_management + age_group +
+-sports_recreation):
++sports_recreation + finance):
+ 
+     base.py      Declarative Base + naming convention determinista
+     engine.py    engine async LAZY (primer consumidor de DATABASE_URL)
+diff --git a/club-platform-castillo_country_club/backend/src/club_mcp/db/orm/finance_orm.py b/club-platform-castillo_country_club/backend/src/club_mcp/db/orm/finance_orm.py
+new file mode 100644
+index 0000000..0ca26d4
+--- /dev/null
++++ b/club-platform-castillo_country_club/backend/src/club_mcp/db/orm/finance_orm.py
+@@ -0,0 +1,140 @@
++"""Tablas del dominio Finance — Ola 2.1-decimoquinta.
++
++Espejo 1:1 del estado interno del repo in-memory
++(club_mcp.db.repositories.finance_repo):
++
++    _expenses: dict[str, dict] → finance_expenses
++    _invoices: dict[str, dict] → finance_invoices (items JSONB)
++    _payments: dict[str, dict] → finance_payments
++    _budgets:  dict[str, float] → finance_budgets (estado de
++               primera clase H-3: 9 categorías seed 0.0 — el
++               in-memory lo siembra en __init__; la tabla nace
++               con las mismas 9 filas)
++    _cash_balance: float → finance_cash_balance (estado de primera
++               clase H-3: singleton id=1 con el ₡45M inicial —
++               el "seed demo" del comentario del in-memory es
++               estado REAL del runtime observable vía
++               get_cash_position; el ORM lo persiste para que el
++               saldo sobreviva restarts)
++
++Los enums del dominio (ExpenseCategory · PaymentStatus ·
++PaymentMethod · InvoiceStatus) NO son constraint CHECK: el repo
++guarda .value en String(32) y reconstruye el Pydantic enum al
++leer — el contrato del agente pasa enums; un CHECK duplicaría la
++validación que Pydantic ya hace en el borde (mismo estilo que las
++14 verticales previas §3.8..§3.8-DECIMOCUARTA).
++
++Los items de invoice (list[InvoiceItem]) van a JSONB por fila:
++anexo del agregado, no entidad con identity propia — mismo
++criterio que families (§3.8-bis) hasta sports (§3.8-DECIMOCUARTA).
++
++created_at: el in-memory NUNCA lo persiste — el default_factory
++del modelo lo genera en la REHIDRATACIÓN del Pydantic. La columna
++lo persiste ISO Text y el repo lo parsea al leer: roundtrip
++pérdida cero, y el ORM conserva el created_at REAL.
++
++Sin índices: todos los reads del contrato cargan la tabla (chica) y
++filtran en Python EXACTO como el in-memory iteraba .values() — mismo
++orden de inserción, mismo contrato observable (criterio sin-índice
++de communication §3.8-OCTAVA).
++"""
++from __future__ import annotations
++
++from typing import Any
++
++from sqlalchemy import JSON, Float, Integer, String, Text
++from sqlalchemy.dialects.postgresql import JSONB
++from sqlalchemy.orm import Mapped, mapped_column
++
++from club_mcp.db.orm.base import Base
++
++
++# JSONB en postgres, JSON en sqlite (dev/suite local): misma API.
++# (idéntico a families §3.8-bis … sports §3.8-DECIMOCUARTA).
++JSONType = JSONB().with_variant(JSON(), "sqlite")
++
++
++class FinanceExpenseORM(Base):
++    """Gasto del club — espejo de Expense."""
++
++    __tablename__ = "finance_expenses"
++
++    id: Mapped[str] = mapped_column(String(24), primary_key=True)
++    description: Mapped[str] = mapped_column(String(240), nullable=False)
++    amount: Mapped[float] = mapped_column(Float, nullable=False)
++    category: Mapped[str] = mapped_column(String(32), nullable=False)
++    vendor: Mapped[str] = mapped_column(String(240), nullable=False, default="")
++    date: Mapped[str] = mapped_column(String(16), nullable=False, default="")
++    notes: Mapped[str] = mapped_column(Text, nullable=False, default="")
++    receipt_url: Mapped[str] = mapped_column(Text, nullable=False, default="")
++    created_at: Mapped[str | None] = mapped_column(Text, nullable=True, default=None)
++
++
++class FinanceInvoiceORM(Base):
++    """Factura a una familia — espejo de Invoice (items JSONB)."""
++
++    __tablename__ = "finance_invoices"
++
++    id: Mapped[str] = mapped_column(String(24), primary_key=True)
++    family_id: Mapped[str] = mapped_column(String(64), nullable=False)
++    family_name: Mapped[str] = mapped_column(String(240), nullable=False, default="")
++    items: Mapped[list[dict[str, Any]]] = mapped_column(
++        JSONType, nullable=False, default=list
++    )
++    subtotal: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
++    tax: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
++    total: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
++    status: Mapped[str] = mapped_column(String(32), nullable=False, default="draft")
++    due_date: Mapped[str] = mapped_column(String(16), nullable=False, default="")
++    paid_date: Mapped[str] = mapped_column(String(16), nullable=False, default="")
++    notes: Mapped[str] = mapped_column(Text, nullable=False, default="")
++    created_at: Mapped[str | None] = mapped_column(Text, nullable=True, default=None)
++
++
++class FinancePaymentORM(Base):
++    """Pago de una familia — espejo de Payment."""
++
++    __tablename__ = "finance_payments"
++
++    id: Mapped[str] = mapped_column(String(24), primary_key=True)
++    invoice_id: Mapped[str] = mapped_column(String(24), nullable=False, default="")
++    family_id: Mapped[str] = mapped_column(String(64), nullable=False)
++    family_name: Mapped[str] = mapped_column(String(240), nullable=False, default="")
++    amount: Mapped[float] = mapped_column(Float, nullable=False)
++    method: Mapped[str] = mapped_column(String(32), nullable=False, default="transfer")
++    status: Mapped[str] = mapped_column(String(32), nullable=False, default="pending")
++    reference: Mapped[str] = mapped_column(String(64), nullable=False, default="")
++    date: Mapped[str] = mapped_column(String(16), nullable=False, default="")
++    notes: Mapped[str] = mapped_column(Text, nullable=False, default="")
++    created_at: Mapped[str | None] = mapped_column(Text, nullable=True, default=None)
++
++
++class FinanceBudgetORM(Base):
++    """Presupuesto por categoría — espejo de _budgets (dict[str, float]).
++
++    Estado de primera clase (H-3): el in-memory siembra 9 filas
++    (una por ExpenseCategory, 0.0) en __init__; la tabla nace con
++    las MISMAS 9 filas — set_budget hace UPSERT. Sin PK de
++    identidad: category ES la clave natural (única).
++    """
++
++    __tablename__ = "finance_budgets"
++
++    category: Mapped[str] = mapped_column(String(32), primary_key=True)
++    amount: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
++
++
++class FinanceCashBalanceORM(Base):
++    """Saldo de caja del club — espejo de _cash_balance (singleton).
++
++    Estado de primera clase (H-3): una sola fila id=1 con el balance
++    inicial ₡45,000,000 del in-memory (el "for demo" del comentario
++    es estado REAL observable por get_cash_position — se persiste
++    para que el saldo sobreviva restarts, criterio del seed de
++    deploy de age_group §3.8-DECIMATERCERA).
++    """
++
++    __tablename__ = "finance_cash_balance"
++
++    id: Mapped[int] = mapped_column(Integer, primary_key=True, default=1)
++    balance: Mapped[float] = mapped_column(Float, nullable=False, default=45_000_000.0)
+diff --git a/club-platform-castillo_country_club/backend/src/club_mcp/db/orm/repositories/finance_repo.py b/club-platform-castillo_country_club/backend/src/club_mcp/db/orm/repositories/finance_repo.py
+new file mode 100644
+index 0000000..f7e8b28
+--- /dev/null
++++ b/club-platform-castillo_country_club/backend/src/club_mcp/db/orm/repositories/finance_repo.py
+@@ -0,0 +1,733 @@
++"""FinanceRepository async — los 3 dicts y 2 estados se vuelven tablas.
++
++Ola 2.1-decimoquinta (vertical finance). Contrato EXACTO del módulo
++in-memory que reemplaza (club_mcp.db.repositories.finance_repo) —
++mismos 17 métodos públicos (misma superficie que el in-memory tras
++la cirugía async del propio vertical), mismas firmas, mismos
++Pydantic de salida, mismo comportamiento de error (None / lista
++vacía / AccountStatus vacío — el in-memory no define excepciones
++custom y el ORM tampoco las inventa).
++
++La decimoquinta es vertical DIRECTO sin refactor previo (como las
++13 primeras): el agente YA consume solo públicos (0 privados
++tocados — solo _gen_id, que es idéntico acá) y sus tools son YA
++async, así que este repo implementa el contrato async completo y el
++agente solo gana los await (misma mecánica de compliance
++§3.8-QUINQUE).
++
++Mismas decisiones que las 14 verticales (§3.8..§3.8-DECIMOCUARTA):
++engine por inyección · session_scope transaccional · devuelve
++Pydantic (SQLAlchemy no sube) · ids de la MISMA forma que el
++in-memory (exp_/inv_/pay_ + uuid4().hex[:8]).
++
++Semántica literal del in-memory que se preserva:
++  * create_expense: id/date/created_at los fija el REPO (date solo
++    si el Create no trae) · category guarda .value.
++  * create_invoice: subtotal = suma qty x unit_price por linea · tax =
++    round(subtotal x tax_rate/100, 2) · total = round(sub+tax, 2) ·
++    status DRAFT LITERAL del create · paid_date="" literal.
++  * create_payment: status PENDING LITERAL del create · date solo
++    si el Create no trae · method guarda .value.
++  * update_invoice_status / update_payment_status: solo el status
++    (sin tocar más nada — el in-memory hacía rec["status"]=status).
++  * get_budget: 9 líneas SIEMPRE (una por ExpenseCategory — el
++    in-memory iteraba el dict sembrado en __init__), spent Σ
++    expenses de la categoría · utilization_pct 0.0 si budgeted≤0
++    (división por cero guardada MISMA) · rounds a 1 decimal.
++  * set_budget: UPSERT por categoría (el in-memory era
++    dict[key]=amount).
++  * get_account_status: AccountStatus VACÍO para familia sin
++    facturas (no None — el in-memory lo devuelve con defaults) ·
++    total_invoiced Σ total · total_paid SOLO pay.status == "paid" ·
++    balance = invoiced - paid · overdue solo status "overdue" ·
++    last_payment_date = max(fechas de pagos paid, default "").
++  * generate_report: income SOLO pagos paid en [from, to] ·
++    expense_breakdown por categoría con round 2 · income_breakdown
++    método+monto · net = round(ingresos - gastos, 2) · summary con
++    emoji 📈/📉 por signo del neto (STRING LITERAL MISMO).
++  * get_cash_position: balance singleton + suma pagos paid - suma gastos
++    (round 2).
++  * get_accounts_receivable: unpaid = status ≠ "paid" · aging
++    buckets "0-30/31-60/61-90/90+ días" por días vencidos (0 si
++    due_date inválida) · dict {total_ar, aging}.
++  * get_monthly_trend: rev por mes solo pagos paid en rango ·
++    label "Ene..Dic" desde el mes (mes inválido → label YYYY-MM).
++  * list_expenses: filtros category/date_from/date_to en Python ·
++    sort date DESC · list_invoices/list_payments: filtros en
++    Python, MISMO orden de inserción.
++
++Estados de primera clase (H-3, como age_group §3.8-DECIMATERCERA):
++finance_budgets nace con las 9 filas (0.0) y finance_cash_balance
++con el singleton ₡45M — el deploy YA no re-siembra nada.
++
++created_at: el in-memory NUNCA lo persiste (el default_factory del
++modelo lo regenera en cada read); el ORM lo persiste ISO Text y lo
++parsea al leer — roundtrip pérdida cero, y conserva el REAL.
++"""
++from __future__ import annotations
++
++from datetime import UTC, date, datetime
++from typing import Any
++from uuid import uuid4
++
++from sqlalchemy import select
++
++from club_mcp.db.orm.finance_orm import (
++    FinanceBudgetORM,
++    FinanceCashBalanceORM,
++    FinanceExpenseORM,
++    FinanceInvoiceORM,
++    FinancePaymentORM,
++)
++from club_mcp.db.orm.session import session_scope
++from club_mcp.models.finance import (
++    AccountStatus,
++    BudgetLine,
++    BudgetSummary,
++    Expense,
++    ExpenseCategory,
++    ExpenseCreate,
++    FinancialARAgingBucket,
++    FinancialMonthlyTrend,
++    FinancialReport,
++    Invoice,
++    InvoiceCreate,
++    InvoiceItem,
++    InvoiceStatus,
++    Payment,
++    PaymentCreate,
++    PaymentMethod,
++    PaymentStatus,
++)
++
++
++def _gen_id(prefix: str) -> str:
++    """MISMA forma que el in-memory: {prefix}_{uuid4().hex[:8]}."""
++    return f"{prefix}_{uuid4().hex[:8]}"
++
++
++def _plain(value: Any) -> str:
++    """Enum → .value; str pasa directo (mismo borde del in-memory)."""
++    return value.value if hasattr(value, "value") else str(value)
++
++
++def _parse_iso_created(v: str | None) -> datetime:
++    """created_at ISO Text → datetime (default_factory utcnow del modelo)."""
++    if not v:
++        return datetime.now(UTC).replace(tzinfo=None)
++    try:
++        return datetime.fromisoformat(v)
++    except ValueError:
++        return datetime.now(UTC).replace(tzinfo=None)
++
++
++# ── helpers de reconstrucción (ORM → Pydantic) ──
++
++
++def _expense_from_orm(e: FinanceExpenseORM) -> Expense:
++    return Expense(
++        id=e.id,
++        description=e.description,
++        amount=e.amount,
++        category=ExpenseCategory(e.category),
++        vendor=e.vendor,
++        date=e.date,
++        notes=e.notes,
++        receipt_url=e.receipt_url,
++        created_at=_parse_iso_created(e.created_at),
++    )
++
++
++def _invoice_from_orm(i: FinanceInvoiceORM) -> Invoice:
++    items = [
++        InvoiceItem(**item) for item in (i.items or [])
++    ]
++    return Invoice(
++        id=i.id,
++        family_id=i.family_id,
++        family_name=i.family_name,
++        items=items,
++        subtotal=i.subtotal,
++        tax=i.tax,
++        total=i.total,
++        status=InvoiceStatus(i.status),
++        due_date=i.due_date,
++        paid_date=i.paid_date,
++        notes=i.notes,
++        created_at=_parse_iso_created(i.created_at),
++    )
++
++
++def _payment_from_orm(p: FinancePaymentORM) -> Payment:
++    return Payment(
++        id=p.id,
++        invoice_id=p.invoice_id,
++        family_id=p.family_id,
++        family_name=p.family_name,
++        amount=p.amount,
++        method=PaymentMethod(p.method),
++        status=PaymentStatus(p.status),
++        reference=p.reference,
++        date=p.date,
++        notes=p.notes,
++        created_at=_parse_iso_created(p.created_at),
++    )
++
++
++class FinanceRepository:
++    """Repo ORM async del dominio Finance — contrato EXACTO del in-memory."""
++
++    def __init__(self, engine: Any) -> None:
++        # 9 filas de budget + singleton de caja: nacen con las tablas
++        # (H-3) — ver _ensure_seed_states().
++        self._engine = engine
++
++    # ── seed de estados de primera clase (H-3 · 9 budgets + caja) ──
++
++    async def _ensure_seed_states(self) -> None:
++        """Siembra las 9 categorías (0.0) y el singleton de caja si faltan.
++
++        El in-memory siembra esto en __init__; las tablas lo garantizan
++        aquí (idempotente — mismo contrato desde el primer read).
++        """
++        async with session_scope(self._engine) as s:
++            existing = {
++                row.category for row in (
++                    await s.execute(select(FinanceBudgetORM))
++                ).scalars()
++            }
++            for cat in ExpenseCategory:
++                if cat.value not in existing:
++                    s.add(FinanceBudgetORM(category=cat.value, amount=0.0))
++            if await s.get(FinanceCashBalanceORM, 1) is None:
++                s.add(FinanceCashBalanceORM(id=1, balance=45_000_000.0))
++
++    # ── Expenses ───────────────────────────────────────────
++
++    async def create_expense(self, data: ExpenseCreate) -> Expense:
++        eid = _gen_id("exp")
++        now = datetime.now(UTC)
++        rec = FinanceExpenseORM(
++            id=eid,
++            description=data.description,
++            amount=data.amount,
++            category=_plain(data.category),
++            vendor=data.vendor,
++            date=data.date or now.strftime("%Y-%m-%d"),
++            notes=data.notes,
++            receipt_url=data.receipt_url,
++            created_at=now.isoformat(),
++        )
++        async with session_scope(self._engine) as s:
++            s.add(rec)
++        return Expense(
++            id=eid,
++            description=data.description,
++            amount=data.amount,
++            category=data.category,
++            vendor=data.vendor,
++            date=rec.date,
++            notes=data.notes,
++            receipt_url=data.receipt_url,
++            created_at=_parse_iso_created(rec.created_at),
++        )
++
++    async def get_expense(self, expense_id: str) -> Expense | None:
++        async with session_scope(self._engine) as s:
++            row = await s.get(FinanceExpenseORM, expense_id)
++            if row is None:
++                return None
++            return _expense_from_orm(row)
++
++    async def list_expenses(
++        self,
++        category: str | None = None,
++        date_from: str | None = None,
++        date_to: str | None = None,
++    ) -> list[Expense]:
++        out: list[Expense] = []
++        async with session_scope(self._engine) as s:
++            for row in (
++                await s.execute(
++                    select(FinanceExpenseORM).order_by(FinanceExpenseORM.id)
++                )
++            ).scalars():
++                if category and row.category != category:
++                    continue
++                if date_from and row.date < date_from:
++                    continue
++                if date_to and row.date > date_to:
++                    continue
++                out.append(_expense_from_orm(row))
++        return sorted(out, key=lambda e: e.date, reverse=True)
++
++    # ── Invoices ───────────────────────────────────────────
++
++    async def create_invoice(
++        self, data: InvoiceCreate, family_name: str = ""
++    ) -> Invoice:
++        iid = _gen_id("inv")
++        now = datetime.now(UTC)
++        items: list[dict[str, Any]] = []
++        subtotal = 0.0
++        for item in data.items:
++            line_total = item.quantity * item.unit_price
++            items.append({
++                "description": item.description,
++                "quantity": item.quantity,
++                "unit_price": item.unit_price,
++                "total": round(line_total, 2),
++            })
++            subtotal += line_total
++
++        tax = round(subtotal * data.tax_rate / 100, 2)
++        total = round(subtotal + tax, 2)
++
++        rec = FinanceInvoiceORM(
++            id=iid,
++            family_id=data.family_id,
++            family_name=family_name,
++            items=items,
++            subtotal=round(subtotal, 2),
++            tax=tax,
++            total=total,
++            status=InvoiceStatus.DRAFT.value,
++            due_date=data.due_date,
++            paid_date="",
++            notes=data.notes,
++            created_at=now.isoformat(),
++        )
++        async with session_scope(self._engine) as s:
++            s.add(rec)
++        return Invoice(
++            id=iid,
++            family_id=data.family_id,
++            family_name=family_name,
++            items=[InvoiceItem(**item) for item in items],
++            subtotal=round(subtotal, 2),
++            tax=tax,
++            total=total,
++            status=InvoiceStatus.DRAFT,
++            due_date=data.due_date,
++            paid_date="",
++            notes=data.notes,
++            created_at=_parse_iso_created(rec.created_at),
++        )
++
++    async def get_invoice(self, invoice_id: str) -> Invoice | None:
++        async with session_scope(self._engine) as s:
++            row = await s.get(FinanceInvoiceORM, invoice_id)
++            if row is None:
++                return None
++            return _invoice_from_orm(row)
++
++    async def update_invoice_status(
++        self, invoice_id: str, status: str
++    ) -> Invoice | None:
++        async with session_scope(self._engine) as s:
++            row = await s.get(FinanceInvoiceORM, invoice_id)
++            if row is None:
++                return None
++            row.status = _plain(status)
++            return _invoice_from_orm(row)
++
++    async def list_invoices(
++        self,
++        family_id: str | None = None,
++        status: str | None = None,
++    ) -> list[Invoice]:
++        out: list[Invoice] = []
++        async with session_scope(self._engine) as s:
++            for row in (
++                await s.execute(
++                    select(FinanceInvoiceORM).order_by(FinanceInvoiceORM.id)
++                )
++            ).scalars():
++                if family_id and row.family_id != family_id:
++                    continue
++                if status and row.status != status:
++                    continue
++                out.append(_invoice_from_orm(row))
++        return out
++
++    # ── Payments ───────────────────────────────────────────
++
++    async def create_payment(
++        self, data: PaymentCreate, family_name: str = ""
++    ) -> Payment:
++        pid = _gen_id("pay")
++        now = datetime.now(UTC)
++        rec = FinancePaymentORM(
++            id=pid,
++            invoice_id=data.invoice_id,
++            family_id=data.family_id,
++            family_name=family_name,
++            amount=data.amount,
++            method=_plain(data.method),
++            status=PaymentStatus.PENDING.value,
++            reference=data.reference,
++            date=data.date or now.strftime("%Y-%m-%d"),
++            notes=data.notes,
++            created_at=now.isoformat(),
++        )
++        async with session_scope(self._engine) as s:
++            s.add(rec)
++        return Payment(
++            id=pid,
++            invoice_id=data.invoice_id,
++            family_id=data.family_id,
++            family_name=family_name,
++            amount=data.amount,
++            method=data.method,
++            status=PaymentStatus.PENDING,
++            reference=data.reference,
++            date=rec.date,
++            notes=data.notes,
++            created_at=_parse_iso_created(rec.created_at),
++        )
++
++    async def update_payment_status(
++        self, payment_id: str, status: str
++    ) -> Payment | None:
++        async with session_scope(self._engine) as s:
++            row = await s.get(FinancePaymentORM, payment_id)
++            if row is None:
++                return None
++            row.status = _plain(status)
++            return _payment_from_orm(row)
++
++    async def list_payments(self, family_id: str | None = None) -> list[Payment]:
++        out: list[Payment] = []
++        async with session_scope(self._engine) as s:
++            for row in (
++                await s.execute(
++                    select(FinancePaymentORM).order_by(FinancePaymentORM.id)
++                )
++            ).scalars():
++                if family_id and row.family_id != family_id:
++                    continue
++                out.append(_payment_from_orm(row))
++        return out
++
++    # ── Budgets ────────────────────────────────────────────
++
++    async def get_budget(self, period: str = "monthly") -> BudgetSummary:
++        await self._ensure_seed_states()
++        lines: list[BudgetLine] = []
++        total_budgeted = 0.0
++        total_spent = 0.0
++
++        async with session_scope(self._engine) as s:
++            budgets: dict[str, float] = {
++                row.category: row.amount
++                for row in (await s.execute(select(FinanceBudgetORM))).scalars()
++            }
++            expenses = (
++                await s.execute(select(FinanceExpenseORM))
++            ).scalars().all()
++        spent_by_cat: dict[str, float] = {}
++        for e in expenses:
++            spent_by_cat[e.category] = (
++                spent_by_cat.get(e.category, 0.0) + e.amount
++            )
++
++        for cat, budgeted in budgets.items():
++            spent = spent_by_cat.get(cat, 0.0)
++            remaining = budgeted - spent
++            util = round(
++                (spent / budgeted * 100) if budgeted > 0 else 0.0, 1
++            )
++            lines.append(BudgetLine(
++                category=cat,
++                budgeted=budgeted,
++                spent=round(spent, 2),
++                remaining=round(remaining, 2),
++                utilization_pct=util,
++            ))
++            total_budgeted += budgeted
++            total_spent += spent
++
++        total_remaining = total_budgeted - total_spent
++        total_util = round(
++            (total_spent / total_budgeted * 100) if total_budgeted > 0 else 0.0,
++            1,
++        )
++
++        return BudgetSummary(
++            period=period,
++            total_budgeted=total_budgeted,
++            total_spent=round(total_spent, 2),
++            total_remaining=round(total_remaining, 2),
++            utilization_pct=total_util,
++            lines=lines,
++        )
++
++    async def set_budget(self, category: str, amount: float) -> None:
++        await self._ensure_seed_states()
++        async with session_scope(self._engine) as s:
++            row = await s.get(FinanceBudgetORM, category)
++            if row is None:
++                s.add(FinanceBudgetORM(category=category, amount=amount))
++            else:
++                row.amount = amount
++
++    # ── Account Status ──────────────────────────────────────
++
++    async def get_account_status(self, family_id: str) -> AccountStatus | None:
++        invoices = await self.list_invoices(family_id=family_id)
++        if not invoices:
++            # Return empty account status rather than None for unknown families
++            return AccountStatus(
++                family_id=family_id,
++                family_name="",
++            )
++
++        payments = await self.list_payments(family_id=family_id)
++        total_invoiced = sum(inv.total for inv in invoices)
++        total_paid = sum(
++            pay.amount for pay in payments
++            if pay.status == PaymentStatus.PAID.value
++        )
++        balance = total_invoiced - total_paid
++        overdue = sum(
++            inv.total for inv in invoices
++            if inv.status == InvoiceStatus.OVERDUE.value
++        )
++        overdue_count = sum(
++            1 for inv in invoices
++            if inv.status == InvoiceStatus.OVERDUE.value
++        )
++        last_pay = max(
++            (
++                pay.date for pay in payments
++                if pay.status == PaymentStatus.PAID.value
++            ),
++            default="",
++        )
++
++        return AccountStatus(
++            family_id=family_id,
++            family_name=invoices[0].family_name,
++            total_invoiced=round(total_invoiced, 2),
++            total_paid=round(total_paid, 2),
++            balance_due=round(balance, 2),
++            overdue_amount=round(overdue, 2),
++            overdue_count=overdue_count,
++            last_payment_date=last_pay,
++            invoices=invoices,
++        )
++
++    # ── Reports ────────────────────────────────────────────
++
++    async def generate_report(
++        self,
++        report_type: str,
++        date_from: str,
++        date_to: str,
++    ) -> FinancialReport:
++        expenses = await self.list_expenses(date_from=date_from, date_to=date_to)
++        async with session_scope(self._engine) as s:
++            payments_rows = (
++                await s.execute(
++                    select(FinancePaymentORM).order_by(FinancePaymentORM.id)
++                )
++            ).scalars().all()
++        payments_list: list[dict[str, Any]] = [
++            {"date": p.date, "status": p.status, "amount": p.amount, "method": p.method}
++            for p in payments_rows
++            if p.date >= date_from and p.date <= date_to
++            and p.status == PaymentStatus.PAID.value
++        ]
++
++        total_expenses = sum(e.amount for e in expenses)
++        total_income = sum(p["amount"] for p in payments_list)
++
++        # Expense breakdown by category
++        exp_by_cat: dict[str, float] = {}
++        for e in expenses:
++            exp_by_cat[e.category] = exp_by_cat.get(e.category, 0) + e.amount
++        expense_breakdown = [
++            {"category": k, "amount": round(v, 2)} for k, v in exp_by_cat.items()
++        ]
++
++        income_breakdown = [
++            {"method": p["method"], "amount": p["amount"]} for p in payments_list
++        ]
++
++        net = round(total_income - total_expenses, 2)
++        emoji = "📈" if net >= 0 else "📉"
++
++        return FinancialReport(
++            report_type=report_type,
++            period_start=date_from,
++            period_end=date_to,
++            total_income=round(total_income, 2),
++            total_expenses=round(total_expenses, 2),
++            net_result=net,
++            expense_breakdown=expense_breakdown,
++            income_breakdown=income_breakdown,
++            summary=(
++                f"{emoji} Período {date_from} a {date_to}: "
++                f"Ingresos ${total_income:,.2f}, "
++                f"Gastos ${total_expenses:,.2f}, "
++                f"Resultado neto ${net:,.2f}"
++            ),
++        )
++
++    # ── Cash Position ──────────────────────────────────────
++
++    async def get_cash_position(self) -> float:
++        """Get current cash position: seed + paid payments - expenses."""
++        await self._ensure_seed_states()
++        async with session_scope(self._engine) as s:
++            cash_row = await s.get(FinanceCashBalanceORM, 1)
++            cash = cash_row.balance if cash_row is not None else 45_000_000.0
++            total_paid = sum(
++                p.amount for p in (
++                    await s.execute(select(FinancePaymentORM))
++                ).scalars()
++                if p.status == PaymentStatus.PAID.value
++            )
++            total_expenses = sum(
++                e.amount for e in (
++                    await s.execute(select(FinanceExpenseORM))
++                ).scalars()
++            )
++        return round(
++            cash + total_paid - total_expenses, 2
++        )
++
++    # ── Accounts Receivable ────────────────────────────────
++
++    async def get_accounts_receivable_summary(self) -> dict[str, Any]:
++        """Get total AR and aging buckets from unpaid invoices."""
++        today = date.today()
++        all_invoices = await self.list_invoices()
++        unpaid = [
++            inv for inv in all_invoices
++            if inv.status != InvoiceStatus.PAID.value
++        ]
++
++        total_ar = sum(inv.total for inv in unpaid)
++
++        # Initialize aging buckets
++        buckets: dict[str, dict[str, Any]] = {
++            "0-30 días": {"amount": 0.0, "count": 0},
++            "31-60 días": {"amount": 0.0, "count": 0},
++            "61-90 días": {"amount": 0.0, "count": 0},
++            "90+ días": {"amount": 0.0, "count": 0},
++        }
++
++        for inv in unpaid:
++            days = 0
++            if inv.due_date:
++                try:
++                    due = datetime.strptime(
++                        inv.due_date, "%Y-%m-%d"
++                    ).date()
++                    days = max(0, (today - due).days)
++                except ValueError:
++                    days = 0
++
++            if days <= 30:
++                key = "0-30 días"
++            elif days <= 60:
++                key = "31-60 días"
++            elif days <= 90:
++                key = "61-90 días"
++            else:
++                key = "90+ días"
++
++            buckets[key]["amount"] += inv.total
++            buckets[key]["count"] += 1
++
++        aging = [
++            FinancialARAgingBucket(
++                bucket=k,
++                amount=round(v["amount"], 2),
++                count=v["count"],
++            )
++            for k, v in buckets.items()
++        ]
++
++        return {
++            "total_ar": round(total_ar, 2),
++            "aging": aging,
++        }
++
++    # ── Monthly Trend ──────────────────────────────────────
++
++    async def get_monthly_trend(
++        self, date_from: str, date_to: str
++    ) -> list[FinancialMonthlyTrend]:
++        """Aggregate revenue and expenses by month."""
++        month_names = [
++            "Ene", "Feb", "Mar", "Abr", "May", "Jun",
++            "Jul", "Ago", "Sep", "Oct", "Nov", "Dic",
++        ]
++
++        async with session_scope(self._engine) as s:
++            payment_rows = (
++                await s.execute(
++                    select(FinancePaymentORM).order_by(FinancePaymentORM.id)
++                )
++            ).scalars().all()
++            expense_rows = (
++                await s.execute(
++                    select(FinanceExpenseORM).order_by(FinanceExpenseORM.id)
++                )
++            ).scalars().all()
++
++        # Group paid payments (revenue) by month
++        rev_by_month: dict[str, float] = {}
++        for p in payment_rows:
++            d = p.date
++            if (
++                d >= date_from
++                and d <= date_to
++                and p.status == PaymentStatus.PAID.value
++            ):
++                key = d[:7]  # "YYYY-MM"
++                rev_by_month[key] = (
++                    rev_by_month.get(key, 0) + p.amount
++                )
++
++        # Group expenses by month
++        exp_by_month: dict[str, float] = {}
++        for e in expense_rows:
++            d = e.date
++            if d >= date_from and d <= date_to:
++                key = d[:7]
++                exp_by_month[key] = (
++                    exp_by_month.get(key, 0) + e.amount
++                )
++
++        # Merge all months
++        all_months = sorted(
++            set(list(rev_by_month.keys())
++                + list(exp_by_month.keys()))
++        )
++
++        trends: list[FinancialMonthlyTrend] = []
++        for m in all_months:
++            rev = round(rev_by_month.get(m, 0), 2)
++            exp = round(exp_by_month.get(m, 0), 2)
++            # Convert "2026-01" → "Ene"
++            try:
++                idx = int(m.split("-")[1]) - 1
++                label = (
++                    month_names[idx]
++                    if 0 <= idx < 12
++                    else m
++                )
++            except (IndexError, ValueError):
++                label = m
++
++            trends.append(FinancialMonthlyTrend(
++                month=label,
++                revenue=rev,
++                expenses=exp,
++                net=round(rev - exp, 2),
++            ))
++
++        return trends
+diff --git a/club-platform-castillo_country_club/backend/src/club_mcp/db/repositories/finance_repo.py b/club-platform-castillo_country_club/backend/src/club_mcp/db/repositories/finance_repo.py
+index 0f7bc78..e9efb14 100644
+--- a/club-platform-castillo_country_club/backend/src/club_mcp/db/repositories/finance_repo.py
++++ b/club-platform-castillo_country_club/backend/src/club_mcp/db/repositories/finance_repo.py
+@@ -1,12 +1,19 @@
+ """In-memory financial repository.
+ 
++Ola 2.1-decimoquinta: cirugía async sync→async (misma mecánica
++que compliance §3.8-QUINQUE — el agente YA era 100% async en sus
++tools y 100% desacoplado de privados: 0 self.repo._). El cuerpo de
++cada método NO cambia: async def + return igual — el contrato
++observable queda idéntico, solo pasa a ser awaitable para que el
++repo ORM (db/orm) pueda ser drop-in exacto.
++
+ Production will swap for PostgreSQL + SQLAlchemy.
+ """
+ 
+ from __future__ import annotations
+ 
+ import uuid
+-from datetime import date, datetime, timezone
++from datetime import UTC, date, datetime
+ from typing import Any
+ 
+ from club_mcp.models.finance import (
+@@ -21,7 +28,6 @@ from club_mcp.models.finance import (
+     FinancialReport,
+     Invoice,
+     InvoiceCreate,
+-    InvoiceItem,
+     InvoiceStatus,
+     Payment,
+     PaymentCreate,
+@@ -49,9 +55,9 @@ class FinanceRepository:
+ 
+     # ── Expenses ───────────────────────────────────────────
+ 
+-    def create_expense(self, data: ExpenseCreate) -> Expense:
++    async def create_expense(self, data: ExpenseCreate) -> Expense:
+         eid = _gen_id("exp")
+-        now = datetime.now(timezone.utc)
++        now = datetime.now(UTC)
+         rec = {
+             "id": eid,
+             "description": data.description,
+@@ -66,12 +72,12 @@ class FinanceRepository:
+         self._expenses[eid] = rec
+         return Expense(**rec)
+ 
+-    def get_expense(self, expense_id: str) -> Expense | None:
++    async def get_expense(self, expense_id: str) -> Expense | None:
+         if expense_id not in self._expenses:
+             return None
+         return Expense(**self._expenses[expense_id])
+ 
+-    def list_expenses(
++    async def list_expenses(
+         self,
+         category: str | None = None,
+         date_from: str | None = None,
+@@ -90,9 +96,9 @@ class FinanceRepository:
+ 
+     # ── Invoices ───────────────────────────────────────────
+ 
+-    def create_invoice(self, data: InvoiceCreate, family_name: str = "") -> Invoice:
++    async def create_invoice(self, data: InvoiceCreate, family_name: str = "") -> Invoice:
+         iid = _gen_id("inv")
+-        now = datetime.now(timezone.utc)
++        now = datetime.now(UTC)
+         items = []
+         subtotal = 0.0
+         for item in data.items:
+@@ -125,18 +131,18 @@ class FinanceRepository:
+         self._invoices[iid] = rec
+         return Invoice(**rec)
+ 
+-    def get_invoice(self, invoice_id: str) -> Invoice | None:
++    async def get_invoice(self, invoice_id: str) -> Invoice | None:
+         if invoice_id not in self._invoices:
+             return None
+         return Invoice(**self._invoices[invoice_id])
+ 
+-    def update_invoice_status(self, invoice_id: str, status: str) -> Invoice | None:
++    async def update_invoice_status(self, invoice_id: str, status: str) -> Invoice | None:
+         if invoice_id not in self._invoices:
+             return None
+         self._invoices[invoice_id]["status"] = status
+         return Invoice(**self._invoices[invoice_id])
+ 
+-    def list_invoices(
++    async def list_invoices(
+         self,
+         family_id: str | None = None,
+         status: str | None = None,
+@@ -152,9 +158,9 @@ class FinanceRepository:
+ 
+     # ── Payments ───────────────────────────────────────────
+ 
+-    def create_payment(self, data: PaymentCreate, family_name: str = "") -> Payment:
++    async def create_payment(self, data: PaymentCreate, family_name: str = "") -> Payment:
+         pid = _gen_id("pay")
+-        now = datetime.now(timezone.utc)
++        now = datetime.now(UTC)
+         rec = {
+             "id": pid,
+             "invoice_id": data.invoice_id,
+@@ -171,13 +177,13 @@ class FinanceRepository:
+         self._payments[pid] = rec
+         return Payment(**rec)
+ 
+-    def update_payment_status(self, payment_id: str, status: str) -> Payment | None:
++    async def update_payment_status(self, payment_id: str, status: str) -> Payment | None:
+         if payment_id not in self._payments:
+             return None
+         self._payments[payment_id]["status"] = status
+         return Payment(**self._payments[payment_id])
+ 
+-    def list_payments(self, family_id: str | None = None) -> list[Payment]:
++    async def list_payments(self, family_id: str | None = None) -> list[Payment]:
+         out: list[Payment] = []
+         for rec in self._payments.values():
+             if family_id and rec["family_id"] != family_id:
+@@ -187,7 +193,7 @@ class FinanceRepository:
+ 
+     # ── Budgets ────────────────────────────────────────────
+ 
+-    def get_budget(self, period: str = "monthly") -> BudgetSummary:
++    async def get_budget(self, period: str = "monthly") -> BudgetSummary:
+         lines: list[BudgetLine] = []
+         total_budgeted = 0.0
+         total_spent = 0.0
+@@ -223,11 +229,11 @@ class FinanceRepository:
+             lines=lines,
+         )
+ 
+-    def set_budget(self, category: str, amount: float) -> None:
++    async def set_budget(self, category: str, amount: float) -> None:
+         self._budgets[category] = amount
+ 
+-    def get_account_status(self, family_id: str) -> AccountStatus | None:
+-        invoices = self.list_invoices(family_id=family_id)
++    async def get_account_status(self, family_id: str) -> AccountStatus | None:
++        invoices = await self.list_invoices(family_id=family_id)
+         if not invoices:
+             # Return empty account status rather than None for unknown families
+             return AccountStatus(
+@@ -235,7 +241,7 @@ class FinanceRepository:
+                 family_name="",
+             )
+ 
+-        payments = self.list_payments(family_id=family_id)
++        payments = await self.list_payments(family_id=family_id)
+         total_invoiced = sum(inv.total for inv in invoices)
+         total_paid = sum(pay.amount for pay in payments if pay.status == PaymentStatus.PAID.value)
+         balance = total_invoiced - total_paid
+@@ -266,13 +272,13 @@ class FinanceRepository:
+ 
+     # ── Reports ────────────────────────────────────────────
+ 
+-    def generate_report(
++    async def generate_report(
+         self,
+         report_type: str,
+         date_from: str,
+         date_to: str,
+     ) -> FinancialReport:
+-        expenses = self.list_expenses(date_from=date_from, date_to=date_to)
++        expenses = await self.list_expenses(date_from=date_from, date_to=date_to)
+         payments_list = [
+             p for p in self._payments.values()
+             if p.get("date", "") >= date_from and p.get("date", "") <= date_to
+@@ -316,7 +322,7 @@ class FinanceRepository:
+ 
+     # ── Cash Position ──────────────────────────────────────
+ 
+-    def get_cash_position(self) -> float:
++    async def get_cash_position(self) -> float:
+         """Get current cash position: seed + paid payments - expenses."""
+         total_paid = sum(
+             p["amount"] for p in self._payments.values()
+@@ -331,10 +337,10 @@ class FinanceRepository:
+ 
+     # ── Accounts Receivable ────────────────────────────────
+ 
+-    def get_accounts_receivable_summary(self) -> dict[str, Any]:
++    async def get_accounts_receivable_summary(self) -> dict[str, Any]:
+         """Get total AR and aging buckets from unpaid invoices."""
+         today = date.today()
+-        all_invoices = self.list_invoices()
++        all_invoices = await self.list_invoices()
+         unpaid = [
+             inv for inv in all_invoices
+             if inv.status != InvoiceStatus.PAID.value
+@@ -389,7 +395,7 @@ class FinanceRepository:
+ 
+     # ── Monthly Trend ──────────────────────────────────────
+ 
+-    def get_monthly_trend(
++    async def get_monthly_trend(
+         self, date_from: str, date_to: str
+     ) -> list[FinancialMonthlyTrend]:
+         """Aggregate revenue and expenses by month."""
+diff --git a/club-platform-castillo_country_club/backend/tests/unit/agents/test_finance.py b/club-platform-castillo_country_club/backend/tests/unit/agents/test_finance.py
+index 7e2dbc0..85c8df7 100644
+--- a/club-platform-castillo_country_club/backend/tests/unit/agents/test_finance.py
++++ b/club-platform-castillo_country_club/backend/tests/unit/agents/test_finance.py
+@@ -5,6 +5,8 @@ from __future__ import annotations
+ from datetime import date
+ from uuid import UUID
+ 
++import pytest_asyncio
++
+ import pytest
+ 
+ from club_mcp.agents.finance import FinanceAgent
+@@ -35,32 +37,32 @@ def fin_agent(
+     return FinanceAgent(fin_repo, approval_engine, family_repo=family_repo)
+ 
+ 
+-def _seed_financials(repo: FinanceRepository) -> None:
++async def _seed_financials(repo: FinanceRepository) -> None:
+     """Seed some expenses and invoices."""
+     from club_mcp.models.finance import ExpenseCreate, InvoiceCreate, InvoiceItem
+ 
+     # Set budgets
+-    repo.set_budget("maintenance", 50000.0)
+-    repo.set_budget("food_beverage", 30000.0)
+-    repo.set_budget("staff", 80000.0)
+-    repo.set_budget("events", 20000.0)
++    await repo.set_budget("maintenance", 50000.0)
++    await repo.set_budget("food_beverage", 30000.0)
++    await repo.set_budget("staff", 80000.0)
++    await repo.set_budget("events", 20000.0)
+ 
+     # Expenses
+-    repo.create_expense(ExpenseCreate(
++    await repo.create_expense(ExpenseCreate(
+         description="Poda de jardines",
+         amount=3500.0,
+         category="maintenance",
+         vendor="Jardín Express",
+         date="2025-01-15",
+     ))
+-    repo.create_expense(ExpenseCreate(
++    await repo.create_expense(ExpenseCreate(
+         description="Catering evento",
+         amount=8000.0,
+         category="food_beverage",
+         vendor="Chef Mario",
+         date="2025-01-20",
+     ))
+-    repo.create_expense(ExpenseCreate(
++    await repo.create_expense(ExpenseCreate(
+         description="Mantenimiento piscina",
+         amount=5000.0,
+         category="maintenance",
+@@ -69,7 +71,7 @@ def _seed_financials(repo: FinanceRepository) -> None:
+     ))
+ 
+     # Invoice
+-    repo.create_invoice(
++    await repo.create_invoice(
+         InvoiceCreate(
+             family_id="fam-001",
+             items=[
+@@ -206,9 +208,9 @@ class TestInvoiceCreate:
+ 
+ class TestBudgetCheck:
+ 
+-    @pytest.fixture(autouse=True)
+-    def seed(self, fin_agent):
+-        _seed_financials(fin_agent.repo)
++    @pytest_asyncio.fixture(autouse=True)
++    async def seed(self, fin_agent):
++        await _seed_financials(fin_agent.repo)
+ 
+     @pytest.mark.asyncio
+     async def test_check_budget(self, fin_agent):
+@@ -284,9 +286,9 @@ class TestPaymentProcess:
+ 
+ class TestReportGenerate:
+ 
+-    @pytest.fixture(autouse=True)
+-    def seed(self, fin_agent):
+-        _seed_financials(fin_agent.repo)
++    @pytest_asyncio.fixture(autouse=True)
++    async def seed(self, fin_agent):
++        await _seed_financials(fin_agent.repo)
+ 
+     @pytest.mark.asyncio
+     async def test_generates_report(self, fin_agent):
+@@ -323,9 +325,9 @@ class TestReportGenerate:
+ 
+ class TestAccountStatus:
+ 
+-    @pytest.fixture(autouse=True)
+-    def seed(self, fin_agent):
+-        _seed_financials(fin_agent.repo)
++    @pytest_asyncio.fixture(autouse=True)
++    async def seed(self, fin_agent):
++        await _seed_financials(fin_agent.repo)
+ 
+     @pytest.mark.asyncio
+     async def test_family_with_invoice(self, fin_agent):
+@@ -341,13 +343,12 @@ class TestAccountStatus:
+     @pytest.mark.asyncio
+     async def test_balance_reflects_payments(self, fin_agent):
+         from club_mcp.models.finance import PaymentCreate
+-        fin_agent.repo.create_payment(PaymentCreate(
++        await fin_agent.repo.create_payment(PaymentCreate(
+             family_id="fam-001", amount=5000, method="transfer",
+         ))
+-        fin_agent.repo.list_payments(family_id="fam-001")
+         # Mark as paid manually for test
+-        p = fin_agent.repo.list_payments(family_id="fam-001")[0]
+-        fin_agent.repo.update_payment_status(p.id, "paid")
++        p = (await fin_agent.repo.list_payments(family_id="fam-001"))[0]
++        await fin_agent.repo.update_payment_status(p.id, "paid")
+ 
+         res = await fin_agent.finance_account_status("fam-001")
+         assert res["data"]["total_paid"] == 5000
+@@ -394,9 +395,9 @@ class TestCategoryUpdate:
+ 
+ class TestGenerateAiAnalysis:
+ 
+-    @pytest.fixture(autouse=True)
+-    def seed(self, fin_agent):
+-        _seed_financials(fin_agent.repo)
++    @pytest_asyncio.fixture(autouse=True)
++    async def seed(self, fin_agent):
++        await _seed_financials(fin_agent.repo)
+ 
+     @pytest.mark.asyncio
+     async def test_returns_success(self, fin_agent):
+diff --git a/club-platform-castillo_country_club/backend/tests/unit/persistence/test_finance_persistence.py b/club-platform-castillo_country_club/backend/tests/unit/persistence/test_finance_persistence.py
+new file mode 100644
+index 0000000..2c3e6ba
+--- /dev/null
++++ b/club-platform-castillo_country_club/backend/tests/unit/persistence/test_finance_persistence.py
+@@ -0,0 +1,431 @@
++"""Suite de persistencia Ola 2.1-decimoquinta — gate del vertical
++finance:
++
++    pytest: write → restart runtime → read OK
++
++Misma mecánica de las suites family/engagement/event/compliance/
++guest/satisfaction/communication/cultural_social/executive_dashboard/
++proactive_recommendation/facility_management/age_group/sports_
++recreation (Ola 2.1-bis … -decimocuarta): restart REAL
++(engine.dispose() + engine NUEVO + sesión nueva) · RE-RUNNABLE
++(_reset_backend antes de cada test) · sqlite local / pgvector real
++en CI.
++
++Además — el gate de CONTRATO: los tests del agente finance (51 tests)
++corren contra el repo in-memory async (la cirugía del propio
++vertical); este archivo verifica que el repo ORM async cumple el
++mismo contrato (mismos 17 métodos · None/[] sin excepciones custom ·
++JSONB items roundtrip · enums roundtrip · DRAFT/PENDING literales del
++create · get_budget 9 líneas · AccountStatus vacío para familia sin
++facturas · summary con emoji · aging buckets · monthly trend labels
++"Ene..Dic" · H-3: 9 budgets sembrados + singleton ₡45M sobrevive
++restart).
++"""
++from __future__ import annotations
++
++import os
++
++import pytest
++
++from club_mcp.db.orm.base import Base
++from club_mcp.db.orm.repositories.finance_repo import (
++    FinanceRepository as FinanceRepoORM,
++)
++from club_mcp.db.orm.session import make_engine
++from club_mcp.models.finance import (
++    ExpenseCategory,
++    ExpenseCreate,
++    InvoiceCreate,
++    InvoiceItem,
++    InvoiceStatus,
++    PaymentCreate,
++    PaymentMethod,
++    PaymentStatus,
++)
++
++
++PG_URL = os.environ.get("CLUB_PERSISTENCE_URL", "")
++SQLITE_URL = "sqlite+aiosqlite:///_persist_finance.db"
++
++pytestmark = pytest.mark.asyncio
++
++
++def _backend_url() -> str:
++    """PG del service container SIEMPRE que exista; sqlite solo sin PG."""
++    if PG_URL:
++        return PG_URL
++    return SQLITE_URL
++
++
++async def _reset_backend() -> None:
++    """Re-runnable: DROP + CREATE del backend antes de cada test (Ola 2.1f)."""
++    engine = make_engine(_backend_url())
++    async with engine.begin() as conn:
++        await conn.run_sync(Base.metadata.drop_all)
++        await conn.run_sync(Base.metadata.create_all)
++    await engine.dispose()
++
++
++def _repo() -> FinanceRepoORM:
++    return FinanceRepoORM(make_engine(_backend_url()))
++
++
++async def _restart_repo(repo: FinanceRepoORM) -> FinanceRepoORM:
++    """Restart REAL: dispose del engine + engine nuevo + repo nuevo."""
++    await repo._engine.dispose()
++    return _repo()
++
++
++def _expense(description: str = "Poda de jardines") -> ExpenseCreate:
++    return ExpenseCreate(
++        description=description,
++        amount=3500.0,
++        category=ExpenseCategory.MAINTENANCE,
++        vendor="Jardín Express",
++        date="2025-01-15",
++    )
++
++
++def _invoice(tax_rate: float = 16.0) -> InvoiceCreate:
++    return InvoiceCreate(
++        family_id="fam-001",
++        items=[
++            InvoiceItem(description="Membresía Enero", quantity=1, unit_price=5000),
++            InvoiceItem(description="Evento especial", quantity=2, unit_price=1500),
++        ],
++        tax_rate=tax_rate,
++        due_date="2025-02-01",
++        notes="Factura de enero",
++    )
++
++
++def _payment(amount: float = 5000.0) -> PaymentCreate:
++    return PaymentCreate(
++        family_id="fam-001",
++        invoice_id="inv_x",
++        amount=amount,
++        method=PaymentMethod.TRANSFER,
++        reference="TRX-001",
++        date="2025-02-05",
++    )
++
++
++async def test_entities_restart() -> None:
++    """Expenses + invoices (items JSONB) + payments: write → restart → read."""
++    await _reset_backend()
++    repo = _repo()
++
++    exp = await repo.create_expense(_expense())
++    assert exp.id.startswith("exp_"), "ids exp_{hex8} del in-memory"
++    assert exp.category == ExpenseCategory.MAINTENANCE, "enum roundtrip"
++    assert exp.date == "2025-01-15", "date del Create se respeta"
++
++    inv = await repo.create_invoice(_invoice(), family_name="Familia Chen")
++    assert inv.id.startswith("inv_")
++    assert inv.status == InvoiceStatus.DRAFT, "DRAFT literal del create"
++    assert inv.paid_date == "", "paid_date '' literal del create"
++    assert inv.subtotal == 8000.0, "subtotal = suma qty x unit_price"
++    assert inv.tax == 1280.0, "tax = round(8000x16/100, 2)"
++    assert inv.total == 9280.0, "total = round(sub+tax, 2)"
++    assert inv.items[0].description == "Membresía Enero", "JSONB items roundtrip"
++    assert inv.items[1].total == 3000.0, "total linea round(2x1500, 2)"
++
++    pay = await repo.create_payment(_payment(), family_name="Familia Chen")
++    assert pay.id.startswith("pay_")
++    assert pay.status == PaymentStatus.PENDING, "PENDING literal del create"
++    assert pay.method == PaymentMethod.TRANSFER, "enum method roundtrip"
++    assert pay.date == "2025-02-05", "date del Create se respeta"
++
++    # update_status: solo el status (semántica literal del in-memory)
++    upd_inv = await repo.update_invoice_status(inv.id, "sent")
++    assert upd_inv is not None and upd_inv.status == InvoiceStatus.SENT
++    upd_pay = await repo.update_payment_status(pay.id, "paid")
++    assert upd_pay is not None and upd_pay.status == PaymentStatus.PAID
++
++    missing = await repo.get_invoice("inv_nope")
++    assert missing is None, "None sin excepción (contrato del in-memory)"
++    missing_pay = await repo.update_payment_status("pay_nope", "paid")
++    assert missing_pay is None
++
++    # ── restart REAL ──
++    repo = await _restart_repo(repo)
++
++    got_exp = await repo.get_expense(exp.id)
++    assert got_exp is not None
++    assert got_exp.category == ExpenseCategory.MAINTENANCE, "enum tras restart"
++    assert got_exp.vendor == "Jardín Express"
++
++    got_inv = await repo.get_invoice(inv.id)
++    assert got_inv is not None
++    assert got_inv.status == InvoiceStatus.SENT, "update sobrevive restart"
++    assert len(got_inv.items) == 2, "JSONB items sobrevive restart"
++    assert got_inv.items[1].quantity == 2
++
++    pays_after = await repo.list_payments(family_id="fam-001")
++    got_pay = next(p for p in pays_after if p.id == pay.id)
++    assert got_pay.status == PaymentStatus.PAID, "update sobrevive restart"
++    assert got_pay.method == PaymentMethod.TRANSFER
++
++    # filtros list_* (orden de inserción · filtro en Python)
++    exps = await repo.list_expenses(category="maintenance")
++    assert all(e.category == ExpenseCategory.MAINTENANCE for e in exps)
++    dated = await repo.list_expenses(date_from="2025-01-01", date_to="2025-01-31")
++    assert all(e.date <= "2025-01-31" for e in dated)
++    fams = await repo.list_invoices(family_id="fam-001")
++    assert len(fams) == 1
++    pays = await repo.list_payments(family_id="fam-001")
++    assert len(pays) == 1
++
++
++async def test_budgets_cash_and_account_status_restart() -> None:
++    """H-3: 9 budgets + singleton ₡45M sobreviven restart · account status."""
++    await _reset_backend()
++    repo = _repo()
++
++    # H-3: get_budget SIEMPRE trae las 9 líneas (el in-memory las siembra
++    # en __init__; _ensure_seed_states garantiza las 9 filas)
++    budget = await repo.get_budget(period="monthly")
++    assert budget.period == "monthly"
++    assert len(budget.lines) == 9, "9 categorías ExpenseCategory sembradas"
++    cats = {line.category for line in budget.lines}
++    assert cats == {c.value for c in ExpenseCategory}, "las 9 exactas"
++    assert budget.total_budgeted == 0.0, "todas 0.0 (seed del in-memory)"
++
++    # set_budget → UPSERT · get_budget refleja spent de expenses
++    await repo.set_budget("maintenance", 50000.0)
++    await repo.set_budget("food_beverage", 30000.0)
++    await repo.create_expense(_expense())  # 3500 maintenance
++    budget2 = await repo.get_budget()
++    assert budget2.total_budgeted == 80000.0
++    assert budget2.total_spent == 3500.0
++    maint = next(line for line in budget2.lines if line.category == "maintenance")
++    assert maint.budgeted == 50000.0
++    assert maint.spent == 3500.0
++    assert maint.remaining == 46500.0
++    assert maint.utilization_pct == 7.0, "round(3500/50000x100, 1)"
++
++    # account status vacío para familia SIN facturas (no None)
++    empty = await repo.get_account_status("fam-nobody")
++    assert empty is not None
++    assert empty.family_id == "fam-nobody"
++    assert empty.family_name == ""
++    assert empty.total_invoiced == 0.0
++
++    inv = await repo.create_invoice(_invoice(), family_name="Familia Chen")
++    await repo.update_invoice_status(inv.id, "overdue")
++    pay = await repo.create_payment(_payment(4000.0), family_name="Familia Chen")
++    await repo.update_payment_status(pay.id, "paid")
++
++    status = await repo.get_account_status("fam-001")
++    assert status is not None
++    assert status.family_name == "Familia Chen"
++    assert status.total_invoiced == 9280.0, "Σ total de facturas"
++    assert status.total_paid == 4000.0, "SOLO pagos paid"
++    assert status.balance_due == 5280.0, "invoiced - paid"
++    assert status.overdue_amount == 9280.0, "overdue cuenta total"
++    assert status.overdue_count == 1
++    assert status.last_payment_date == "2025-02-05", "max fecha pagos paid"
++    assert len(status.invoices) == 1
++
++    # ── cash position: singleton 45M + paid - expenses ──
++    cash = await repo.get_cash_position()
++    assert cash == 45_000_000.0 + 4000.0 - 3500.0, "45M + pagos paid - gastos"
++
++    # ── restart REAL ──
++    repo = await _restart_repo(repo)
++
++    budget3 = await repo.get_budget()
++    assert budget3.total_budgeted == 80000.0, "H-3: budgets sobreviven restart"
++    assert budget3.total_spent == 3500.0, "expenses sobreviven restart"
++    maint3 = next(line for line in budget3.lines if line.category == "maintenance")
++    assert maint3.budgeted == 50000.0
++
++    cash2 = await repo.get_cash_position()
++    assert cash2 == 45_004_000.0 - 3500.0, "H-3: caja 45M sobrevive restart"
++
++    status2 = await repo.get_account_status("fam-001")
++    assert status2 is not None
++    assert status2.total_paid == 4000.0, "pagos paid sobreviven restart"
++    assert status2.overdue_count == 1, "overdue sobrevive restart"
++
++
++async def test_report_and_ar_summary() -> None:
++    """generate_report (emoji + breakdowns) + aging buckets + trends."""
++    await _reset_backend()
++    repo = _repo()
++
++    await repo.create_expense(_expense())  # 3500 maintenance 2025-01-15
++    await repo.create_expense(ExpenseCreate(
++        description="Catering evento",
++        amount=8000.0,
++        category=ExpenseCategory.FOOD_BEVERAGE,
++        vendor="Chef Mario",
++        date="2025-01-20",
++    ))
++    inv = await repo.create_invoice(_invoice(), family_name="Familia Chen")
++    pay = await repo.create_payment(_payment(5000.0), family_name="Familia Chen")
++    await repo.update_payment_status(pay.id, "paid")
++    _ = inv  # seed del test 3 (AR usa la factura unpaid)
++    # pago pending: NO cuenta para income
++    await repo.create_payment(PaymentCreate(
++        family_id="fam-002", invoice_id="", amount=999.0,
++        method=PaymentMethod.CASH, date="2025-01-25",
++    ))
++
++    report = await repo.generate_report("income_expense", "2025-01-01", "2025-12-31")
++    assert report.report_type == "income_expense"
++    assert report.total_income == 5000.0, "SOLO pagos paid en rango"
++    assert report.total_expenses == 11500.0
++    assert report.net_result == -6500.0
++    assert report.summary.startswith("📉"), "emoji por neto NEGATIVO"
++    assert "Resultado neto $-6,500.00" in report.summary, "summary MISMO formato"
++    cats = {b["category"]: b["amount"] for b in report.expense_breakdown}
++    assert cats["maintenance"] == 3500.0
++    assert cats["food_beverage"] == 8000.0
++    assert report.income_breakdown == [{"method": "transfer", "amount": 5000.0}]
++
++    # AR summary: inv DRAFT no-paid → bucket por due_date 2025-02-01
++    ar = await repo.get_accounts_receivable_summary()
++    assert ar["total_ar"] == 9280.0, "unpaid (≠ paid) suma total"
++    buckets = {b.bucket: b for b in ar["aging"]}
++    assert set(buckets) == {"0-30 días", "31-60 días", "61-90 días", "90+ días"}
++    assert sum(b.count for b in ar["aging"]) == 1
++    assert sum(b.amount for b in ar["aging"]) == 9280.0
++
++    # monthly trend: 2 meses con actividad (Ene: expenses 11500 ·
++    # Feb: revenue 5000 — el pago paid es del 2025-02-05): MISMO
++    # agrupado por fecha real que el in-memory
++    trends = await repo.get_monthly_trend("2025-01-01", "2025-12-31")
++    assert len(trends) == 2, "Ene (gastos) + Feb (ingreso paid)"
++    by_month = {t.month: t for t in trends}
++    assert set(by_month) == {"Ene", "Feb"}, "labels Ene/Feb"
++    assert by_month["Ene"].revenue == 0.0
++    assert by_month["Ene"].expenses == 11500.0
++    assert by_month["Ene"].net == -11500.0
++    assert by_month["Feb"].revenue == 5000.0
++    assert by_month["Feb"].expenses == 0.0
++    assert by_month["Feb"].net == 5000.0
++
++    # ── restart REAL ──
++    repo = await _restart_repo(repo)
++
++    report2 = await repo.generate_report("income_expense", "2025-01-01", "2025-12-31")
++    assert report2.total_income == 5000.0, "reporte sobrevive restart"
++    assert report2.total_expenses == 11500.0
++    assert report2.summary.startswith("📉")
++
++    ar2 = await repo.get_accounts_receivable_summary()
++    assert ar2["total_ar"] == 9280.0, "AR sobrevive restart"
++
++    trends2 = await repo.get_monthly_trend("2025-01-01", "2025-12-31")
++    assert len(trends2) == 2, "trend sobrevive restart"
++    by_month2 = {t.month: t for t in trends2}
++    assert by_month2["Feb"].revenue == 5000.0
++
++
++async def test_contract_empty_and_drop_in_inmemory() -> None:
++    """Contrato VACÍO idéntico al in-memory tras cirugía: drop-in total.
++
++    El in-memory (Ola 2.1-decimoquinta cirugía async) y el ORM comparten
++    contrato async: mismo seed (9 budgets 0.0 + caja 45M) · mismas
++    salidas vacías · mismo emoji formato. Este test ejecuta AMBOS con
++    el MISMO dataset sembrado por los MISMOS métodos públicos y compara
++    las salidas canónicas: drop-in del 15º repo (0 cirugía del agente).
++    """
++    await _reset_backend()
++    orm = _repo()
++
++    from club_mcp.db.repositories.finance_repo import (
++        FinanceRepository as FinanceInMemory,
++    )
++
++    mem = FinanceInMemory()
++
++    # ── contrato vacío ──
++    assert await orm.get_expense("nope") is None
++    assert await mem.get_expense("nope") is None
++    assert (await orm.list_invoices()) == []
++    assert (await mem.list_invoices()) == []
++    empty_orm = await orm.get_account_status("fam-0")
++    empty_mem = await mem.get_account_status("fam-0")
++    assert empty_orm is not None and empty_mem is not None
++    assert empty_orm.family_id == empty_mem.family_id == "fam-0"
++    assert empty_orm.total_invoiced == empty_mem.total_invoiced == 0.0
++
++    # seed idéntico por métodos públicos en AMBOS
++    for repo in (orm, mem):
++        await repo.set_budget("maintenance", 50000.0)
++        await repo.create_expense(_expense())
++        inv = await repo.create_invoice(_invoice(), family_name="Familia Chen")
++        pay = await repo.create_payment(_payment(5000.0), family_name="Familia Chen")
++        await repo.update_payment_status(pay.id, "paid")
++        await repo.update_invoice_status(inv.id, "sent")
++        _ = inv
++        await repo.create_payment(PaymentCreate(
++            family_id="fam-002", invoice_id="", amount=999.0,
++            method=PaymentMethod.CASH, date="2025-01-25",
++        ))
++
++    # salidas canónicas comparadas: budget · cash · report · AR · trend · status
++    def canon_budget(b):
++        return (
++            b.period, b.total_budgeted, b.total_spent,
++            b.total_remaining, b.utilization_pct,
++            tuple(
++                (line.category, line.budgeted, line.spent, line.remaining, line.utilization_pct)
++                for line in b.lines
++            ),
++        )
++
++    def canon_report(r):
++        return (
++            r.report_type, r.period_start, r.period_end,
++            r.total_income, r.total_expenses, r.net_result,
++            tuple(sorted((b["category"], b["amount"]) for b in r.expense_breakdown)),
++            tuple(sorted((b["method"], b["amount"]) for b in r.income_breakdown)),
++            r.summary,
++        )
++
++    def canon_ar(a):
++        return (
++            a["total_ar"],
++            tuple((b.bucket, b.amount, b.count) for b in a["aging"]),
++        )
++
++    def canon_trend(ts):
++        return tuple((t.month, t.revenue, t.expenses, t.net) for t in ts)
++
++    def canon_status(st):
++        return (
++            st.family_id, st.family_name, st.total_invoiced, st.total_paid,
++            st.balance_due, st.overdue_amount, st.overdue_count,
++            st.last_payment_date, len(st.invoices),
++        )
++
++    b_orm, b_mem = await orm.get_budget(), await mem.get_budget()
++    assert canon_budget(b_orm) == canon_budget(b_mem), "get_budget idéntico"
++    assert b_orm.total_budgeted == 50000.0, "solo maintenance (9→1 modificada)"
++
++    c_orm, c_mem = await orm.get_cash_position(), await mem.get_cash_position()
++    assert c_orm == c_mem == 45_000_000.0 + 5000.0 - 3500.0, "cash idéntico"
++
++    r_orm = await orm.generate_report("income_expense", "2025-01-01", "2025-12-31")
++    r_mem = await mem.generate_report("income_expense", "2025-01-01", "2025-12-31")
++    assert canon_report(r_orm) == canon_report(r_mem), "generate_report idéntico"
++    assert r_orm.summary == r_mem.summary, "emoji+formato MISMO byte a byte"
++    assert r_orm.summary.startswith("📈"), "neto +1500 → 📈 (UNA expense 3500)"
++
++    ar_orm, ar_mem = (
++        await orm.get_accounts_receivable_summary(),
++        await mem.get_accounts_receivable_summary(),
++    )
++    assert canon_ar(ar_orm) == canon_ar(ar_mem), "AR idéntico"
++
++    t_orm = await orm.get_monthly_trend("2025-01-01", "2025-12-31")
++    t_mem = await mem.get_monthly_trend("2025-01-01", "2025-12-31")
++    assert canon_trend(t_orm) == canon_trend(t_mem), "trend idéntico"
++
++    s_orm = await orm.get_account_status("fam-001")
++    s_mem = await mem.get_account_status("fam-001")
++    assert canon_status(s_orm) == canon_status(s_mem), "account status idéntico"
++    assert s_orm.overdue_count == s_mem.overdue_count == 0, "sent ≠ overdue"
+diff --git a/club-platform-castillo_country_club/backend/tests/unit/registry/test_b3_tools.py b/club-platform-castillo_country_club/backend/tests/unit/registry/test_b3_tools.py
+index 50027aa..9d3f729 100644
+--- a/club-platform-castillo_country_club/backend/tests/unit/registry/test_b3_tools.py
++++ b/club-platform-castillo_country_club/backend/tests/unit/registry/test_b3_tools.py
+@@ -196,8 +196,8 @@ class TestFinanceLedger:
+             family_repo=FamilyRepository(),
+         )
+ 
+-    def _seed_invoice(self, agent, family_id="fam-001"):
+-        return agent.repo.create_invoice(
++    async def _seed_invoice(self, agent, family_id="fam-001"):
++        return await agent.repo.create_invoice(
+             InvoiceCreate(
+                 family_id=family_id,
+                 items=[
+@@ -216,11 +216,12 @@ class TestFinanceLedger:
+     def test_transactions_require_family(self):
+         assert _run(self._agent().finance_transactions_list(family_id=""))["status"] == "error"
+ 
+-    def test_transactions_pagination(self):
++    @pytest.mark.asyncio
++    async def test_transactions_pagination(self):
+         agent = self._agent()
+-        self._seed_invoice(agent)
+-        out = _run(
+-            agent.finance_transactions_list(family_id="fam-001", page=1, page_size=1)
++        await self._seed_invoice(agent)
++        out = await agent.finance_transactions_list(
++            family_id="fam-001", page=1, page_size=1
+         )
+         assert out["status"] == "success"
+         assert out["total"] >= 1
+@@ -228,19 +229,21 @@ class TestFinanceLedger:
+         assert len(out["transactions"]) == 1
+         assert out["transactions"][0]["type"] == "charge"
+ 
+-    def test_transactions_type_filter(self):
++    @pytest.mark.asyncio
++    async def test_transactions_type_filter(self):
+         agent = self._agent()
+-        self._seed_invoice(agent)
+-        out = _run(
+-            agent.finance_transactions_list(family_id="fam-001", type="payment")
++        await self._seed_invoice(agent)
++        out = await agent.finance_transactions_list(
++            family_id="fam-001", type="payment"
+         )
+         assert out["status"] == "success"
+         assert all(t["type"] == "payment" for t in out["transactions"])
+ 
+-    def test_invoices_list_shape(self):
++    @pytest.mark.asyncio
++    async def test_invoices_list_shape(self):
+         agent = self._agent()
+-        inv = self._seed_invoice(agent)
+-        out = _run(agent.finance_invoices_list(family_id="fam-001"))
++        inv = await self._seed_invoice(agent)
++        out = await agent.finance_invoices_list(family_id="fam-001")
+         assert out["status"] == "success"
+         assert out["total"] == len(out["invoices"]) == 1
+         row = out["invoices"][0]
+-- 
+2.47.3
+

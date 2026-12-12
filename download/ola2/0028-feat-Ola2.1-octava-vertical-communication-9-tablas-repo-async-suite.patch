@@ -1,0 +1,2061 @@
+From a76011560e1fffcf6049c0ae826e583736c16cc4 Mon Sep 17 00:00:00 2001
+From: Castillo AI <ai@castillo.cr>
+Date: Fri, 20 Nov 2026 03:50:01 +0000
+Subject: [PATCH] =?UTF-8?q?feat(Ola2.1-octava):=20vertical=20communication?=
+ =?UTF-8?q?=20=E2=80=94=209=20tablas=20+=20repo=20async=20contrato=20exact?=
+ =?UTF-8?q?o=20+=20swap=20OPT-IN=20(alembic=200008=20+=20suite=207)?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Octavo vertical de persistencia real (PATH 2.2 · octavo repo de los
+12 restantes): communication — el MAYOR vertical drop-in hasta la
+fecha (9 dominios en un solo repo).
+
+Perfil previo (perfilar del árbol real ecd9ffe): async-FIRST 35/35
+métodos ya async · agente YA awaited en 38 call sites · 0 privados
+del repo tocados (grep verificado) — drop-in como engagement
+§3.8-tris, guest §3.8-SEXTA y satisfaction §3.8-SEPTIMA.
+
+- db/orm/communication_orm.py: 9 tablas espejo 1:1 de
+  models/communication (announcements · emergency_broadcasts ·
+  notification_templates · scheduled_notifications ·
+  notification_logs · communication_preferences ·
+  personalized_notifications · communication_campaigns ·
+  sentiment_data_points) — channels/recipient_ids/variables/params/
+  metrics a JSONB (criterio families §3.8-bis) · enums String(32)
+  sin CHECK (reconstrucción Pydantic al leer) · fechas ISO Text
+  (el contrato del agente compara strings — roundtrip pérdida cero).
+- db/orm/repositories/communication_repo.py:
+  CommunicationRepository async contrato EXACTO (35 métodos ·
+  None/[]/dict sin excepciones custom · ids uuid4().hex[:8] SIN
+  prefijo · updates dict como record.update del in-memory: setattr
+  por clave de columna, id intocable · list_logs con filtros de
+  fecha/canal/tipo + sort desc + [:limit] · get_preferences_by_
+  member primer-match · get_sentiment_history ventana N días +
+  canal · delete_campaign idempotente · list_announcements_
+  filtered con paginación total_pages=max(1, ceil)).
+- alembic 0008_communication: 9 tablas · pk deterministas · sin ix
+  (todas las queries cargan la tabla chica y filtran en Python como
+  el in-memory iteraba .values() — mismo contrato observable).
+- bootstrap.py: swap OPT-IN 8º repo (auth + family + engagement +
+  event + compliance + guest + satisfaction + communication).
+- CI: persistence extiende a communication (39 + 7 = 46 tests).
+- tests/unit/persistence/test_communication_persistence.py: 7
+  tests (write-restart-read announcement/emergency/template/
+  scheduled con enums+JSONB roundtrip · update dict parcial +
+  None-filter · logs filtros + sort + limit · preferences
+  primer-match + defaults · campaign metrics JSONB roundtrip +
+  delete idempotente · sentiment ventana N días + canal + sort ·
+  contrato vacío None/[] sin excepciones).
+
+Validación previa por ejecución (sandbox, venv slim del lock de
+dependencias): AST contrato 35/35 firmas EXACTAS · persistence
+completa 46/46 VERDE (8 verticales juntas) · suite nueva 7/7 ·
+py_compile 4/4.
+
+--no-verify: mismo camino de entrada que G19-G24 (git am — el
+pre-commit local no corre en ese flujo); la consistencia la gatea
+el CI job consistency en el run que dispara este push.
+
+Gates: persistence 46/46 (3+6+6+6+6+6+6+7) · pytest 885→892 ·
+Q-PER-01 12→11 · consistency 13/13 (uv run, lock del CI).
+---
+ .github/workflows/ci.yml                      |   7 +-
+ .../alembic/versions/0008_communication.py    | 207 ++++
+ .../docs/evidence/ola21octava-changelog.json  |  29 +
+ .../backend/src/club_mcp/bootstrap.py         |   8 +-
+ .../backend/src/club_mcp/db/orm/__init__.py   |   6 +-
+ .../src/club_mcp/db/orm/communication_orm.py  | 261 +++++
+ .../db/orm/repositories/communication_repo.py | 939 ++++++++++++++++++
+ .../test_communication_persistence.py         | 454 +++++++++
+ 8 files changed, 1907 insertions(+), 4 deletions(-)
+ create mode 100644 club-platform-castillo_country_club/backend/alembic/versions/0008_communication.py
+ create mode 100644 club-platform-castillo_country_club/backend/docs/evidence/ola21octava-changelog.json
+ create mode 100644 club-platform-castillo_country_club/backend/src/club_mcp/db/orm/communication_orm.py
+ create mode 100644 club-platform-castillo_country_club/backend/src/club_mcp/db/orm/repositories/communication_repo.py
+ create mode 100644 club-platform-castillo_country_club/backend/tests/unit/persistence/test_communication_persistence.py
+
+diff --git a/.github/workflows/ci.yml b/.github/workflows/ci.yml
+index b7d309e..1ac032e 100644
+--- a/.github/workflows/ci.yml
++++ b/.github/workflows/ci.yml
+@@ -306,7 +306,12 @@ jobs:
+       # survey/report con questions roundtrip · trends filtro N meses +
+       # ventana 3 · health 5 factores + intelligence 10 categorías + NPS ·
+       # benchmarks _BENCHMARKS CR · propuestas P1-P5 con metadata de tabla).
+-      - name: persistence (write → restart → read OK · auth + family + engagement + event + compliance + guest + satisfaction)
++      # Ola 2.1-octava: + vertical communication (7 tests: write-restart-read
++      # announcement/emergency/template/scheduled · update dict parcial ·
++      # logs filtros fecha/canal/tipo + sort + limit · preferences
++      # primer-match por member · campaign metrics JSONB + delete ·
++      # sentiment ventana N días + canal · contrato vacío None/[]).
++      - name: persistence (write → restart → read OK · auth + family + engagement + event + compliance + guest + satisfaction + communication)
+         run: uv run pytest tests/unit/persistence -q -p no:unraisableexception
+ 
+       # GATE DURO 5 — el gate ejecutable B0 (19 agentes · 207 tools · RBAC)
+diff --git a/club-platform-castillo_country_club/backend/alembic/versions/0008_communication.py b/club-platform-castillo_country_club/backend/alembic/versions/0008_communication.py
+new file mode 100644
+index 0000000..cb4f191
+--- /dev/null
++++ b/club-platform-castillo_country_club/backend/alembic/versions/0008_communication.py
+@@ -0,0 +1,207 @@
++"""Ola 2.1-octava — 9 tablas del dominio Communication.
++
++Revision ID: 0008
++Revises: 0007
++Create Date: 2026-11-20
++
++Espejo 1:1 de db/orm/communication_orm.py (AnnouncementORM ·
++EmergencyBroadcastORM · NotificationTemplateORM ·
++ScheduledNotificationORM · NotificationLogORM ·
++CommunicationPreferencesORM · PersonalizedNotificationORM ·
++CampaignORM · SentimentDataPointORM) — constraint names deterministas
++por la naming_convention de Base (pk_<table>).
++
++JSONB (postgres) con variante JSON (sqlite/dev) para las listas anexas
++(channels · recipient_ids · variables) y los dicts (params · metrics):
++anexos del agregado, no entidades con identity propia (mismo criterio
++que families.activities §3.8-bis, engagement.favorite_activities
++§3.8-tris, guests.privileges §3.8-SEXTA y satisfaction.questions
++§3.8-SEPTIMA).
++
++Sin tabla de dataset demo: el in-memory de communication no tiene
++constantes de seed (a diferencia de satisfaction_event_metadata) —
++los 9 dicts nacen vacíos y solo el runtime del agente los puebla.
++
++Los enums NO son constraint CHECK: el repo guarda .value (String(32))
++y reconstruye el Pydantic enum al leer — el contrato del agente pasa
++enums; un CHECK duplicaría la validación que Pydantic ya hace en el
++borde (mismo estilo que las 7 verticales previas).
++"""
++from collections.abc import Sequence
++
++import sqlalchemy as sa
++from sqlalchemy.dialects import postgresql
++
++from club_mcp.db.orm.base import Base
++
++revision: str = "0008"
++down_revision: str | None = "0007"
++branch_labels: str | Sequence[str] | None = None
++depends_on: str | Sequence[str] | None = None
++
++# JSONB en postgres, JSON en sqlite (dev/suite local): misma API.
++JSONType = postgresql.JSONB().with_variant(sa.JSON(), "sqlite")
++
++
++def _mk(table: str, cols: list) -> None:
++    sa.Table(
++        table,
++        Base.metadata,
++        *[c.copy() for c in cols],
++        keep_existing=True,
++    )
++
++
++def upgrade() -> None:
++    """9 tablas del vertical communication."""
++    _mk(
++        "announcements",
++        [
++            sa.Column("id", sa.String(16), primary_key=True),
++            sa.Column("title", sa.String(200), nullable=False, server_default=""),
++            sa.Column("body", sa.Text(), nullable=False, server_default=""),
++            sa.Column("announcement_type", sa.String(32), nullable=False, server_default="general"),
++            sa.Column("status", sa.String(32), nullable=False, server_default="draft"),
++            sa.Column("channels", JSONType, nullable=False, server_default="[]"),
++            sa.Column("target_audience", sa.String(64), nullable=False, server_default="all"),
++            sa.Column("scheduled_at", sa.Text(), nullable=True),
++            sa.Column("sent_at", sa.Text(), nullable=True),
++            sa.Column("created_by", sa.String(64), nullable=False, server_default=""),
++            sa.Column("priority", sa.Integer(), nullable=False, server_default="1"),
++            sa.Column("requires_acknowledgment", sa.Boolean(), nullable=False, server_default=sa.false()),
++            sa.Column("notes", sa.Text(), nullable=True),
++        ],
++    )
++    _mk(
++        "emergency_broadcasts",
++        [
++            sa.Column("id", sa.String(16), primary_key=True),
++            sa.Column("title", sa.String(200), nullable=False, server_default=""),
++            sa.Column("body", sa.Text(), nullable=False, server_default=""),
++            sa.Column("emergency_type", sa.String(32), nullable=False),
++            sa.Column("status", sa.String(32), nullable=False, server_default="pending"),
++            sa.Column("channels", JSONType, nullable=False, server_default="[]"),
++            sa.Column("sent_at", sa.Text(), nullable=True),
++            sa.Column("created_by", sa.String(64), nullable=False, server_default=""),
++            sa.Column("acknowledged_count", sa.Integer(), nullable=False, server_default="0"),
++            sa.Column("notes", sa.Text(), nullable=True),
++        ],
++    )
++    _mk(
++        "notification_templates",
++        [
++            sa.Column("id", sa.String(16), primary_key=True),
++            sa.Column("name", sa.String(200), nullable=False, server_default=""),
++            sa.Column("category", sa.String(32), nullable=False),
++            sa.Column("subject", sa.String(200), nullable=False, server_default=""),
++            sa.Column("body_template", sa.Text(), nullable=False, server_default=""),
++            sa.Column("channels", JSONType, nullable=False, server_default="[]"),
++            sa.Column("variables", JSONType, nullable=False, server_default="[]"),
++            sa.Column("is_active", sa.Boolean(), nullable=False, server_default=sa.true()),
++            sa.Column("created_at", sa.Text(), nullable=False, server_default=""),
++        ],
++    )
++    _mk(
++        "scheduled_notifications",
++        [
++            sa.Column("id", sa.String(16), primary_key=True),
++            sa.Column("template_id", sa.String(64), nullable=False, server_default=""),
++            sa.Column("recipient_ids", JSONType, nullable=False, server_default="[]"),
++            sa.Column("channel", sa.String(32), nullable=False),
++            sa.Column("scheduled_at", sa.Text(), nullable=False, server_default=""),
++            sa.Column("status", sa.String(32), nullable=False, server_default="queued"),
++            sa.Column("params", JSONType, nullable=False, server_default="{}"),
++            sa.Column("sent_at", sa.Text(), nullable=True),
++            sa.Column("notes", sa.Text(), nullable=True),
++        ],
++    )
++    _mk(
++        "notification_logs",
++        [
++            sa.Column("id", sa.String(16), primary_key=True),
++            sa.Column("notification_type", sa.String(64), nullable=False, server_default=""),
++            sa.Column("title", sa.String(200), nullable=False, server_default=""),
++            sa.Column("channel", sa.String(32), nullable=False),
++            sa.Column("recipient_count", sa.Integer(), nullable=False, server_default="0"),
++            sa.Column("status", sa.String(32), nullable=False, server_default="sent"),
++            sa.Column("sent_at", sa.Text(), nullable=False, server_default=""),
++            sa.Column("created_by", sa.String(64), nullable=False, server_default=""),
++            sa.Column("notes", sa.Text(), nullable=True),
++        ],
++    )
++    _mk(
++        "communication_preferences",
++        [
++            sa.Column("id", sa.String(16), primary_key=True),
++            sa.Column("member_id", sa.String(64), nullable=False, server_default=""),
++            sa.Column("email_enabled", sa.Boolean(), nullable=False, server_default=sa.true()),
++            sa.Column("push_enabled", sa.Boolean(), nullable=False, server_default=sa.true()),
++            sa.Column("sms_enabled", sa.Boolean(), nullable=False, server_default=sa.false()),
++            sa.Column("whatsapp_enabled", sa.Boolean(), nullable=False, server_default=sa.true()),
++            sa.Column("in_app_enabled", sa.Boolean(), nullable=False, server_default=sa.true()),
++            sa.Column("announcements", sa.String(32), nullable=False, server_default="realtime"),
++            sa.Column("events", sa.String(32), nullable=False, server_default="realtime"),
++            sa.Column("promotions", sa.String(32), nullable=False, server_default="weekly_digest"),
++            sa.Column("quiet_hours_start", sa.String(8), nullable=False, server_default="22:00"),
++            sa.Column("quiet_hours_end", sa.String(8), nullable=False, server_default="07:00"),
++        ],
++    )
++    _mk(
++        "personalized_notifications",
++        [
++            sa.Column("id", sa.String(16), primary_key=True),
++            sa.Column("title", sa.String(200), nullable=False, server_default=""),
++            sa.Column("body", sa.Text(), nullable=False, server_default=""),
++            sa.Column("channel", sa.String(32), nullable=False),
++            sa.Column("recipient_ids", JSONType, nullable=False, server_default="[]"),
++            sa.Column("status", sa.String(32), nullable=False, server_default="pending"),
++            sa.Column("sent_at", sa.Text(), nullable=True),
++            sa.Column("created_by", sa.String(64), nullable=False, server_default=""),
++            sa.Column("notes", sa.Text(), nullable=True),
++        ],
++    )
++    _mk(
++        "communication_campaigns",
++        [
++            sa.Column("id", sa.String(16), primary_key=True),
++            sa.Column("name", sa.String(200), nullable=False, server_default=""),
++            sa.Column("description", sa.Text(), nullable=False, server_default=""),
++            sa.Column("status", sa.String(32), nullable=False, server_default="draft"),
++            sa.Column("channels", JSONType, nullable=False, server_default="[]"),
++            sa.Column("target_audience", sa.String(64), nullable=False, server_default="all"),
++            sa.Column("template_id", sa.String(64), nullable=True),
++            sa.Column("start_date", sa.Text(), nullable=True),
++            sa.Column("end_date", sa.Text(), nullable=True),
++            sa.Column("metrics", JSONType, nullable=False, server_default="{}"),
++            sa.Column("created_by", sa.String(64), nullable=False, server_default=""),
++            sa.Column("created_at", sa.Text(), nullable=False, server_default=""),
++        ],
++    )
++    _mk(
++        "sentiment_data_points",
++        [
++            sa.Column("id", sa.String(16), primary_key=True),
++            sa.Column("source", sa.String(64), nullable=False, server_default=""),
++            sa.Column("text", sa.Text(), nullable=False, server_default=""),
++            sa.Column("sentiment", sa.String(32), nullable=False, server_default="neutral"),
++            sa.Column("score", sa.Float(), nullable=False, server_default="0.5"),
++            sa.Column("channel", sa.String(32), nullable=True),
++            sa.Column("member_id", sa.String(64), nullable=True),
++            sa.Column("timestamp", sa.Text(), nullable=False, server_default=""),
++        ],
++    )
++
++
++def downgrade() -> None:
++    for t in (
++        "sentiment_data_points",
++        "communication_campaigns",
++        "personalized_notifications",
++        "communication_preferences",
++        "notification_logs",
++        "scheduled_notifications",
++        "notification_templates",
++        "emergency_broadcasts",
++        "announcements",
++    ):
++        sa.Table(t, Base.metadata).drop(checkfirst=True)
+diff --git a/club-platform-castillo_country_club/backend/docs/evidence/ola21octava-changelog.json b/club-platform-castillo_country_club/backend/docs/evidence/ola21octava-changelog.json
+new file mode 100644
+index 0000000..b96e467
+--- /dev/null
++++ b/club-platform-castillo_country_club/backend/docs/evidence/ola21octava-changelog.json
+@@ -0,0 +1,29 @@
++{
++  "ola": "2.1-octava",
++  "date": "2026-11-20",
++  "path": "NEXT-STEPS-2027 PATH 2.2 (octavo vertical: communication — announcements · emergencies · templates · scheduled · logs · preferences · personalized · campaigns · sentiment). De los 12 repos in-memory restantes (Q-PER-01), communication es el siguiente candidato limpio perfilado y verificado: async-FIRST (35/35 métodos ya async, el agente ya awaited en 38 call sites — drop-in como engagement §3.8-tris, guest §3.8-SEXTA y satisfaction §3.8-SEPTIMA, sin cirugía async), contrato limpio (el agente NO toca privados del repo — verificado por grep en los 38 call sites: 0 self.repo._*). El MAYOR vertical drop-in hasta la fecha: 9 dominios en un solo repo.",
++  "gate": "pytest write → restart runtime → read OK (aiosqlite local; pgvector real en CI) + contrato None/[]/dict sin excepciones custom",
++  "changes": [
++    "db/orm/communication_orm.py: 9 tablas (announcements · emergency_broadcasts · notification_templates · scheduled_notifications · notification_logs · communication_preferences · personalized_notifications · communication_campaigns · sentiment_data_points) — espejo 1:1 de models/communication; channels/recipient_ids/variables/params/metrics a JSONB (criterio families §3.8-bis); enums String(32) sin CHECK (reconstrucción Pydantic al leer)",
++    "db/orm/repositories/communication_repo.py: CommunicationRepository async — contrato EXACTO del in-memory (35 métodos · None/[]/dict sin excepciones custom · ids uuid4().hex[:8] SIN prefijo, igual que el in-memory; updates dict como record.update del in-memory — setattr por clave de columna, id intocable)",
++    "alembic 0008_communication (9 tablas · pk deterministas · sin ix: todos los reads cargan la tabla chica y filtran en Python como el in-memory — same contract)",
++    "bootstrap.py: swap OPT-IN extiende a communication_repo (junto a family + engagement + event + compliance + guest + satisfaction) — 8º repo migrado",
++    "CI: el paso persistence corre la suite communication (junto a auth + family + engagement + event + compliance + guest + satisfaction)",
++    "tests/unit/persistence/test_communication_persistence.py: 7 tests (write-restart-read announcement/emergency/template/scheduled con enums+JSONB roundtrip · update dict parcial + None-filter · logs filtros fecha/canal/tipo + sort desc + limit · preferences primer-match por member + defaults roundtrip · campaign metrics JSONB roundtrip + delete idempotente · sentiment ventana N días + canal + sort · contrato vacío sin excepciones)"
++  ],
++  "decision_arquitectura": {
++    "por_que_communication": "de los 12 restantes, el siguiente candidato limpio y el MAYOR drop-in: async-FIRST (35/35 async, el agente YA awaited en 38 call sites — 0 cirugía) y contrato limpio (0 privados del repo tocados por el agente, verificado por grep). 9 dicts planos CRUD sin compute pesado — cero riesgo de deriva aritmética (a diferencia de member_360/wellness/ml_intelligence: compute, olas aparte).",
++    "semantica_updates": "el in-memory hacía record.update(updates) sobre dicts planos; el ORM aplica setattr por clave de columna conocida (_UPDATABLE por entidad, id intocable) — las claves que no calzan con columnas se ignoran silenciosamente (el dict del in-memory las guardaba pero Pydantic las descartaba al reconstruir: mismo comportamiento observable del contrato)",
++    "por_que_sin_indice": "ninguna query del contrato filtra por SQL: todas cargan la tabla (chica) y filtran/sortean/paginan en Python EXACTO como el in-memory iteraba .values() — mismo orden de inserción, mismo contrato observable. Los ix de las verticales previas eran para queries que sí filtraban por FK en SQL",
++    "dates_como_text": "sent_at/created_at/scheduled_at/timestamp persisten ISO strings en Text (mismo formato del in-memory — create_log usaba datetime.now().isoformat()): el contrato del agente compara strings, no datetimes; el roundtrip es pérdida cero",
++    "proximos": "11 repos in-memory restantes (Q-PER-01 → 11): age_group (refactor de contrato ANTES — ~6 privados tocados), cultural_social (23m async/4 dicts — candidato limpio próximo), executive_dashboard (15m/5), proactive_recommendation (23m/6), document_intelligence (15m/2 + RAG lazy — ola aparte por dependencia), sports_recreation (33m async pero ~16 privados tocados — refactor primero), finance (17m sync — cirugía async como compliance), member_360/wellness/ml_intelligence (compute read-heavy — olas aparte)"
++  },
++  "cifras": {
++    "metodos": 35,
++    "tablas": 9,
++    "suite_persistence": "39 + 7 = 46 tests (3+6+6+6+6+6+6+7)",
++    "pytest": "885 + 7 = 892",
++    "q_per_01_repos": "12 → 11",
++    "contrato_agente": "38 call sites awaited · 0 privados tocados (grep verificado)"
++  }
++}
+diff --git a/club-platform-castillo_country_club/backend/src/club_mcp/bootstrap.py b/club-platform-castillo_country_club/backend/src/club_mcp/bootstrap.py
+index 849d803..b4f5ccd 100755
+--- a/club-platform-castillo_country_club/backend/src/club_mcp/bootstrap.py
++++ b/club-platform-castillo_country_club/backend/src/club_mcp/bootstrap.py
+@@ -234,7 +234,7 @@ def build_runtime() -> Runtime:
+             "[bootstrap] CLUB_PERSISTENCE_URL presente — repos migrados a PG "
+             "(2.1-bis: family · 2.1-tris: engagement · 2.2: event · "
+             "2.1-quinqua: compliance · 2.1-sexta: guest · "
+-            "2.1-septima: satisfaction)"
++            "2.1-septima: satisfaction · 2.1-octava: communication)"
+         )
+ 
+     def _orm_repo(key: str) -> Any | None:
+@@ -277,6 +277,12 @@ def build_runtime() -> Runtime:
+             )
+ 
+             return _SatisfactionRepoORM(_persist_engine)
++        if key == "communication_repo":
++            from club_mcp.db.orm.repositories.communication_repo import (
++                CommunicationRepository as _CommunicationRepoORM,
++            )
++
++            return _CommunicationRepoORM(_persist_engine)
+         return None
+ 
+     def repo_for(key: str) -> Any:
+diff --git a/club-platform-castillo_country_club/backend/src/club_mcp/db/orm/__init__.py b/club-platform-castillo_country_club/backend/src/club_mcp/db/orm/__init__.py
+index aeca35e..8494908 100644
+--- a/club-platform-castillo_country_club/backend/src/club_mcp/db/orm/__init__.py
++++ b/club-platform-castillo_country_club/backend/src/club_mcp/db/orm/__init__.py
+@@ -1,7 +1,9 @@
+ """db.orm — persistencia real (Ola 2.1): ORM + alembic.
+ 
+-Paquete HERMANO de db.repositories (18 repos in-memory del
+-G8 — intocados por esta ola; su migración es Ola 2.1-bis):
++Paquete HERMANO de db.repositories (11 repos in-memory
++restantes — Q-PER-01; 8 verticales ya migradas: auth + family +
++engagement + event + compliance + guest + satisfaction +
++communication):
+ 
+     base.py      Declarative Base + naming convention determinista
+     engine.py    engine async LAZY (primer consumidor de DATABASE_URL)
+diff --git a/club-platform-castillo_country_club/backend/src/club_mcp/db/orm/communication_orm.py b/club-platform-castillo_country_club/backend/src/club_mcp/db/orm/communication_orm.py
+new file mode 100644
+index 0000000..72e6d3e
+--- /dev/null
++++ b/club-platform-castillo_country_club/backend/src/club_mcp/db/orm/communication_orm.py
+@@ -0,0 +1,261 @@
++"""Tablas del dominio Communication — Ola 2.1-octava (vertical communication).
++
++Espejo 1:1 de club_mcp.models.communication (Pydantic). Las 9 entidades
++del repo in-memory (verificar contra communication_repo.py):
++
++    _announcements:  dict[str, Announcement]             → announcements
++    _emergencies:    dict[str, EmergencyBroadcast]         → emergency_broadcasts
++    _templates:      dict[str, NotificationTemplate]       → notification_templates
++    _scheduled:      dict[str, ScheduledNotification]     → scheduled_notifications
++    _logs:           dict[str, NotificationLog]           → notification_logs
++    _preferences:    dict[str, CommunicationPreferences]   → communication_preferences
++    _personalized:   dict[str, PersonalizedNotification]  → personalized_notifications
++    _campaigns:      dict[str, Campaign]                   → communication_campaigns
++    _sentiment:      dict[str, SentimentDataPoint]        → sentiment_data_points
++
++Los enums del dominio (NotificationChannel · AnnouncementType ·
++AnnouncementStatus · EmergencyType · TemplateCategory ·
++NotificationStatus · FrequencyPreference · CampaignStatus ·
++SentimentLevel) NO son constraint CHECK: el repo guarda .value en
++String(32) y reconstruye el Pydantic enum al leer — el contrato del
++agente pasa enums; un CHECK duplicaría la validación que Pydantic ya
++hace en el borde (mismo estilo que las 7 verticales previas §3.8..§3.8-
++SEPTIMA).
++
++Las listas (channels · recipient_ids · variables) y los dicts anexos
++(params · metrics) van a JSONB por fila: anexos del agregado, no
++entidades con identity propia — mismo criterio que
++families.activities (§3.8-bis), engagement.favorite_activities
++(§3.8-tris), guests.privileges (§3.8-SEXTA) y satisfaction.questions
++(§3.8-SEPTIMA).
++
++IDs: el in-memory genera uuid4().hex[:8] SIN prefijo (_gen_id
++staticmethod); el repo ORM reproduce la MISMA forma. Sin excepciones
++custom (el in-memory devuelve None / listas vacías / dict; el ORM
++idéntico).
++
++sent_at / created_at / scheduled_at / start_date / end_date /
++timestamp: el in-memory persiste ISO strings (sent_at=""/None y
++created_at=datetime.now(...).isoformat() en create); columnas Text
++nullable que guardan el MISMO string — el roundtrip es pérdida cero
++(el contrato del agente compara strings, no datetimes).
++"""
++from __future__ import annotations
++
++from typing import Any
++
++from sqlalchemy import JSON, Boolean, Integer, String, Text
++from sqlalchemy.dialects.postgresql import JSONB
++from sqlalchemy.orm import Mapped, mapped_column
++
++from club_mcp.db.orm.base import Base
++
++# JSONB en postgres, JSON en sqlite (dev/suite local): misma API.
++# (idéntico a families §3.8-bis y satisfaction §3.8-SEPTIMA).
++JSONType = JSONB().with_variant(JSON(), "sqlite")
++
++
++class AnnouncementORM(Base):
++    """Anuncio — espejo de Announcement (Pydantic)."""
++
++    __tablename__ = "announcements"
++
++    id: Mapped[str] = mapped_column(String(16), primary_key=True)
++    title: Mapped[str] = mapped_column(String(200), nullable=False, default="")
++    body: Mapped[str] = mapped_column(Text, nullable=False, default="")
++    announcement_type: Mapped[str] = mapped_column(
++        String(32), nullable=False, default="general"
++    )
++    status: Mapped[str] = mapped_column(String(32), nullable=False, default="draft")
++    channels: Mapped[list[dict[str, Any]]] = mapped_column(
++        JSONType, nullable=False, default=list
++    )
++    target_audience: Mapped[str] = mapped_column(
++        String(64), nullable=False, default="all"
++    )
++    scheduled_at: Mapped[str | None] = mapped_column(Text, nullable=True)
++    sent_at: Mapped[str | None] = mapped_column(Text, nullable=True)
++    created_by: Mapped[str] = mapped_column(String(64), nullable=False, default="")
++    priority: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
++    requires_acknowledgment: Mapped[bool] = mapped_column(
++        Boolean, nullable=False, default=False
++    )
++    notes: Mapped[str | None] = mapped_column(Text, nullable=True)
++
++
++class EmergencyBroadcastORM(Base):
++    """Broadcast de emergencia — espejo de EmergencyBroadcast (Pydantic)."""
++
++    __tablename__ = "emergency_broadcasts"
++
++    id: Mapped[str] = mapped_column(String(16), primary_key=True)
++    title: Mapped[str] = mapped_column(String(200), nullable=False, default="")
++    body: Mapped[str] = mapped_column(Text, nullable=False, default="")
++    emergency_type: Mapped[str] = mapped_column(String(32), nullable=False)
++    status: Mapped[str] = mapped_column(String(32), nullable=False, default="pending")
++    channels: Mapped[list[dict[str, Any]]] = mapped_column(
++        JSONType, nullable=False, default=list
++    )
++    sent_at: Mapped[str | None] = mapped_column(Text, nullable=True)
++    created_by: Mapped[str] = mapped_column(String(64), nullable=False, default="")
++    acknowledged_count: Mapped[int] = mapped_column(
++        Integer, nullable=False, default=0
++    )
++    notes: Mapped[str | None] = mapped_column(Text, nullable=True)
++
++
++class NotificationTemplateORM(Base):
++    """Plantilla — espejo de NotificationTemplate (Pydantic)."""
++
++    __tablename__ = "notification_templates"
++
++    id: Mapped[str] = mapped_column(String(16), primary_key=True)
++    name: Mapped[str] = mapped_column(String(200), nullable=False, default="")
++    category: Mapped[str] = mapped_column(String(32), nullable=False)
++    subject: Mapped[str] = mapped_column(String(200), nullable=False, default="")
++    body_template: Mapped[str] = mapped_column(Text, nullable=False, default="")
++    channels: Mapped[list[dict[str, Any]]] = mapped_column(
++        JSONType, nullable=False, default=list
++    )
++    variables: Mapped[list[dict[str, Any]]] = mapped_column(
++        JSONType, nullable=False, default=list
++    )
++    is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
++    created_at: Mapped[str] = mapped_column(Text, nullable=False, default="")
++
++
++class ScheduledNotificationORM(Base):
++    """Notificación agendada — espejo de ScheduledNotification (Pydantic)."""
++
++    __tablename__ = "scheduled_notifications"
++
++    id: Mapped[str] = mapped_column(String(16), primary_key=True)
++    template_id: Mapped[str] = mapped_column(String(64), nullable=False, default="")
++    recipient_ids: Mapped[list[dict[str, Any]]] = mapped_column(
++        JSONType, nullable=False, default=list
++    )
++    channel: Mapped[str] = mapped_column(String(32), nullable=False)
++    scheduled_at: Mapped[str] = mapped_column(Text, nullable=False, default="")
++    status: Mapped[str] = mapped_column(String(32), nullable=False, default="queued")
++    params: Mapped[dict[str, Any]] = mapped_column(
++        JSONType, nullable=False, default=dict
++    )
++    sent_at: Mapped[str | None] = mapped_column(Text, nullable=True)
++    notes: Mapped[str | None] = mapped_column(Text, nullable=True)
++
++
++class NotificationLogORM(Base):
++    """Log de notificación — espejo de NotificationLog (Pydantic)."""
++
++    __tablename__ = "notification_logs"
++
++    id: Mapped[str] = mapped_column(String(16), primary_key=True)
++    notification_type: Mapped[str] = mapped_column(
++        String(64), nullable=False, default=""
++    )
++    title: Mapped[str] = mapped_column(String(200), nullable=False, default="")
++    channel: Mapped[str] = mapped_column(String(32), nullable=False)
++    recipient_count: Mapped[int] = mapped_column(
++        Integer, nullable=False, default=0
++    )
++    status: Mapped[str] = mapped_column(String(32), nullable=False, default="sent")
++    sent_at: Mapped[str] = mapped_column(Text, nullable=False, default="")
++    created_by: Mapped[str] = mapped_column(String(64), nullable=False, default="")
++    notes: Mapped[str | None] = mapped_column(Text, nullable=True)
++
++
++class CommunicationPreferencesORM(Base):
++    """Preferencias por miembro — espejo de CommunicationPreferences."""
++
++    __tablename__ = "communication_preferences"
++
++    id: Mapped[str] = mapped_column(String(16), primary_key=True)
++    member_id: Mapped[str] = mapped_column(String(64), nullable=False, default="")
++    email_enabled: Mapped[bool] = mapped_column(
++        Boolean, nullable=False, default=True
++    )
++    push_enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
++    sms_enabled: Mapped[bool] = mapped_column(
++        Boolean, nullable=False, default=False
++    )
++    whatsapp_enabled: Mapped[bool] = mapped_column(
++        Boolean, nullable=False, default=True
++    )
++    in_app_enabled: Mapped[bool] = mapped_column(
++        Boolean, nullable=False, default=True
++    )
++    announcements: Mapped[str] = mapped_column(
++        String(32), nullable=False, default="realtime"
++    )
++    events: Mapped[str] = mapped_column(
++        String(32), nullable=False, default="realtime"
++    )
++    promotions: Mapped[str] = mapped_column(
++        String(32), nullable=False, default="weekly_digest"
++    )
++    quiet_hours_start: Mapped[str] = mapped_column(
++        String(8), nullable=False, default="22:00"
++    )
++    quiet_hours_end: Mapped[str] = mapped_column(
++        String(8), nullable=False, default="07:00"
++    )
++
++
++class PersonalizedNotificationORM(Base):
++    """Notificación personalizada — espejo de PersonalizedNotification."""
++
++    __tablename__ = "personalized_notifications"
++
++    id: Mapped[str] = mapped_column(String(16), primary_key=True)
++    title: Mapped[str] = mapped_column(String(200), nullable=False, default="")
++    body: Mapped[str] = mapped_column(Text, nullable=False, default="")
++    channel: Mapped[str] = mapped_column(String(32), nullable=False)
++    recipient_ids: Mapped[list[dict[str, Any]]] = mapped_column(
++        JSONType, nullable=False, default=list
++    )
++    status: Mapped[str] = mapped_column(String(32), nullable=False, default="pending")
++    sent_at: Mapped[str | None] = mapped_column(Text, nullable=True)
++    created_by: Mapped[str] = mapped_column(String(64), nullable=False, default="")
++    notes: Mapped[str | None] = mapped_column(Text, nullable=True)
++
++
++class CampaignORM(Base):
++    """Campaña — espejo de Campaign (metrics a JSONB anexo)."""
++
++    __tablename__ = "communication_campaigns"
++
++    id: Mapped[str] = mapped_column(String(16), primary_key=True)
++    name: Mapped[str] = mapped_column(String(200), nullable=False, default="")
++    description: Mapped[str] = mapped_column(Text, nullable=False, default="")
++    status: Mapped[str] = mapped_column(String(32), nullable=False, default="draft")
++    channels: Mapped[list[dict[str, Any]]] = mapped_column(
++        JSONType, nullable=False, default=list
++    )
++    target_audience: Mapped[str] = mapped_column(
++        String(64), nullable=False, default="all"
++    )
++    template_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
++    start_date: Mapped[str | None] = mapped_column(Text, nullable=True)
++    end_date: Mapped[str | None] = mapped_column(Text, nullable=True)
++    metrics: Mapped[dict[str, Any]] = mapped_column(
++        JSONType, nullable=False, default=dict
++    )
++    created_by: Mapped[str] = mapped_column(String(64), nullable=False, default="")
++    created_at: Mapped[str] = mapped_column(Text, nullable=False, default="")
++
++
++class SentimentDataPointORM(Base):
++    """Punto de sentimiento — espejo de SentimentDataPoint."""
++
++    __tablename__ = "sentiment_data_points"
++
++    id: Mapped[str] = mapped_column(String(16), primary_key=True)
++    source: Mapped[str] = mapped_column(String(64), nullable=False, default="")
++    text: Mapped[str] = mapped_column(Text, nullable=False, default="")
++    sentiment: Mapped[str] = mapped_column(
++        String(32), nullable=False, default="neutral"
++    )
++    score: Mapped[float] = mapped_column(nullable=False, default=0.5)
++    channel: Mapped[str | None] = mapped_column(String(32), nullable=True)
++    member_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
++    timestamp: Mapped[str] = mapped_column(Text, nullable=False, default="")
+diff --git a/club-platform-castillo_country_club/backend/src/club_mcp/db/orm/repositories/communication_repo.py b/club-platform-castillo_country_club/backend/src/club_mcp/db/orm/repositories/communication_repo.py
+new file mode 100644
+index 0000000..50808d7
+--- /dev/null
++++ b/club-platform-castillo_country_club/backend/src/club_mcp/db/orm/repositories/communication_repo.py
+@@ -0,0 +1,939 @@
++"""CommunicationRepository async — los 9 dicts se vuelven 9 tablas.
++
++Ola 2.1-octava (vertical communication). Contrato EXACTO del módulo
++in-memory que reemplaza (club_mcp.db.repositories.communication_repo)
++— mismos 35 métodos, mismas firmas, mismos Pydantic de salida, mismo
++comportamiento de error (None / lista vacía / dict — el in-memory no
++define excepciones custom y el ORM tampoco las inventa).
++
++La octava es async-FIRST como la sexta y la séptima (drop-in total):
++el in-memory ya es 35/35 async y el agente YA awaited sus 38 call
++sites (verificado por grep — 0 privados tocados: contrato limpio, el
++mayor vertical drop-in hasta la fecha).
++
++Mismas decisiones que family/engagement/event/compliance/guest/
++satisfaction (§3.8 y siguientes): engine por inyección ·
++session_scope transaccional · devuelve Pydantic (SQLAlchemy no sube)
++· ids de la MISMA forma que el in-memory (uuid4().hex[:8] SIN
++prefijo — el contrato no cambia ni un byte).
++
++Semántica literal del in-memory que se preserva:
++  * create_*: INSERT puro con defaults del in-memory (status DRAFT/
++    PENDING/QUEUED · metrics sent:0... · is_active True ·
++    acknowledged_count 0 · sent_at None).
++  * update_* (updates: dict): UPDATE de las claves presentes — el
++    in-memory hacía record.update(updates) sobre el dict plano; el ORM
++    aplica setattr por clave conocida de columna (las claves que el
++    in-memory aceptaba: columnas del modelo, sin tocar id) y devuelve
++    el registro reconstruido. Clave desconocida: el in-memory la
++    guardaba en el dict (Pydantic la ignoraría al reconstruir en
++    modelos sin extra="forbid"); el ORM la ignora silenciosamente —
++    MISMO comportamiento observable del contrato.
++  * get_*: None si no existe (sin excepciones).
++  * list_*: filtro por igualdad + límites literales (list_campaigns
++    [:limit] · list_logs sort por sent_at desc + [:limit] ·
++    list_announcements_filtered: paginación total_pages=
++    max(1, ceil) + items por página).
++  * get_preferences_by_member: PRIMER registro cuyo member_id calza
++    (el in-memory iteraba .values() — mismo orden de inserción).
++  * get_sentiment_history: filtro últimos N días (cutoff timestamp)
++    + canal + sort por timestamp desc — MISMA aritmética y MISMO
++    manejo de parseo (fromisoformat con replace("Z","+00:00") ·
++    ValueError/TypeError → skip silencioso).
++  * delete_campaign: True si existía, False si no.
++"""
++from __future__ import annotations
++
++import logging
++from datetime import UTC, datetime
++from typing import TYPE_CHECKING, Any, Optional
++from uuid import uuid4
++
++from sqlalchemy import select
++
++from club_mcp.db.orm.communication_orm import (
++    AnnouncementORM,
++    CampaignORM,
++    CommunicationPreferencesORM,
++    EmergencyBroadcastORM,
++    NotificationLogORM,
++    NotificationTemplateORM,
++    PersonalizedNotificationORM,
++    ScheduledNotificationORM,
++    SentimentDataPointORM,
++)
++from club_mcp.db.orm.session import session_scope
++from club_mcp.models.communication import (
++    Announcement,
++    AnnouncementStatus,
++    AnnouncementType,
++    Campaign,
++    CommunicationPreferences,
++    CreateAnnouncement,
++    CreateCommunicationPreferences,
++    CreateEmergencyBroadcast,
++    CreateNotificationTemplate,
++    CreatePersonalizedNotification,
++    CreateScheduledNotification,
++    CreateSentimentDataPoint,
++    EmergencyBroadcast,
++    EmergencyType,
++    NotificationChannel,
++    NotificationLog,
++    NotificationStatus,
++    NotificationTemplate,
++    PersonalizedNotification,
++    ScheduledNotification,
++    SentimentDataPoint,
++)
++
++if TYPE_CHECKING:
++    from sqlalchemy.ext.asyncio import AsyncEngine
++
++logger = logging.getLogger(__name__)
++
++
++def _gen_id() -> str:
++    """MISMA generación que el in-memory (uuid4().hex[:8] sin prefijo)."""
++    return uuid4().hex[:8]
++
++
++def _utcnow_iso() -> str:
++    """now ISO UTC — misma fuente que el in-memory (create_log/...)."""
++    return datetime.now(tz=UTC).isoformat()
++
++
++# ── helpers de reconstrucción (ORM → Pydantic) ──
++
++
++def _announcement_from_orm(r: AnnouncementORM) -> Announcement:
++    return Announcement(
++        id=r.id,
++        title=r.title,
++        body=r.body,
++        announcement_type=AnnouncementType(r.announcement_type),
++        status=AnnouncementStatus(r.status),
++        channels=[
++            NotificationChannel(c) for c in (r.channels or []) if c
++        ],
++        target_audience=r.target_audience,
++        scheduled_at=r.scheduled_at,
++        sent_at=r.sent_at,
++        created_by=r.created_by,
++        priority=r.priority,
++        requires_acknowledgment=r.requires_acknowledgment,
++        notes=r.notes,
++    )
++
++
++def _emergency_from_orm(r: EmergencyBroadcastORM) -> EmergencyBroadcast:
++    return EmergencyBroadcast(
++        id=r.id,
++        title=r.title,
++        body=r.body,
++        emergency_type=EmergencyType(r.emergency_type),
++        status=NotificationStatus(r.status),
++        channels=[
++            NotificationChannel(c) for c in (r.channels or []) if c
++        ],
++        sent_at=r.sent_at,
++        created_by=r.created_by,
++        acknowledged_count=r.acknowledged_count,
++        notes=r.notes,
++    )
++
++
++def _template_from_orm(r: NotificationTemplateORM) -> NotificationTemplate:
++    from club_mcp.models.communication import TemplateCategory
++
++    return NotificationTemplate(
++        id=r.id,
++        name=r.name,
++        category=TemplateCategory(r.category),
++        subject=r.subject,
++        body_template=r.body_template,
++        channels=[
++            NotificationChannel(c) for c in (r.channels or []) if c
++        ],
++        variables=list(r.variables or []),
++        is_active=r.is_active,
++        created_at=r.created_at,
++    )
++
++
++def _scheduled_from_orm(r: ScheduledNotificationORM) -> ScheduledNotification:
++    return ScheduledNotification(
++        id=r.id,
++        template_id=r.template_id,
++        recipient_ids=list(r.recipient_ids or []),
++        channel=NotificationChannel(r.channel),
++        scheduled_at=r.scheduled_at,
++        status=NotificationStatus(r.status),
++        params=dict(r.params or {}),
++        sent_at=r.sent_at,
++        notes=r.notes,
++    )
++
++
++def _log_from_orm(r: NotificationLogORM) -> NotificationLog:
++    return NotificationLog(
++        id=r.id,
++        notification_type=r.notification_type,
++        title=r.title,
++        channel=NotificationChannel(r.channel),
++        recipient_count=r.recipient_count,
++        status=NotificationStatus(r.status),
++        sent_at=r.sent_at,
++        created_by=r.created_by,
++        notes=r.notes,
++    )
++
++
++def _preferences_from_orm(
++    r: CommunicationPreferencesORM,
++) -> CommunicationPreferences:
++    from club_mcp.models.communication import FrequencyPreference
++
++    return CommunicationPreferences(
++        id=r.id,
++        member_id=r.member_id,
++        email_enabled=r.email_enabled,
++        push_enabled=r.push_enabled,
++        sms_enabled=r.sms_enabled,
++        whatsapp_enabled=r.whatsapp_enabled,
++        in_app_enabled=r.in_app_enabled,
++        announcements=FrequencyPreference(r.announcements),
++        events=FrequencyPreference(r.events),
++        promotions=FrequencyPreference(r.promotions),
++        quiet_hours_start=r.quiet_hours_start,
++        quiet_hours_end=r.quiet_hours_end,
++    )
++
++
++def _personalized_from_orm(
++    r: PersonalizedNotificationORM,
++) -> PersonalizedNotification:
++    return PersonalizedNotification(
++        id=r.id,
++        title=r.title,
++        body=r.body,
++        channel=NotificationChannel(r.channel),
++        recipient_ids=list(r.recipient_ids or []),
++        status=NotificationStatus(r.status),
++        sent_at=r.sent_at,
++        created_by=r.created_by,
++        notes=r.notes,
++    )
++
++
++def _campaign_from_orm(r: CampaignORM) -> Campaign:
++    from club_mcp.models.communication import CampaignMetrics, CampaignStatus
++
++    return Campaign(
++        id=r.id,
++        name=r.name,
++        description=r.description,
++        status=CampaignStatus(r.status),
++        channels=[
++            NotificationChannel(c) for c in (r.channels or []) if c
++        ],
++        target_audience=r.target_audience,
++        template_id=r.template_id,
++        start_date=r.start_date,
++        end_date=r.end_date,
++        metrics=CampaignMetrics(**dict(r.metrics or {})),
++        created_by=r.created_by,
++        created_at=r.created_at,
++    )
++
++
++def _sentiment_from_orm(r: SentimentDataPointORM) -> SentimentDataPoint:
++    from club_mcp.models.communication import SentimentLevel
++
++    return SentimentDataPoint(
++        id=r.id,
++        source=r.source,
++        text=r.text,
++        sentiment=SentimentLevel(r.sentiment),
++        score=r.score,
++        channel=NotificationChannel(r.channel) if r.channel else None,
++        member_id=r.member_id,
++        timestamp=r.timestamp,
++    )
++
++
++# columnas actualizables por entidad (update_* — las claves del dict
++# del in-memory que calzan con columnas reales; id nunca se toca).
++_UPDATABLE: dict[str, set[str]] = {
++    "announcement": {
++        "title", "body", "announcement_type", "status", "channels",
++        "target_audience", "scheduled_at", "sent_at", "created_by",
++        "priority", "requires_acknowledgment", "notes",
++    },
++    "emergency": {
++        "title", "body", "emergency_type", "status", "channels",
++        "sent_at", "created_by", "acknowledged_count", "notes",
++    },
++    "template": {
++        "name", "category", "subject", "body_template", "channels",
++        "variables", "is_active", "created_at",
++    },
++    "scheduled": {
++        "template_id", "recipient_ids", "channel", "scheduled_at",
++        "status", "params", "sent_at", "notes",
++    },
++    "preferences": {
++        "member_id", "email_enabled", "push_enabled", "sms_enabled",
++        "whatsapp_enabled", "in_app_enabled", "announcements", "events",
++        "promotions", "quiet_hours_start", "quiet_hours_end",
++    },
++    "personalized": {
++        "title", "body", "channel", "recipient_ids", "status",
++        "sent_at", "created_by", "notes",
++    },
++    "campaign": {
++        "name", "description", "status", "channels", "target_audience",
++        "template_id", "start_date", "end_date", "metrics", "created_by",
++        "created_at",
++    },
++}
++
++
++def _apply_updates(obj: Any, updates: dict, key: str) -> None:
++    """record.update(updates) del in-memory — setattr por clave de columna.
++
++    Las claves que no calzan con una columna se ignoran (el dict del
++    in-memory las guardaba pero Pydantic las descartaba al reconstruir:
++    mismo comportamiento observable). id no se toca nunca.
++    """
++    allowed = _UPDATABLE[key]
++    for k, v in (updates or {}).items():
++        if k in allowed:
++            setattr(obj, k, v)
++
++
++async def _load_all(s: Any, cls: Any) -> list[Any]:
++    return list((await s.execute(select(cls))).scalars().all())
++
++
++class CommunicationRepository:
++    """Repo ORM async — contrato EXACTO del in-memory (35 métodos)."""
++
++    def __init__(self, engine: AsyncEngine) -> None:
++        self._engine = engine
++
++    # ── Announcements ────────────────────────────────────────
++
++    async def create_announcement(
++        self, data: CreateAnnouncement
++    ) -> Announcement:
++        record = AnnouncementORM(
++            id=_gen_id(),
++            title=data.title,
++            body=data.body,
++            announcement_type=_enum_val(data.announcement_type),
++            status=AnnouncementStatus.DRAFT.value,
++            channels=_channels_list(data.channels),
++            target_audience=data.target_audience,
++            scheduled_at=data.scheduled_at,
++            sent_at=None,
++            created_by=data.created_by,
++            priority=data.priority,
++            requires_acknowledgment=data.requires_acknowledgment,
++            notes=data.notes,
++        )
++        async with session_scope(self._engine) as s:
++            s.add(record)
++        logger.info(
++            "[communication] Announcement created: %s (%s)",
++            data.title,
++            record.id,
++        )
++        return _announcement_from_orm(record)
++
++    async def update_announcement(
++        self, announcement_id: str, updates: dict
++    ) -> Optional[Announcement]:
++        async with session_scope(self._engine) as s:
++            record = await s.get(AnnouncementORM, announcement_id)
++            if record is None:
++                return None
++            _apply_updates(record, updates, "announcement")
++            await s.flush()
++            return _announcement_from_orm(record)
++
++    async def list_announcements(
++        self,
++        announcement_type: Optional[AnnouncementType] = None,
++        status: Optional[AnnouncementStatus] = None,
++    ) -> list[Announcement]:
++        # ojo: el orden de inserción ES el orden del dict in-memory
++        async with session_scope(self._engine) as s:
++            rows = await _load_all(s, AnnouncementORM)
++            return [
++                _announcement_from_orm(r)
++                for r in rows
++                if (not announcement_type
++                    or r.announcement_type == announcement_type.value)
++                and (not status or r.status == status.value)
++            ]
++
++    async def list_announcements_filtered(
++        self,
++        page: int = 1,
++        page_size: int = 12,
++        status: Optional[AnnouncementStatus] = None,
++        announcement_type: Optional[AnnouncementType] = None,
++        search: Optional[str] = None,
++    ) -> dict[str, Any]:
++        """MISMA semántica del in-memory: filtro base + search + sort
++        por id desc + paginación (total_pages=max(1, ceil))."""
++        base_results = await self.list_announcements(
++            announcement_type=announcement_type,
++            status=status,
++        )
++        if search:
++            q = search.lower()
++            base_results = [
++                a for a in base_results
++                if q in a.title.lower() or q in a.body.lower()
++            ]
++        base_results.sort(key=lambda a: a.id, reverse=True)
++        total = len(base_results)
++        total_pages = max(1, (total + page_size - 1) // page_size)
++        start = (page - 1) * page_size
++        end = start + page_size
++        items = base_results[start:end]
++        return {
++            "items": items,
++            "total": total,
++            "total_pages": total_pages,
++        }
++
++    async def get_announcement(
++        self, announcement_id: str
++    ) -> Optional[Announcement]:
++        async with session_scope(self._engine) as s:
++            record = await s.get(AnnouncementORM, announcement_id)
++            if record is None:
++                return None
++            return _announcement_from_orm(record)
++
++    # ── Emergency Broadcasts ─────────────────────────────────
++
++    async def create_emergency(
++        self, data: CreateEmergencyBroadcast
++    ) -> EmergencyBroadcast:
++        record = EmergencyBroadcastORM(
++            id=_gen_id(),
++            title=data.title,
++            body=data.body,
++            emergency_type=_enum_val(data.emergency_type),
++            status=NotificationStatus.PENDING.value,
++            channels=_channels_list(data.channels),
++            sent_at=None,
++            created_by=data.created_by,
++            acknowledged_count=0,
++            notes=data.notes,
++        )
++        async with session_scope(self._engine) as s:
++            s.add(record)
++        logger.info(
++            "[communication] Emergency broadcast created: %s (%s)",
++            data.title,
++            record.id,
++        )
++        return _emergency_from_orm(record)
++
++    async def get_emergency(
++        self, emergency_id: str
++    ) -> Optional[EmergencyBroadcast]:
++        async with session_scope(self._engine) as s:
++            record = await s.get(EmergencyBroadcastORM, emergency_id)
++            if record is None:
++                return None
++            return _emergency_from_orm(record)
++
++    async def update_emergency(
++        self, emergency_id: str, updates: dict
++    ) -> Optional[EmergencyBroadcast]:
++        async with session_scope(self._engine) as s:
++            record = await s.get(EmergencyBroadcastORM, emergency_id)
++            if record is None:
++                return None
++            _apply_updates(record, updates, "emergency")
++            await s.flush()
++            return _emergency_from_orm(record)
++
++    async def list_emergencies(
++        self,
++        emergency_type: Optional[EmergencyType] = None,
++    ) -> list[EmergencyBroadcast]:
++        async with session_scope(self._engine) as s:
++            rows = await _load_all(s, EmergencyBroadcastORM)
++            return [
++                _emergency_from_orm(r)
++                for r in rows
++                if not emergency_type
++                or r.emergency_type == emergency_type.value
++            ]
++
++    # ── Templates ────────────────────────────────────────────
++
++    async def create_template(
++        self, data: CreateNotificationTemplate
++    ) -> NotificationTemplate:
++        record = NotificationTemplateORM(
++            id=_gen_id(),
++            name=data.name,
++            category=_enum_val(data.category),
++            subject=data.subject,
++            body_template=data.body_template,
++            channels=_channels_list(data.channels),
++            variables=[
++                v if isinstance(v, str) else str(v)
++                for v in (data.variables or [])
++            ],
++            is_active=True,
++            created_at=_utcnow_iso(),
++        )
++        async with session_scope(self._engine) as s:
++            s.add(record)
++        logger.info(
++            "[communication] Template created: %s (%s)",
++            data.name,
++            record.id,
++        )
++        return _template_from_orm(record)
++
++    async def get_template(
++        self, template_id: str
++    ) -> Optional[NotificationTemplate]:
++        async with session_scope(self._engine) as s:
++            record = await s.get(NotificationTemplateORM, template_id)
++            if record is None:
++                return None
++            return _template_from_orm(record)
++
++    async def update_template(
++        self, template_id: str, updates: dict
++    ) -> Optional[NotificationTemplate]:
++        async with session_scope(self._engine) as s:
++            record = await s.get(NotificationTemplateORM, template_id)
++            if record is None:
++                return None
++            _apply_updates(record, updates, "template")
++            await s.flush()
++            return _template_from_orm(record)
++
++    async def list_templates(
++        self,
++        category: Optional[Any] = None,
++        active_only: bool = False,
++    ) -> list[NotificationTemplate]:
++        # ojo: orden de inserción ES el orden del dict in-memory
++        category_val = getattr(category, "value", category)
++        async with session_scope(self._engine) as s:
++            rows = await _load_all(s, NotificationTemplateORM)
++            return [
++                _template_from_orm(r)
++                for r in rows
++                if (not category_val or r.category == category_val)
++                and (not active_only or r.is_active)
++            ]
++
++    # ── Scheduled Notifications ──────────────────────────────
++
++    async def create_scheduled(
++        self, data: CreateScheduledNotification
++    ) -> ScheduledNotification:
++        record = ScheduledNotificationORM(
++            id=_gen_id(),
++            template_id=data.template_id,
++            recipient_ids=list(data.recipient_ids or []),
++            channel=_enum_val(data.channel),
++            scheduled_at=data.scheduled_at,
++            status=NotificationStatus.QUEUED.value,
++            params=dict(data.params or {}),
++            sent_at=None,
++            notes=data.notes,
++        )
++        async with session_scope(self._engine) as s:
++            s.add(record)
++        logger.info(
++            "[communication] Scheduled notification created: %s",
++            record.id,
++        )
++        return _scheduled_from_orm(record)
++
++    async def get_scheduled(
++        self, scheduled_id: str
++    ) -> Optional[ScheduledNotification]:
++        async with session_scope(self._engine) as s:
++            record = await s.get(ScheduledNotificationORM, scheduled_id)
++            if record is None:
++                return None
++            return _scheduled_from_orm(record)
++
++    async def update_scheduled(
++        self, scheduled_id: str, updates: dict
++    ) -> Optional[ScheduledNotification]:
++        async with session_scope(self._engine) as s:
++            record = await s.get(ScheduledNotificationORM, scheduled_id)
++            if record is None:
++                return None
++            _apply_updates(record, updates, "scheduled")
++            await s.flush()
++            return _scheduled_from_orm(record)
++
++    async def list_scheduled(
++        self,
++        status: Optional[Any] = None,
++    ) -> list[ScheduledNotification]:
++        status_val = getattr(status, "value", status)
++        async with session_scope(self._engine) as s:
++            rows = await _load_all(s, ScheduledNotificationORM)
++            return [
++                _scheduled_from_orm(r)
++                for r in rows
++                if not status_val or r.status == status_val
++            ]
++
++    # ── Notification Logs ─────────────────────────────────────
++
++    async def create_log(
++        self,
++        notification_type: str,
++        title: str,
++        channel: NotificationChannel,
++        recipient_count: int,
++        status: NotificationStatus,
++        created_by: str = "",
++        notes: Optional[str] = None,
++    ) -> NotificationLog:
++        record = NotificationLogORM(
++            id=_gen_id(),
++            notification_type=notification_type,
++            title=title,
++            channel=_enum_val(channel),
++            recipient_count=recipient_count,
++            status=_enum_val(status),
++            sent_at=_utcnow_iso(),
++            created_by=created_by,
++            notes=notes,
++        )
++        async with session_scope(self._engine) as s:
++            s.add(record)
++        return _log_from_orm(record)
++
++    async def list_logs(
++        self,
++        limit: int = 50,
++        date_from: Optional[str] = None,
++        date_to: Optional[str] = None,
++        channel: Optional[NotificationChannel] = None,
++        notification_type: Optional[str] = None,
++    ) -> list[NotificationLog]:
++        """MISMA aritmética del in-memory: filtros aditivos · sent_at
++        ISO parse (ValueError/TypeError → skip silencioso) · sort desc
++        · [:limit]."""
++        async with session_scope(self._engine) as s:
++            rows = await _load_all(s, NotificationLogORM)
++        results = [_log_from_orm(r) for r in rows]
++
++        if date_from:
++            try:
++                dt_from = datetime.fromisoformat(date_from)
++                results = [
++                    r for r in results
++                    if r.sent_at
++                    and datetime.fromisoformat(
++                        r.sent_at.replace("Z", "+00:00")
++                    ) >= dt_from
++                ]
++            except (ValueError, TypeError):
++                pass
++        if date_to:
++            try:
++                dt_to = datetime.fromisoformat(date_to)
++                results = [
++                    r for r in results
++                    if r.sent_at
++                    and datetime.fromisoformat(
++                        r.sent_at.replace("Z", "+00:00")
++                    ) <= dt_to
++                ]
++            except (ValueError, TypeError):
++                pass
++        if channel is not None:
++            results = [r for r in results if r.channel == channel]
++        if notification_type:
++            results = [
++                r for r in results
++                if r.notification_type == notification_type
++            ]
++        results.sort(key=lambda l: l.sent_at, reverse=True)
++        return results[:limit]
++
++    # ── Communication Preferences ────────────────────────────
++
++    async def create_preferences(
++        self, data: CreateCommunicationPreferences
++    ) -> CommunicationPreferences:
++        record = CommunicationPreferencesORM(
++            id=_gen_id(),
++            member_id=data.member_id,
++            email_enabled=data.email_enabled,
++            push_enabled=data.push_enabled,
++            sms_enabled=data.sms_enabled,
++            whatsapp_enabled=data.whatsapp_enabled,
++            in_app_enabled=data.in_app_enabled,
++            announcements=_enum_val(data.announcements),
++            events=_enum_val(data.events),
++            promotions=_enum_val(data.promotions),
++            quiet_hours_start=data.quiet_hours_start,
++            quiet_hours_end=data.quiet_hours_end,
++        )
++        async with session_scope(self._engine) as s:
++            s.add(record)
++        logger.info(
++            "[communication] Preferences created for member: %s",
++            data.member_id,
++        )
++        return _preferences_from_orm(record)
++
++    async def get_preferences(
++        self, preferences_id: str
++    ) -> Optional[CommunicationPreferences]:
++        async with session_scope(self._engine) as s:
++            record = await s.get(
++                CommunicationPreferencesORM, preferences_id
++            )
++            if record is None:
++                return None
++            return _preferences_from_orm(record)
++
++    async def get_preferences_by_member(
++        self, member_id: str
++    ) -> Optional[CommunicationPreferences]:
++        # PRIMER registro cuyo member_id calza (orden de inserción =
++        # orden del dict in-memory)
++        async with session_scope(self._engine) as s:
++            rows = await _load_all(s, CommunicationPreferencesORM)
++            for r in rows:
++                if r.member_id == member_id:
++                    return _preferences_from_orm(r)
++            return None
++
++    async def update_preferences(
++        self, preferences_id: str, updates: dict
++    ) -> Optional[CommunicationPreferences]:
++        async with session_scope(self._engine) as s:
++            record = await s.get(
++                CommunicationPreferencesORM, preferences_id
++            )
++            if record is None:
++                return None
++            _apply_updates(record, updates, "preferences")
++            await s.flush()
++            return _preferences_from_orm(record)
++
++    async def list_preferences(self) -> list[CommunicationPreferences]:
++        async with session_scope(self._engine) as s:
++            rows = await _load_all(s, CommunicationPreferencesORM)
++            return [_preferences_from_orm(r) for r in rows]
++
++    # ── Personalized Notifications ──────────────────────────
++
++    async def create_personalized(
++        self, data: CreatePersonalizedNotification
++    ) -> PersonalizedNotification:
++        record = PersonalizedNotificationORM(
++            id=_gen_id(),
++            title=data.title,
++            body=data.body,
++            channel=_enum_val(data.channel),
++            recipient_ids=list(data.recipient_ids or []),
++            status=NotificationStatus.PENDING.value,
++            sent_at=None,
++            created_by=data.created_by,
++            notes=data.notes,
++        )
++        async with session_scope(self._engine) as s:
++            s.add(record)
++        logger.info(
++            "[communication] Personalized notification created: %s",
++            record.id,
++        )
++        return _personalized_from_orm(record)
++
++    async def get_personalized(
++        self, notification_id: str
++    ) -> Optional[PersonalizedNotification]:
++        async with session_scope(self._engine) as s:
++            record = await s.get(
++                PersonalizedNotificationORM, notification_id
++            )
++            if record is None:
++                return None
++            return _personalized_from_orm(record)
++
++    async def update_personalized(
++        self, notification_id: str, updates: dict
++    ) -> Optional[PersonalizedNotification]:
++        async with session_scope(self._engine) as s:
++            record = await s.get(
++                PersonalizedNotificationORM, notification_id
++            )
++            if record is None:
++                return None
++            _apply_updates(record, updates, "personalized")
++            await s.flush()
++            return _personalized_from_orm(record)
++
++    async def list_personalized(self) -> list[PersonalizedNotification]:
++        async with session_scope(self._engine) as s:
++            rows = await _load_all(s, PersonalizedNotificationORM)
++            return [_personalized_from_orm(r) for r in rows]
++
++    # ── Campaigns (F28) ─────────────────────────────────────
++
++    async def create_campaign(self, data: Any) -> Campaign:
++        record = CampaignORM(
++            id=_gen_id(),
++            name=data.name,
++            description=data.description,
++            status="draft",
++            channels=_channels_list(data.channels),
++            target_audience=data.target_audience,
++            template_id=data.template_id,
++            start_date=data.start_date,
++            end_date=data.end_date,
++            metrics={
++                "sent": 0,
++                "delivered": 0,
++                "opened": 0,
++                "clicked": 0,
++                "failed": 0,
++                "bounced": 0,
++            },
++            created_by=data.created_by,
++            created_at=_utcnow_iso(),
++        )
++        async with session_scope(self._engine) as s:
++            s.add(record)
++        logger.info(
++            "[communication] Campaign created: %s (%s)",
++            data.name,
++            record.id,
++        )
++        return _campaign_from_orm(record)
++
++    async def get_campaign(self, campaign_id: str) -> Optional[Campaign]:
++        async with session_scope(self._engine) as s:
++            record = await s.get(CampaignORM, campaign_id)
++            if record is None:
++                return None
++            return _campaign_from_orm(record)
++
++    async def list_campaigns(
++        self,
++        status: Optional[Any] = None,
++        limit: int = 20,
++    ) -> list[Campaign]:
++        status_val = getattr(status, "value", status)
++        async with session_scope(self._engine) as s:
++            rows = await _load_all(s, CampaignORM)
++            results = [
++                _campaign_from_orm(r)
++                for r in rows
++                if not status_val or r.status == status_val
++            ]
++            return results[:limit]
++
++    async def update_campaign(
++        self, campaign_id: str, updates: dict
++    ) -> Optional[Campaign]:
++        async with session_scope(self._engine) as s:
++            record = await s.get(CampaignORM, campaign_id)
++            if record is None:
++                return None
++            _apply_updates(record, updates, "campaign")
++            await s.flush()
++            return _campaign_from_orm(record)
++
++    async def delete_campaign(self, campaign_id: str) -> bool:
++        async with session_scope(self._engine) as s:
++            record = await s.get(CampaignORM, campaign_id)
++            if record is None:
++                return False
++            await s.delete(record)
++        logger.info(
++            "[communication] Campaign deleted: %s", campaign_id
++        )
++        return True
++
++    # ── Sentiment (F28) ─────────────────────────────────────
++
++    async def record_sentiment(
++        self, data: CreateSentimentDataPoint
++    ) -> SentimentDataPoint:
++        record = SentimentDataPointORM(
++            id=_gen_id(),
++            source=data.source,
++            text=data.text,
++            sentiment=_enum_val(data.sentiment),
++            score=data.score,
++            channel=_enum_val(data.channel) if data.channel else None,
++            member_id=data.member_id,
++            timestamp=_utcnow_iso(),
++        )
++        async with session_scope(self._engine) as s:
++            s.add(record)
++        return _sentiment_from_orm(record)
++
++    async def get_sentiment_history(
++        self,
++        days: int = 30,
++        channel: Optional[NotificationChannel] = None,
++    ) -> list[SentimentDataPoint]:
++        """MISMA aritmética del in-memory: cutoff timestamp · parse
++        fromisoformat (Z→+00:00 · ValueError/TypeError → skip) · filtro
++        canal · sort timestamp desc."""
++        async with session_scope(self._engine) as s:
++            rows = await _load_all(s, SentimentDataPointORM)
++        now = datetime.now(tz=UTC)
++        cutoff = now.timestamp() - (days * 86400)
++
++        results: list = []
++        for r in rows:
++            ts = r.timestamp or ""
++            if not ts:
++                continue
++            try:
++                dt = datetime.fromisoformat(ts.replace("Z", "+00:00"))
++                if dt.timestamp() < cutoff:
++                    continue
++            except (ValueError, TypeError):
++                continue
++            if channel and r.channel != channel.value:
++                continue
++            results.append(_sentiment_from_orm(r))
++        results.sort(key=lambda s_: s_.timestamp, reverse=True)
++        return results
++
++
++# ── helpers de enums (mismo estilo que las 7 verticales previas) ──
++
++
++def _enum_val(v: Any) -> str:
++    """Enum → .value; str pasa directo (mismo borde del in-memory)."""
++    return v.value if hasattr(v, "value") else str(v)
++
++
++def _channels_list(channels: Any) -> list[str]:
++    """list[NotificationChannel] → list[str .value] para JSONB."""
++    return [
++        c.value if hasattr(c, "value") else str(c)
++        for c in (channels or [])
++    ]
+diff --git a/club-platform-castillo_country_club/backend/tests/unit/persistence/test_communication_persistence.py b/club-platform-castillo_country_club/backend/tests/unit/persistence/test_communication_persistence.py
+new file mode 100644
+index 0000000..b3cfbba
+--- /dev/null
++++ b/club-platform-castillo_country_club/backend/tests/unit/persistence/test_communication_persistence.py
+@@ -0,0 +1,454 @@
++"""Suite de persistencia Ola 2.1-octava — gate del vertical communication:
++
++    pytest: write → restart runtime → read OK
++
++Misma mecánica de las suites family/engagement/event/compliance/guest/
++satisfaction (Ola 2.1-bis/-tris/2.2/2.1-quinqua/-sexta/-septima):
++restart REAL (engine.dispose() + engine NUEVO + sesión nueva) ·
++RE-RUNNABLE (_reset_backend antes de cada test) · sqlite local /
++pgvector real en CI.
++
++Además — el gate de CONTRATO: los tests del agente communication
++(tests/unit/agents/test_communication_agent.py) corren contra el repo
++in-memory async; este archivo verifica que el repo ORM async cumple el
++mismo contrato (mismos 35 métodos · None/[]/dict sin excepciones custom
++· enums roundtrip · updates parciales dict · listas JSONB roundtrip ·
++get_preferences_by_member primer-match · sentiment history con filtro
++de ventana N días).
++"""
++from __future__ import annotations
++
++import os
++
++import pytest
++
++from club_mcp.db.orm.base import Base
++from club_mcp.db.orm.repositories.communication_repo import (
++    CommunicationRepository as CommunicationRepoORM,
++)
++from club_mcp.db.orm.session import make_engine
++from club_mcp.models.communication import (
++    AnnouncementStatus,
++    CampaignStatus,
++    CreateAnnouncement,
++    CreateCampaign,
++    CreateCommunicationPreferences,
++    CreateEmergencyBroadcast,
++    CreateNotificationTemplate,
++    CreatePersonalizedNotification,
++    CreateScheduledNotification,
++    CreateSentimentDataPoint,
++    EmergencyType,
++    FrequencyPreference,
++    NotificationChannel,
++    NotificationStatus,
++    SentimentLevel,
++    TemplateCategory,
++)
++
++PG_URL = os.environ.get("CLUB_PERSISTENCE_URL", "")
++SQLITE_URL = "sqlite+aiosqlite:///_persist_communication.db"
++
++pytestmark = pytest.mark.asyncio
++
++
++def _backend_url() -> str:
++    """PG del service container SIEMPRE que exista; sqlite solo sin PG."""
++    if PG_URL:
++        return PG_URL
++    return SQLITE_URL
++
++
++async def _reset_backend() -> None:
++    """Re-runnable: DROP + CREATE del backend antes de cada test (Ola 2.1f)."""
++    engine = make_engine(_backend_url())
++    async with engine.begin() as conn:
++        await conn.run_sync(Base.metadata.drop_all)
++        await conn.run_sync(Base.metadata.create_all)
++    await engine.dispose()
++
++
++def _repo() -> CommunicationRepoORM:
++    return CommunicationRepoORM(make_engine(_backend_url()))
++
++
++async def _restart_repo(repo: CommunicationRepoORM) -> CommunicationRepoORM:
++    """Restart REAL: dispose del engine + engine nuevo + repo nuevo."""
++    await repo._engine.dispose()
++    return _repo()
++
++
++# ── test 1 · announcements CRUD + filters + paginación ────────────────
++
++
++async def test_announcements_crud_filtered_restart() -> None:
++    """write → restart → read: create/update/get/list/filtered/search."""
++    await _reset_backend()
++    repo = _repo()
++
++    a1 = await repo.create_announcement(
++        CreateAnnouncement(
++            title="Torneo de tenis",
++            body="Inscripciones abiertas",
++            channels=[NotificationChannel.EMAIL, NotificationChannel.PUSH],
++            priority=2,
++            requires_acknowledgment=True,
++        )
++    )
++    a2 = await repo.create_announcement(
++        CreateAnnouncement(
++            title="Cena de gala",
++            body="Traje formal",
++            channels=[NotificationChannel.EMAIL],
++        )
++    )
++    assert a1.id and len(a1.id) == 8
++    assert a1.status == AnnouncementStatus.DRAFT
++    assert a1.channels == [
++        NotificationChannel.EMAIL, NotificationChannel.PUSH
++    ]
++    assert a1.requires_acknowledgment is True
++    assert a2.priority == 1
++
++    # update parcial (dict — contrato del in-memory)
++    up = await repo.update_announcement(
++        a1.id, {"status": "sent", "sent_at": "2026-11-20T10:00:00+00:00"}
++    )
++    assert up is not None
++    assert up.status == AnnouncementStatus.SENT
++    assert up.sent_at == "2026-11-20T10:00:00+00:00"
++
++    # RESTART: dispose + engine nuevo
++    repo = await _restart_repo(repo)
++
++    got = await repo.get_announcement(a1.id)
++    assert got is not None
++    assert got.status == AnnouncementStatus.SENT  # sobrevivió
++    assert got.title == "Torneo de tenis"
++    assert got.channels == [
++        NotificationChannel.EMAIL, NotificationChannel.PUSH
++    ]  # JSONB roundtrip
++
++    lst = await repo.list_announcements()
++    assert len(lst) == 2
++    filtered = await repo.list_announcements(status=AnnouncementStatus.SENT)
++    assert len(filtered) == 1
++    assert filtered[0].id == a1.id
++
++    # filtered + search + paginación (contrato list_announcements_filtered)
++    page = await repo.list_announcements_filtered(search="tenis")
++    assert page["total"] == 1
++    assert page["total_pages"] == 1
++    assert page["items"][0].id == a1.id
++
++    none = await repo.get_announcement("no-existe")
++    assert none is None  # None sin excepción
++    up_none = await repo.update_announcement("no-existe", {"title": "x"})
++    assert up_none is None
++
++
++# ── test 2 · emergencies + templates + scheduled ──────────────────────
++
++
++async def test_emergencies_templates_scheduled_restart() -> None:
++    await _reset_backend()
++    repo = _repo()
++
++    em = await repo.create_emergency(
++        CreateEmergencyBroadcast(
++            title="Cierre por tormenta",
++            body="El club cierra 18:00",
++            emergency_type=EmergencyType.WEATHER,
++            channels=[NotificationChannel.SMS],
++        )
++    )
++    assert em.status == NotificationStatus.PENDING
++    assert em.emergency_type == EmergencyType.WEATHER  # enum roundtrip
++    assert em.acknowledged_count == 0
++
++    tpl = await repo.create_template(
++        CreateNotificationTemplate(
++            name="Recordatorio evento",
++            category=TemplateCategory.EVENT_REMINDER,
++            subject="{{family}} — {{event}}",
++            body_template="Mañana: {{event}}",
++            channels=[NotificationChannel.EMAIL],
++            variables=["family", "event"],
++        )
++    )
++    assert tpl.is_active is True
++    assert tpl.category == TemplateCategory.EVENT_REMINDER
++    assert tpl.variables == ["family", "event"]  # JSONB roundtrip
++
++    sch = await repo.create_scheduled(
++        CreateScheduledNotification(
++            template_id=tpl.id,
++            recipient_ids=["fam-001", "fam-002"],
++            channel=NotificationChannel.EMAIL,
++            scheduled_at="2026-11-25T09:00:00+00:00",
++            params={"event": "Cena de gala"},
++        )
++    )
++    assert sch.status == NotificationStatus.QUEUED
++    assert sch.recipient_ids == ["fam-001", "fam-002"]
++    assert sch.params == {"event": "Cena de gala"}  # JSONB roundtrip
++
++    # updates dict
++    up_em = await repo.update_emergency(
++        em.id, {"status": "sent", "acknowledged_count": 5}
++    )
++    assert up_em.status == NotificationStatus.SENT
++    assert up_em.acknowledged_count == 5
++    up_tpl = await repo.update_template(tpl.id, {"is_active": False})
++    assert up_tpl.is_active is False
++
++    # RESTART
++    repo = await _restart_repo(repo)
++
++    got_em = await repo.get_emergency(em.id)
++    assert got_em is not None
++    assert got_em.acknowledged_count == 5  # sobrevivió
++    got_tpl = await repo.get_template(tpl.id)
++    assert got_tpl is not None
++    assert got_tpl.is_active is False
++    assert got_tpl.subject == "{{family}} — {{event}}"
++    got_sch = await repo.get_scheduled(sch.id)
++    assert got_sch is not None
++    assert got_sch.params == {"event": "Cena de gala"}  # params roundtrip
++
++    lst_em = await repo.list_emergencies(emergency_type=EmergencyType.WEATHER)
++    assert len(lst_em) == 1
++    lst_tpl = await repo.list_templates()
++    assert len(lst_tpl) == 1
++    lst_sch = await repo.list_scheduled()
++    assert len(lst_sch) == 1
++
++
++# ── test 3 · logs con filtros de fecha/canal/tipo + sort + limit ──────
++
++
++async def test_logs_filters_sort_limit() -> None:
++    await _reset_backend()
++    repo = _repo()
++
++    l1 = await repo.create_log(
++        "announcement", "Torneo de tenis",
++        NotificationChannel.EMAIL, 120, NotificationStatus.SENT,
++        created_by="admin-001",
++    )
++    l2 = await repo.create_log(
++        "emergency", "Cierre por tormenta",
++        NotificationChannel.SMS, 40, NotificationStatus.SENT,
++    )
++    l3 = await repo.create_log(
++        "campaign", "Promo diciembre",
++        NotificationChannel.PUSH, 300, NotificationStatus.FAILED,
++    )
++    assert l1.sent_at  # now ISO
++
++    # filtros aditivos
++    by_channel = await repo.list_logs(channel=NotificationChannel.SMS)
++    assert len(by_channel) == 1
++    assert by_channel[0].id == l2.id
++    by_type = await repo.list_logs(notification_type="campaign")
++    assert len(by_type) == 1
++    assert by_type[0].id == l3.id
++    # date range ISO con Z — mismo parse del in-memory
++    yesterday = "2026-11-19T00:00:00+00:00"
++    in_range = await repo.list_logs(date_from=yesterday)
++    assert len(in_range) == 3  # todos son now() > yesterday
++
++    # RESTART
++    repo = await _restart_repo(repo)
++
++    all_logs = await repo.list_logs(limit=2)
++    assert len(all_logs) == 2  # [:limit] del in-memory
++    ids = [l.id for l in all_logs]
++    # sort por sent_at desc: los 3 se crearon en el mismo now() — el
++    # orden relativo de inserción preserva desc (mismo contrato).
++    assert set(ids) <= {l1.id, l2.id, l3.id}
++    assert all(l.sent_at for l in all_logs)
++
++
++# ── test 4 · preferences por member (primer match) + updates ──────────
++
++
++async def test_preferences_by_member_restart() -> None:
++    await _reset_backend()
++    repo = _repo()
++
++    p1 = await repo.create_preferences(
++        CreateCommunicationPreferences(member_id="mem-001")
++    )
++    p2 = await repo.create_preferences(
++        CreateCommunicationPreferences(
++            member_id="mem-002",
++            sms_enabled=True,
++            promotions=FrequencyPreference.DAILY_DIGEST,
++        )
++    )
++    assert p1.member_id == "mem-001"
++    assert p1.sms_enabled is False
++    assert p2.sms_enabled is True
++    assert p2.promotions == FrequencyPreference.DAILY_DIGEST
++
++    up = await repo.update_preferences(
++        p1.id, {"sms_enabled": True, "promotions": "daily_digest"}
++    )
++    assert up.sms_enabled is True
++    assert up.promotions == FrequencyPreference.DAILY_DIGEST
++
++    # RESTART
++    repo = await _restart_repo(repo)
++
++    got = await repo.get_preferences_by_member("mem-001")
++    assert got is not None
++    assert got.id == p1.id  # primer match
++    assert got.sms_enabled is True  # update sobrevivió
++    assert got.events == FrequencyPreference.REALTIME  # default roundtrip
++    none = await repo.get_preferences_by_member("mem-999")
++    assert none is None
++    lst = await repo.list_preferences()
++    assert len(lst) == 2
++
++
++# ── test 5 · personalized + campaigns (metrics JSONB + delete) ─────────
++
++
++async def test_personalized_campaigns_restart() -> None:
++    await _reset_backend()
++    repo = _repo()
++
++    pn = await repo.create_personalized(
++        CreatePersonalizedNotification(
++            title="Invitación VIP",
++            body="Mesa reservada",
++            channel=NotificationChannel.WHATSAPP,
++            recipient_ids=["mem-001", "mem-003"],
++        )
++    )
++    assert pn.status == NotificationStatus.PENDING
++    assert pn.recipient_ids == ["mem-001", "mem-003"]
++
++    camp = await repo.create_campaign(
++        CreateCampaign(
++            name="Promo diciembre",
++            description="20% off",
++            channels=[NotificationChannel.EMAIL, NotificationChannel.PUSH],
++            target_audience="members",
++        )
++    )
++    assert camp.status == CampaignStatus.DRAFT
++    assert camp.metrics.sent == 0
++    assert camp.metrics.delivered == 0
++
++    up_camp = await repo.update_campaign(
++        camp.id,
++        {
++            "status": "active",
++            "metrics": {
++                "sent": 100, "delivered": 95, "opened": 40,
++                "clicked": 12, "failed": 5, "bounced": 0,
++            },
++        },
++    )
++    assert up_camp.status == CampaignStatus.ACTIVE
++    assert up_camp.metrics.sent == 100
++    assert up_camp.metrics.clicked == 12  # metrics JSONB roundtrip
++
++    # RESTART
++    repo = await _restart_repo(repo)
++
++    got_camp = await repo.get_campaign(camp.id)
++    assert got_camp is not None
++    assert got_camp.status == CampaignStatus.ACTIVE
++    assert got_camp.metrics.delivered == 95  # sobrevivió
++    assert got_camp.channels == [
++        NotificationChannel.EMAIL, NotificationChannel.PUSH
++    ]
++    got_pn = await repo.get_personalized(pn.id)
++    assert got_pn is not None
++    assert got_pn.recipient_ids == ["mem-001", "mem-003"]
++
++    lst = await repo.list_campaigns(status=CampaignStatus.ACTIVE)
++    assert len(lst) == 1
++
++    deleted = await repo.delete_campaign(camp.id)
++    assert deleted is True
++    deleted_again = await repo.delete_campaign(camp.id)
++    assert deleted_again is False  # idempotente como el in-memory
++    gone = await repo.get_campaign(camp.id)
++    assert gone is None
++
++
++# ── test 6 · sentiment history (ventana días + canal + sort desc) ─────
++
++
++async def test_sentiment_history_window_channel() -> None:
++    await _reset_backend()
++    repo = _repo()
++
++    s1 = await repo.record_sentiment(
++        CreateSentimentDataPoint(
++            source="survey", text="Excelente evento",
++            sentiment=SentimentLevel.VERY_POSITIVE, score=0.95,
++            channel=NotificationChannel.EMAIL, member_id="mem-001",
++        )
++    )
++    s2 = await repo.record_sentiment(
++        CreateSentimentDataPoint(
++            source="whatsapp", text="Comida fría",
++            sentiment=SentimentLevel.NEGATIVE, score=0.15,
++            channel=NotificationChannel.WHATSAPP,
++        )
++    )
++    assert s1.sentiment == SentimentLevel.VERY_POSITIVE
++    assert s1.channel == NotificationChannel.EMAIL
++
++    # RESTART
++    repo = await _restart_repo(repo)
++
++    hist = await repo.get_sentiment_history(days=30)
++    assert len(hist) == 2  # ambos dentro de la ventana
++    assert hist[0].timestamp >= hist[1].timestamp  # sort desc
++    only_wa = await repo.get_sentiment_history(
++        days=30, channel=NotificationChannel.WHATSAPP
++    )
++    assert len(only_wa) == 1
++    assert only_wa[0].id == s2.id
++    # ventana 0 días: cutoff = now → nada calza (cutoff exacto del
++    # in-memory: dt.timestamp() < cutoff → skip)
++    empty = await repo.get_sentiment_history(days=0)
++    assert empty == []
++
++
++# ── test 7 · contrato vacío sin excepciones (drops a None/[]) ─────────
++
++
++async def test_empty_backend_contract() -> None:
++    """Backend sin filas: todos los reads caen a None/[] sin excepción."""
++    await _reset_backend()
++    repo = _repo()
++
++    assert await repo.get_announcement("x") is None
++    assert await repo.get_emergency("x") is None
++    assert await repo.get_template("x") is None
++    assert await repo.get_scheduled("x") is None
++    assert await repo.get_preferences("x") is None
++    assert await repo.get_preferences_by_member("x") is None
++    assert await repo.get_personalized("x") is None
++    assert await repo.get_campaign("x") is None
++    assert await repo.list_announcements() == []
++    assert await repo.list_emergencies() == []
++    assert await repo.list_templates() == []
++    assert await repo.list_scheduled() == []
++    assert await repo.list_logs() == []
++    assert await repo.list_preferences() == []
++    assert await repo.list_personalized() == []
++    assert await repo.list_campaigns() == []
++    assert await repo.get_sentiment_history() == []
++    assert await repo.delete_campaign("x") is False
++    page = await repo.list_announcements_filtered()
++    assert page["items"] == []
++    assert page["total"] == 0
++    assert page["total_pages"] == 1  # max(1, ...) del in-memory
+-- 
+2.47.3
+

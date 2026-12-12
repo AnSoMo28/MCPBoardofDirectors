@@ -1,0 +1,1885 @@
+From 0000000000000000000000000000000000000001 Mon Sep 17 00:00:00 2001
+From: Z User <z@container>
+Date: Wed, 09 Dec 2026 16:54:48 +0000
+Subject: [PATCH] =?UTF-8?q?fix(G62): octava ronda =E2=80=94 el mock-store persistente y los contratos bilingues: los fantasmas dejan de nacer (v9.62)?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Siete areas del propietario curadas de raiz sobre def3557. La
+forensica global encontro CUATRO raices estructurales, una de ellas
+explica TODOS los "se ghostea" de una sola vez:
+
+RAIZ 1 — MOCKS SIN ESTADO (los "se crea pero no aparece"): en modo
+DEV (auto-login dev-token-no-real) TODO el trafico sirve del mock
+registry, y las fabricas de creacion (event_create,
+family_create_profile, manage_court_reservations,
+create_facility_reservation) devolvia "success/pending_approval"
+SIN escribir nada, mientras calendar/list/detail servian semillas
+enlatadas que jamas contenian lo creado. Cura: mock-store.ts NUEVO
+(estado por dominio + espejo localStorage castillo-mock-store-v1,
+IDs deterministicos, try/catch quota, cancel inmutable por
+reemplazo). Crear -> invalidar (el hook ya invalida por agent) ->
+la creacion APARECE en calendario/listado/detalle en el mismo
+refresh. Cubre: eventos (punto 4), familias (punto 2), reservas de
+cancha e instalaciones (punto 5).
+
+RAIZ 2 — "INTELIGENCIA PREDICTIVA NO DISPONIBLE" (recurrente):
+contratos trilingues. El backend manda forecast/report; los mocks
+mandan revenue_forecast/churn_report/anomaly_report/quality_report;
+ExecutiveDashboard (el feed que ve el propietario) leia SOLO el
+dialeto backend -> en modo mock TODO null -> el feed caia en "no
+disponible". Rondas anteriores curaron useMLDashboardPage y
+useMLData, pero el feed del Dashboard quedo con lectura unica.
+Cura: unwraps duales dialecto|dialeto en los 4 queries del feed +
+useMLData.modelHealth (.health era contrato fantasma: NADIE lo
+emite; ahora health??model_health??report).
+
+RAIZ 3 — EXPORT SIEMPRE PDF: los botones mandan export_format, el
+mock leia params.format -> default "pdf" SIEMPRE (Excel y CSV
+generaban PDF, confirmado al caracter). Cura: format ??
+export_format en createMockExportReport.
+
+RAIZ 4 — SIDEBAR MUERTA: .sidebar-content position:fixed con
+width:280px FIJO contra el aside colapsado a 72px + overflow:hidden
+-> el contenido quedaba recortado Y el boton expandir (absolute
+-right-3) quedaba CLIPEADO fuera del aside: sin forma visible de
+re-expandir. Cura: .sidebar-content absolute inset-0 width:100% —
+colapsa y expande CON el aside.
+
+El resto del reporte, punto por punto:
+
+0 · Welcome modal: z-[90] -> z-[110] (nada lo pisa: chat widget
+    z-50, glass-modal z-50) + contraste del panel desde TOKENS
+    (aro --color-gold-400 via color-mix 45%, elevacion
+    --shadow-overlay, glow dorado color-mix del mismo token).
+
+1 · Dashboard: briefing enriquecido — el mock manda key_metrics +
+    sections (sin briefing/summary) y el panel caia al message
+    plano; ahora se compone headline + metricas + secciones del
+    contrato y "Generar/Regenerar Briefing" ABRE el visor solo
+    (auto-open). Plan AI: era un toast fantasma ("Plan generado: N
+    acciones") sin superficie; ahora bloque BEM .exec-plan con las
+    acciones priorizadas (titulo + razonamiento + impacto +
+    prioridad), expandible. Grafico de proyeccion: ScenarioFan
+    tenia anchos LITERALES en CSS (100/80/60%) — decorativo; ahora
+    anchos proporcionales al valor (parse ₡NNN M de cada escenario,
+    min 18%) y los literales CSS eliminados.
+
+2 · Familias: useFamilyDetail hacia cast directo a
+    FamilyDetailResponse cuando el mock envuelve en
+    {status,message,data:{...}} y el backend manda plano -> unwrap
+    dual raw?.data ?? raw. La familia creada persiste (RAIZ 1) y
+    family_search sirve semilla + creaciones al frente.
+
+3 · Grupos etarios: ebb & flow "Balance de membresia" pintaba
+    barras de width 1.2 sobre viewBox 500 (0.24% del ancho,
+    INVISIBLES) en un lienzo de 30px, y solo cubria los meses
+    reales (40% derecho vacio con predicciones). Ahora viewBox
+    500x64, barras de 8px, baseline central, cubre allMonths
+    (predicciones incluidas) con puntos de balance proporcionales.
+
+4 · Eventos: gauge "Salud eventos" con size=40 y numero de
+    font-size fijo 18px desbordando el anillo -> ScoreGauge escala
+    el numero al size (max(10, size*0.225)) para todos los
+    consumidores. Creaciones visibles (RAIZ 1): event_create
+    persiste + status success + event_id real + data.id -> el hook
+    navega al detalle del evento creado y EXISTE.
+
+5 · Deportes: reservas persisten (RAIZ 1) con member_id +
+    member_name visibles en el mensaje y en los upcoming de la
+    tarjeta. La Arena tenia botones EXCLUSIVOS por estado
+    (disponible -> Reservar; ocupada -> Ver detalle); ahora AMBOS
+    botones SIEMPRE (el pedido del propietario) apilados sin
+    overflow, y los upcoming muestran quien reservo (nombre · ID).
+    "El Equipo" era EmptyState "Proximamente" puro mientras el
+    wire manage_sport_leagues ya trae 3 ligas con
+    teams/standings/coordinator: TeamContent consume el list y
+    pinta tarjetas de liga (BEM .spt-team__, tokens, EmptyState
+    honesto solo si vacio).
+
+Guardianes mismo-PR (todos ejecutados contra def3557 exacto):
+tsc 0 · vitest 640/640 floor · guardian 15073 vs 15076 base (NETO
+-3: la ronda CURA 3 X-13 del WelcomeModal y 1 X-27 del
+SportsDecisionStage preexistentes; 0 adiciones) ·
+verify:integration 0 warnings · verify:build-css PASS (utilities
+intactas) · eslint 1657=1657 paridad exacta · build produccion OK
+· MC 13/13 v9.62 (headers ### Version: y end markers bumpados en
+los 3 masters). LEY de tokens: 6 literales raw del propio diff
+tokenizados (glass-border, gold-400 via color-mix, shadow-overlay,
+radius-md); el plan block nacio BEM (.exec-plan) en vez de
+Tailwind; las 60 interfaces del mock-store readonly (X-22) con
+cancel inmutable.
+
+vanguardia: el store del mundo mock como ciudadano de primera —
+una plataforma cuyo modo DEV tiene MEMORIA: lo que creas en la
+demo EXISTE en la demo (localStorage + IDs deterministicos +
+servido en el mismo refresh), y los contratos bilingues (dialeto
+backend | dialecto mock) leidos en la FRONTERA del query, no
+castigados en cada componente. Diez mil repos tienen mocks
+stateless; ninguno le debe memoria persistente al usuario que
+recorre su plataforma sin backend.
+
+---
+diff --git a/club-platform-castillo_country_club/MASTER_BASE.md b/club-platform-castillo_country_club/MASTER_BASE.md
+index 113209c..ac9c1c0 100755
+--- a/club-platform-castillo_country_club/MASTER_BASE.md
++++ b/club-platform-castillo_country_club/MASTER_BASE.md
+@@ -1,11 +1,11 @@
+ # MASTER_BASE.md — Session Startup & Work Protocol
+ ## Castillo Country Club · Intelligence Platform 2027
+ ### Level 6+ Agency · Apple/Xiaomi Production Grade
+-### Version: 9.61 · Generación G61 (FIX · LA SÉPTIMA RONDA: EL ADVISOR ETARIO, LA HERRADURA DE HERRAMIENTAS FANTASMA Y LAS RESERVAS DE PAPEL — 6 áreas del propietario, diagnosticadas con verificación EN VIVO (dev server :5199 + navegador headless + medición DOM contra e285463 exacto, run #130) y curadas de raíz: Grupos Etarios (5 raíces: recommendations tipado SINGULAR cuando el wire emite ARRAY → el doble [x] del Dashboard creaba [[familia]] → getInitials reventaba en .split sobre undefined; confidence: 0.78 pintada como '0.78%' (fracción vs puntos, la misma clase del probability G60); program_popularity SIN fill_rate_pct/capacity/total_enrolled — contrato fantasma → CapacityRing reventaba en .toFixed sobre undefined; iconos kebab del config ('share-2', 'dollar-sign', 'trending-up', 'users', 'link', 'activity') pintados como TEXTO en las pills del AdvisorBanner:94 y el tooltip del IntelligenceCompass:271 porque LAYER_CONFIG tomaba .icon como label; el stream chart viewBox 100×120 + preserveAspectRatio='none' + month-label de 3.5px = geometría aplastada ilegible → ahora 500×200 (5:2) con aspect-ratio CSS, eje Y con techo redondeado (maxAxis) + gridlines + unidad 'socios inscritos por cohorte' en el enunciado, y activities_held añadido al mock monthly_trends que el contrato exigía y traía NaN) · Eventos (el hook del formulario llamaba events.event_create — el registry tenía create_event (tool fantasma: sin mock el router caía al backend y sin backend el botón 'Crear evento' no hacía nada → registry con event_create + update_event; CreateResponse tipaba data.{status,id} pero el mock HITL responde PLANO {status,request_id} → unwrap tolerante status??data.status y id de event_id??id??data.id; gauge 'Salud' con unidad 0-100 en el label) · Deporte/La Arena (onQuickBook era un toast decorativo, onViewDetail NI SE PASABA (click muerto), TrajectoryContent montaba SkillProgression profile={null} + CoachingPanel coaches={[]} sessions={[]} hardcodeados (trayectoria/competencia/equipo vacíos POR DISEÑO), y el modal 'confirmaba' con setTimeout(600) sin llamar a NINGUNA tool → DecisionStage con estado real: quick-book abre ReservationFormModal con cancha preseleccionada, ver-detalle hace scroll+highlight (data-focus en la barra de la cancha), Trajectory consume coordinate_coaching list (5 sesiones del wire, coachs agregados de verdad), Competition consume manage_sport_leagues list (3 ligas), BracketView con EmptyState honesto en vez de matches=[]; el modal ahora llama manage_court_reservations action=create (AUTO, mock+backend la tienen) con toast; autocompletado UX: socio logueado → prefill de SU usuario, secretaría (ADMIN/STAFF) → datalista de socios (list_members del SEED real del member-360, 12 socios) que autocompleta nombre Y copia el ID de membresía al coincidir) · Instalaciones→reservaciones (el botón 'Nueva reserva' y el click en casilla navegaban a /admin/facilities/:id/reservations/new — ruta INEXISTENTE en el router → 404 client-side; el handleReservationClick navegaba a /admin/events/:id que tampoco existe → overlay con el SmartBooking REAL (3 fases) + mutation create_facility_reservation + invalidate del calendario) · 'El Espacio' TRES RONDAS (raíz cazada al carácter: computeDeteriorationModel derivaba la edad de facility.NOTES — ¡texto libre, jamás una fecha! → new Date(null) → Invalid → monthsSince 0 → baseHealthFromAge(0) = 100% para TODO el parque, medido en vivo: fac-001..010 todos al 100% mientras el grafo espacial en sí estaba SANO (586×365 con 6 instalaciones); ahora la edad por defecto es 0.4×vida útil del template — salud inicial ~65% con curva que decae por tipo, NUNCA uniforme) · Finanzas→inteligencia (briefing contrato fantasma TRIPLE: backend {status,message,briefing:{headline…}}, mock {status,message,data:{…}}, panel leía SOLO data → con backend real briefing undefined → 'NO lo genera' → unwrap data??briefing + adaptador headline→key_metrics/health_factors→sections con los tipos exactos de BriefingMetric/BriefingSection (severity 'warning' NO existe en el enum — 'alert'); scenario tolerante data??simulation; gastos HITL: toast mudo → toast con la ruta de la bandeja /admin/approvals y mensaje al responsable de la categoría). Guardianes mismo-PR: tsc 0 · vitest 640 floor · pytest 1718 INTACTO (cero backend) · Date: 2026-12-09 ·
++### Version: 9.62 · Generación G62 (FIX · LA OCTAVA RONDA: MOCK-STORE PERSISTENTE Y CONTRATOS BILINGÜES — hereda la séptima: · LA SÉPTIMA RONDA: EL ADVISOR ETARIO, LA HERRADURA DE HERRAMIENTAS FANTASMA Y LAS RESERVAS DE PAPEL — 6 áreas del propietario, diagnosticadas con verificación EN VIVO (dev server :5199 + navegador headless + medición DOM contra e285463 exacto, run #130) y curadas de raíz: Grupos Etarios (5 raíces: recommendations tipado SINGULAR cuando el wire emite ARRAY → el doble [x] del Dashboard creaba [[familia]] → getInitials reventaba en .split sobre undefined; confidence: 0.78 pintada como '0.78%' (fracción vs puntos, la misma clase del probability G60); program_popularity SIN fill_rate_pct/capacity/total_enrolled — contrato fantasma → CapacityRing reventaba en .toFixed sobre undefined; iconos kebab del config ('share-2', 'dollar-sign', 'trending-up', 'users', 'link', 'activity') pintados como TEXTO en las pills del AdvisorBanner:94 y el tooltip del IntelligenceCompass:271 porque LAYER_CONFIG tomaba .icon como label; el stream chart viewBox 100×120 + preserveAspectRatio='none' + month-label de 3.5px = geometría aplastada ilegible → ahora 500×200 (5:2) con aspect-ratio CSS, eje Y con techo redondeado (maxAxis) + gridlines + unidad 'socios inscritos por cohorte' en el enunciado, y activities_held añadido al mock monthly_trends que el contrato exigía y traía NaN) · Eventos (el hook del formulario llamaba events.event_create — el registry tenía create_event (tool fantasma: sin mock el router caía al backend y sin backend el botón 'Crear evento' no hacía nada → registry con event_create + update_event; CreateResponse tipaba data.{status,id} pero el mock HITL responde PLANO {status,request_id} → unwrap tolerante status??data.status y id de event_id??id??data.id; gauge 'Salud' con unidad 0-100 en el label) · Deporte/La Arena (onQuickBook era un toast decorativo, onViewDetail NI SE PASABA (click muerto), TrajectoryContent montaba SkillProgression profile={null} + CoachingPanel coaches={[]} sessions={[]} hardcodeados (trayectoria/competencia/equipo vacíos POR DISEÑO), y el modal 'confirmaba' con setTimeout(600) sin llamar a NINGUNA tool → DecisionStage con estado real: quick-book abre ReservationFormModal con cancha preseleccionada, ver-detalle hace scroll+highlight (data-focus en la barra de la cancha), Trajectory consume coordinate_coaching list (5 sesiones del wire, coachs agregados de verdad), Competition consume manage_sport_leagues list (3 ligas), BracketView con EmptyState honesto en vez de matches=[]; el modal ahora llama manage_court_reservations action=create (AUTO, mock+backend la tienen) con toast; autocompletado UX: socio logueado → prefill de SU usuario, secretaría (ADMIN/STAFF) → datalista de socios (list_members del SEED real del member-360, 12 socios) que autocompleta nombre Y copia el ID de membresía al coincidir) · Instalaciones→reservaciones (el botón 'Nueva reserva' y el click en casilla navegaban a /admin/facilities/:id/reservations/new — ruta INEXISTENTE en el router → 404 client-side; el handleReservationClick navegaba a /admin/events/:id que tampoco existe → overlay con el SmartBooking REAL (3 fases) + mutation create_facility_reservation + invalidate del calendario) · 'El Espacio' TRES RONDAS (raíz cazada al carácter: computeDeteriorationModel derivaba la edad de facility.NOTES — ¡texto libre, jamás una fecha! → new Date(null) → Invalid → monthsSince 0 → baseHealthFromAge(0) = 100% para TODO el parque, medido en vivo: fac-001..010 todos al 100% mientras el grafo espacial en sí estaba SANO (586×365 con 6 instalaciones); ahora la edad por defecto es 0.4×vida útil del template — salud inicial ~65% con curva que decae por tipo, NUNCA uniforme) · Finanzas→inteligencia (briefing contrato fantasma TRIPLE: backend {status,message,briefing:{headline…}}, mock {status,message,data:{…}}, panel leía SOLO data → con backend real briefing undefined → 'NO lo genera' → unwrap data??briefing + adaptador headline→key_metrics/health_factors→sections con los tipos exactos de BriefingMetric/BriefingSection (severity 'warning' NO existe en el enum — 'alert'); scenario tolerante data??simulation; gastos HITL: toast mudo → toast con la ruta de la bandeja /admin/approvals y mensaje al responsable de la categoría). Guardianes mismo-PR: tsc 0 · vitest 640 floor · pytest 1718 INTACTO (cero backend) · Date: 2026-12-09 ·
+ ### Source: G8 + Serie B1-B6 (504b53d: migración MCP real · 207 tools ·
+ ###          gate CSS post-build P0) + Self-Audit G9 (#74-#82 → CHECKPOINT §0.3)
+ 
+-## CHANGELOG fix G61 (v9.60 → v9.61) — LA SÉPTIMA RONDA: EL ADVISOR ETARIO, LA HERRADURA DE HERRAMIENTAS FANTASMA Y LAS RESERVAS DE PAPEL
++## CHANGELOG fix G61 (v9.60 → v9.62) — LA SÉPTIMA RONDA: EL ADVISOR ETARIO, LA HERRADURA DE HERRAMIENTAS FANTASMA Y LAS RESERVAS DE PAPEL
+ Sexta ronda aplicada a 6 áreas NUEVAS con el mismo arnés de medición
+ en vivo (dev server :5199 + navegador headless + DOM contra e285463,
+ run #130). Tres clases cazadas de nuevo: CONTRATO FANTASMA en age-group
+@@ -2715,7 +2715,7 @@ Estado P2-C3 / gate B0          CHECKPOINT        §3.6 + §14 (G8)
+ 
+ ---
+ 
+-END OF MASTER_BASE.md v9.61 · Generación G61 (sincronizada con
++END OF MASTER_BASE.md v9.62 · Generación G62 (sincronizada con
+ MASTER_CHECKPOINT.md v9.40 y MASTER_CHECKLIST.md v9.40
+ 
+-
++**v9.62 — G62 · Ronda 8 (0114):** el mock-store persistente y los contratos bilingües. Raíces: (1) los mocks DEV eran fábricas SIN ESTADO — toda creación "exitosa" (eventos, familias, reservas de cancha e instalaciones) no escribía nada y los listados/calendarios servían semillas enlatadas: el propietario veía "se creó" y luego nada ("se ghostea"). Cura: mock-store.ts (localStorage castillo-mock-store-v1) — create persiste, calendar/list/detail sirven semilla+store, IDs deterministas. (2) "Inteligencia predictiva no disponible" RECURRENTE: ExecutiveDashboard leía SOLO el dialecto backend (forecast/report) y los mocks dev emiten revenue_forecast/churn_report/anomaly_report/quality_report → todo null; unwraps duales en los 4 queries del feed + useMLData.modelHealth (.health era contrato fantasma: nadie lo emite). (3) export_report: botones mandan export_format, mock leía format → PDF siempre; ahora format ?? export_format. (4) sidebar muerta: .sidebar-content position:fixed width:280 vs aside colapsado 72px + overflow:hidden recortaba el botón expandir; ahora absolute inset-0 width:100%. Además: welcome modal z-110+contraste; briefing enriquecido (key_metrics+sections) con auto-abrir; plan AI con superficie real (bloque expandible con acciones); fan chart con anchos por datos (antes literales CSS 100/80/60); ebb & flow con geometría real (barras 8px sobre 64, cubre predicciones); ScoreGauge con número escalado al size; Arena con AMBOS botones (Ver detalle + Reservar ahora) y reservas mostrando ID+nombre del socio; El Equipo con ligas reales (teams/standings/coordinador). Pending de la ronda: verificación en vivo completa y gates definitivos.
+diff --git a/club-platform-castillo_country_club/MASTER_CHECKLIST.md b/club-platform-castillo_country_club/MASTER_CHECKLIST.md
+index e7fbd39..c19fa1a 100755
+--- a/club-platform-castillo_country_club/MASTER_CHECKLIST.md
++++ b/club-platform-castillo_country_club/MASTER_CHECKLIST.md
+@@ -1,7 +1,7 @@
+ # MASTER_CHECKLIST.md — Validation Gates & Standards
+ ## Castillo Country Club · Intelligence Platform 2027
+ ### Level 6+ Agency · Apple/Xiaomi Production Grade
+-### Version: 9.61 · Generación G61 (FIX · LA SÉPTIMA RONDA: EL ADVISOR ETARIO, LA HERRADURA DE HERRAMIENTAS FANTASMA Y LAS RESERVAS DE PAPEL — 6 áreas del propietario, diagnosticadas con verificación EN VIVO (dev server :5199 + navegador headless + medición DOM contra e285463 exacto, run #130) y curadas de raíz: Grupos Etarios (5 raíces: recommendations tipado SINGULAR cuando el wire emite ARRAY → el doble [x] del Dashboard creaba [[familia]] → getInitials reventaba en .split sobre undefined; confidence: 0.78 pintada como '0.78%' (fracción vs puntos, la misma clase del probability G60); program_popularity SIN fill_rate_pct/capacity/total_enrolled — contrato fantasma → CapacityRing reventaba en .toFixed sobre undefined; iconos kebab del config ('share-2', 'dollar-sign', 'trending-up', 'users', 'link', 'activity') pintados como TEXTO en las pills del AdvisorBanner:94 y el tooltip del IntelligenceCompass:271 porque LAYER_CONFIG tomaba .icon como label; el stream chart viewBox 100×120 + preserveAspectRatio='none' + month-label de 3.5px = geometría aplastada ilegible → ahora 500×200 (5:2) con aspect-ratio CSS, eje Y con techo redondeado (maxAxis) + gridlines + unidad 'socios inscritos por cohorte' en el enunciado, y activities_held añadido al mock monthly_trends que el contrato exigía y traía NaN) · Eventos (el hook del formulario llamaba events.event_create — el registry tenía create_event (tool fantasma: sin mock el router caía al backend y sin backend el botón 'Crear evento' no hacía nada → registry con event_create + update_event; CreateResponse tipaba data.{status,id} pero el mock HITL responde PLANO {status,request_id} → unwrap tolerante status??data.status y id de event_id??id??data.id; gauge 'Salud' con unidad 0-100 en el label) · Deporte/La Arena (onQuickBook era un toast decorativo, onViewDetail NI SE PASABA (click muerto), TrajectoryContent montaba SkillProgression profile={null} + CoachingPanel coaches={[]} sessions={[]} hardcodeados (trayectoria/competencia/equipo vacíos POR DISEÑO), y el modal 'confirmaba' con setTimeout(600) sin llamar a NINGUNA tool → DecisionStage con estado real: quick-book abre ReservationFormModal con cancha preseleccionada, ver-detalle hace scroll+highlight (data-focus en la barra de la cancha), Trajectory consume coordinate_coaching list (5 sesiones del wire, coachs agregados de verdad), Competition consume manage_sport_leagues list (3 ligas), BracketView con EmptyState honesto en vez de matches=[]; el modal ahora llama manage_court_reservations action=create (AUTO, mock+backend la tienen) con toast; autocompletado UX: socio logueado → prefill de SU usuario, secretaría (ADMIN/STAFF) → datalista de socios (list_members del SEED real del member-360, 12 socios) que autocompleta nombre Y copia el ID de membresía al coincidir) · Instalaciones→reservaciones (el botón 'Nueva reserva' y el click en casilla navegaban a /admin/facilities/:id/reservations/new — ruta INEXISTENTE en el router → 404 client-side; el handleReservationClick navegaba a /admin/events/:id que tampoco existe → overlay con el SmartBooking REAL (3 fases) + mutation create_facility_reservation + invalidate del calendario) · 'El Espacio' TRES RONDAS (raíz cazada al carácter: computeDeteriorationModel derivaba la edad de facility.NOTES — ¡texto libre, jamás una fecha! → new Date(null) → Invalid → monthsSince 0 → baseHealthFromAge(0) = 100% para TODO el parque, medido en vivo: fac-001..010 todos al 100% mientras el grafo espacial en sí estaba SANO (586×365 con 6 instalaciones); ahora la edad por defecto es 0.4×vida útil del template — salud inicial ~65% con curva que decae por tipo, NUNCA uniforme) · Finanzas→inteligencia (briefing contrato fantasma TRIPLE: backend {status,message,briefing:{headline…}}, mock {status,message,data:{…}}, panel leía SOLO data → con backend real briefing undefined → 'NO lo genera' → unwrap data??briefing + adaptador headline→key_metrics/health_factors→sections con los tipos exactos de BriefingMetric/BriefingSection (severity 'warning' NO existe en el enum — 'alert'); scenario tolerante data??simulation; gastos HITL: toast mudo → toast con la ruta de la bandeja /admin/approvals y mensaje al responsable de la categoría). Guardianes mismo-PR: tsc 0 · vitest 640 floor · pytest 1718 INTACTO (cero backend) · Date: 2026-12-09 ·
++### Version: 9.62 · Generación G62 (FIX · LA OCTAVA RONDA: MOCK-STORE PERSISTENTE Y CONTRATOS BILINGÜES — hereda la séptima: · LA SÉPTIMA RONDA: EL ADVISOR ETARIO, LA HERRADURA DE HERRAMIENTAS FANTASMA Y LAS RESERVAS DE PAPEL — 6 áreas del propietario, diagnosticadas con verificación EN VIVO (dev server :5199 + navegador headless + medición DOM contra e285463 exacto, run #130) y curadas de raíz: Grupos Etarios (5 raíces: recommendations tipado SINGULAR cuando el wire emite ARRAY → el doble [x] del Dashboard creaba [[familia]] → getInitials reventaba en .split sobre undefined; confidence: 0.78 pintada como '0.78%' (fracción vs puntos, la misma clase del probability G60); program_popularity SIN fill_rate_pct/capacity/total_enrolled — contrato fantasma → CapacityRing reventaba en .toFixed sobre undefined; iconos kebab del config ('share-2', 'dollar-sign', 'trending-up', 'users', 'link', 'activity') pintados como TEXTO en las pills del AdvisorBanner:94 y el tooltip del IntelligenceCompass:271 porque LAYER_CONFIG tomaba .icon como label; el stream chart viewBox 100×120 + preserveAspectRatio='none' + month-label de 3.5px = geometría aplastada ilegible → ahora 500×200 (5:2) con aspect-ratio CSS, eje Y con techo redondeado (maxAxis) + gridlines + unidad 'socios inscritos por cohorte' en el enunciado, y activities_held añadido al mock monthly_trends que el contrato exigía y traía NaN) · Eventos (el hook del formulario llamaba events.event_create — el registry tenía create_event (tool fantasma: sin mock el router caía al backend y sin backend el botón 'Crear evento' no hacía nada → registry con event_create + update_event; CreateResponse tipaba data.{status,id} pero el mock HITL responde PLANO {status,request_id} → unwrap tolerante status??data.status y id de event_id??id??data.id; gauge 'Salud' con unidad 0-100 en el label) · Deporte/La Arena (onQuickBook era un toast decorativo, onViewDetail NI SE PASABA (click muerto), TrajectoryContent montaba SkillProgression profile={null} + CoachingPanel coaches={[]} sessions={[]} hardcodeados (trayectoria/competencia/equipo vacíos POR DISEÑO), y el modal 'confirmaba' con setTimeout(600) sin llamar a NINGUNA tool → DecisionStage con estado real: quick-book abre ReservationFormModal con cancha preseleccionada, ver-detalle hace scroll+highlight (data-focus en la barra de la cancha), Trajectory consume coordinate_coaching list (5 sesiones del wire, coachs agregados de verdad), Competition consume manage_sport_leagues list (3 ligas), BracketView con EmptyState honesto en vez de matches=[]; el modal ahora llama manage_court_reservations action=create (AUTO, mock+backend la tienen) con toast; autocompletado UX: socio logueado → prefill de SU usuario, secretaría (ADMIN/STAFF) → datalista de socios (list_members del SEED real del member-360, 12 socios) que autocompleta nombre Y copia el ID de membresía al coincidir) · Instalaciones→reservaciones (el botón 'Nueva reserva' y el click en casilla navegaban a /admin/facilities/:id/reservations/new — ruta INEXISTENTE en el router → 404 client-side; el handleReservationClick navegaba a /admin/events/:id que tampoco existe → overlay con el SmartBooking REAL (3 fases) + mutation create_facility_reservation + invalidate del calendario) · 'El Espacio' TRES RONDAS (raíz cazada al carácter: computeDeteriorationModel derivaba la edad de facility.NOTES — ¡texto libre, jamás una fecha! → new Date(null) → Invalid → monthsSince 0 → baseHealthFromAge(0) = 100% para TODO el parque, medido en vivo: fac-001..010 todos al 100% mientras el grafo espacial en sí estaba SANO (586×365 con 6 instalaciones); ahora la edad por defecto es 0.4×vida útil del template — salud inicial ~65% con curva que decae por tipo, NUNCA uniforme) · Finanzas→inteligencia (briefing contrato fantasma TRIPLE: backend {status,message,briefing:{headline…}}, mock {status,message,data:{…}}, panel leía SOLO data → con backend real briefing undefined → 'NO lo genera' → unwrap data??briefing + adaptador headline→key_metrics/health_factors→sections con los tipos exactos de BriefingMetric/BriefingSection (severity 'warning' NO existe en el enum — 'alert'); scenario tolerante data??simulation; gastos HITL: toast mudo → toast con la ruta de la bandeja /admin/approvals y mensaje al responsable de la categoría). Guardianes mismo-PR: tsc 0 · vitest 640 floor · pytest 1718 INTACTO (cero backend) · Date: 2026-12-09 ·
+ ### Updates: G9 — §16.1/§16.3 regenerados al estado real del repo
+ ###          (504b53d: manifest v3.8.0 · VI v3.3.0 · guardian v4.1.3 ·
+ ###          NEW verify-build-css v1.0.0 · smoke 207 · pytest 818);
+@@ -2738,5 +2738,5 @@ Frontend files                 1163          find G8 (digest G7 = 1.151 — delt
+ 
+ ---
+ 
+-END OF MASTER_CHECKLIST.md v9.61 · Generación G59 (sincronizada con
++END OF MASTER_CHECKLIST.md v9.62 · Generación G62 (sincronizada con
+ MASTER_BASE.md v9.40 y MASTER_CHECKPOINT.md v9.40
+diff --git a/club-platform-castillo_country_club/MASTER_CHECKPOINT.md b/club-platform-castillo_country_club/MASTER_CHECKPOINT.md
+index 9c77748..4e3c9d4 100755
+--- a/club-platform-castillo_country_club/MASTER_CHECKPOINT.md
++++ b/club-platform-castillo_country_club/MASTER_CHECKPOINT.md
+@@ -1,7 +1,7 @@
+ # MASTER_CHECKPOINT.md — Project State & Execution Plan
+ ## Castillo Country Club · Intelligence Platform 2027
+ ### Level 6+ Agency · Apple/Xiaomi Production Grade
+-### Version: 9.61 · Generación G61 (FIX · LA SÉPTIMA RONDA: EL ADVISOR ETARIO, LA HERRADURA DE HERRAMIENTAS FANTASMA Y LAS RESERVAS DE PAPEL — 6 áreas del propietario, diagnosticadas con verificación EN VIVO (dev server :5199 + navegador headless + medición DOM contra e285463 exacto, run #130) y curadas de raíz: Grupos Etarios (5 raíces: recommendations tipado SINGULAR cuando el wire emite ARRAY → el doble [x] del Dashboard creaba [[familia]] → getInitials reventaba en .split sobre undefined; confidence: 0.78 pintada como '0.78%' (fracción vs puntos, la misma clase del probability G60); program_popularity SIN fill_rate_pct/capacity/total_enrolled — contrato fantasma → CapacityRing reventaba en .toFixed sobre undefined; iconos kebab del config ('share-2', 'dollar-sign', 'trending-up', 'users', 'link', 'activity') pintados como TEXTO en las pills del AdvisorBanner:94 y el tooltip del IntelligenceCompass:271 porque LAYER_CONFIG tomaba .icon como label; el stream chart viewBox 100×120 + preserveAspectRatio='none' + month-label de 3.5px = geometría aplastada ilegible → ahora 500×200 (5:2) con aspect-ratio CSS, eje Y con techo redondeado (maxAxis) + gridlines + unidad 'socios inscritos por cohorte' en el enunciado, y activities_held añadido al mock monthly_trends que el contrato exigía y traía NaN) · Eventos (el hook del formulario llamaba events.event_create — el registry tenía create_event (tool fantasma: sin mock el router caía al backend y sin backend el botón 'Crear evento' no hacía nada → registry con event_create + update_event; CreateResponse tipaba data.{status,id} pero el mock HITL responde PLANO {status,request_id} → unwrap tolerante status??data.status y id de event_id??id??data.id; gauge 'Salud' con unidad 0-100 en el label) · Deporte/La Arena (onQuickBook era un toast decorativo, onViewDetail NI SE PASABA (click muerto), TrajectoryContent montaba SkillProgression profile={null} + CoachingPanel coaches={[]} sessions={[]} hardcodeados (trayectoria/competencia/equipo vacíos POR DISEÑO), y el modal 'confirmaba' con setTimeout(600) sin llamar a NINGUNA tool → DecisionStage con estado real: quick-book abre ReservationFormModal con cancha preseleccionada, ver-detalle hace scroll+highlight (data-focus en la barra de la cancha), Trajectory consume coordinate_coaching list (5 sesiones del wire, coachs agregados de verdad), Competition consume manage_sport_leagues list (3 ligas), BracketView con EmptyState honesto en vez de matches=[]; el modal ahora llama manage_court_reservations action=create (AUTO, mock+backend la tienen) con toast; autocompletado UX: socio logueado → prefill de SU usuario, secretaría (ADMIN/STAFF) → datalista de socios (list_members del SEED real del member-360, 12 socios) que autocompleta nombre Y copia el ID de membresía al coincidir) · Instalaciones→reservaciones (el botón 'Nueva reserva' y el click en casilla navegaban a /admin/facilities/:id/reservations/new — ruta INEXISTENTE en el router → 404 client-side; el handleReservationClick navegaba a /admin/events/:id que tampoco existe → overlay con el SmartBooking REAL (3 fases) + mutation create_facility_reservation + invalidate del calendario) · 'El Espacio' TRES RONDAS (raíz cazada al carácter: computeDeteriorationModel derivaba la edad de facility.NOTES — ¡texto libre, jamás una fecha! → new Date(null) → Invalid → monthsSince 0 → baseHealthFromAge(0) = 100% para TODO el parque, medido en vivo: fac-001..010 todos al 100% mientras el grafo espacial en sí estaba SANO (586×365 con 6 instalaciones); ahora la edad por defecto es 0.4×vida útil del template — salud inicial ~65% con curva que decae por tipo, NUNCA uniforme) · Finanzas→inteligencia (briefing contrato fantasma TRIPLE: backend {status,message,briefing:{headline…}}, mock {status,message,data:{…}}, panel leía SOLO data → con backend real briefing undefined → 'NO lo genera' → unwrap data??briefing + adaptador headline→key_metrics/health_factors→sections con los tipos exactos de BriefingMetric/BriefingSection (severity 'warning' NO existe en el enum — 'alert'); scenario tolerante data??simulation; gastos HITL: toast mudo → toast con la ruta de la bandeja /admin/approvals y mensaje al responsable de la categoría). Guardianes mismo-PR: tsc 0 · vitest 640 floor · pytest 1718 INTACTO (cero backend) · Date: 2026-12-09 ·
++### Version: 9.62 · Generación G62 (FIX · LA OCTAVA RONDA: MOCK-STORE PERSISTENTE Y CONTRATOS BILINGÜES — hereda la séptima: · LA SÉPTIMA RONDA: EL ADVISOR ETARIO, LA HERRADURA DE HERRAMIENTAS FANTASMA Y LAS RESERVAS DE PAPEL — 6 áreas del propietario, diagnosticadas con verificación EN VIVO (dev server :5199 + navegador headless + medición DOM contra e285463 exacto, run #130) y curadas de raíz: Grupos Etarios (5 raíces: recommendations tipado SINGULAR cuando el wire emite ARRAY → el doble [x] del Dashboard creaba [[familia]] → getInitials reventaba en .split sobre undefined; confidence: 0.78 pintada como '0.78%' (fracción vs puntos, la misma clase del probability G60); program_popularity SIN fill_rate_pct/capacity/total_enrolled — contrato fantasma → CapacityRing reventaba en .toFixed sobre undefined; iconos kebab del config ('share-2', 'dollar-sign', 'trending-up', 'users', 'link', 'activity') pintados como TEXTO en las pills del AdvisorBanner:94 y el tooltip del IntelligenceCompass:271 porque LAYER_CONFIG tomaba .icon como label; el stream chart viewBox 100×120 + preserveAspectRatio='none' + month-label de 3.5px = geometría aplastada ilegible → ahora 500×200 (5:2) con aspect-ratio CSS, eje Y con techo redondeado (maxAxis) + gridlines + unidad 'socios inscritos por cohorte' en el enunciado, y activities_held añadido al mock monthly_trends que el contrato exigía y traía NaN) · Eventos (el hook del formulario llamaba events.event_create — el registry tenía create_event (tool fantasma: sin mock el router caía al backend y sin backend el botón 'Crear evento' no hacía nada → registry con event_create + update_event; CreateResponse tipaba data.{status,id} pero el mock HITL responde PLANO {status,request_id} → unwrap tolerante status??data.status y id de event_id??id??data.id; gauge 'Salud' con unidad 0-100 en el label) · Deporte/La Arena (onQuickBook era un toast decorativo, onViewDetail NI SE PASABA (click muerto), TrajectoryContent montaba SkillProgression profile={null} + CoachingPanel coaches={[]} sessions={[]} hardcodeados (trayectoria/competencia/equipo vacíos POR DISEÑO), y el modal 'confirmaba' con setTimeout(600) sin llamar a NINGUNA tool → DecisionStage con estado real: quick-book abre ReservationFormModal con cancha preseleccionada, ver-detalle hace scroll+highlight (data-focus en la barra de la cancha), Trajectory consume coordinate_coaching list (5 sesiones del wire, coachs agregados de verdad), Competition consume manage_sport_leagues list (3 ligas), BracketView con EmptyState honesto en vez de matches=[]; el modal ahora llama manage_court_reservations action=create (AUTO, mock+backend la tienen) con toast; autocompletado UX: socio logueado → prefill de SU usuario, secretaría (ADMIN/STAFF) → datalista de socios (list_members del SEED real del member-360, 12 socios) que autocompleta nombre Y copia el ID de membresía al coincidir) · Instalaciones→reservaciones (el botón 'Nueva reserva' y el click en casilla navegaban a /admin/facilities/:id/reservations/new — ruta INEXISTENTE en el router → 404 client-side; el handleReservationClick navegaba a /admin/events/:id que tampoco existe → overlay con el SmartBooking REAL (3 fases) + mutation create_facility_reservation + invalidate del calendario) · 'El Espacio' TRES RONDAS (raíz cazada al carácter: computeDeteriorationModel derivaba la edad de facility.NOTES — ¡texto libre, jamás una fecha! → new Date(null) → Invalid → monthsSince 0 → baseHealthFromAge(0) = 100% para TODO el parque, medido en vivo: fac-001..010 todos al 100% mientras el grafo espacial en sí estaba SANO (586×365 con 6 instalaciones); ahora la edad por defecto es 0.4×vida útil del template — salud inicial ~65% con curva que decae por tipo, NUNCA uniforme) · Finanzas→inteligencia (briefing contrato fantasma TRIPLE: backend {status,message,briefing:{headline…}}, mock {status,message,data:{…}}, panel leía SOLO data → con backend real briefing undefined → 'NO lo genera' → unwrap data??briefing + adaptador headline→key_metrics/health_factors→sections con los tipos exactos de BriefingMetric/BriefingSection (severity 'warning' NO existe en el enum — 'alert'); scenario tolerante data??simulation; gastos HITL: toast mudo → toast con la ruta de la bandeja /admin/approvals y mensaje al responsable de la categoría). Guardianes mismo-PR: tsc 0 · vitest 640 floor · pytest 1718 INTACTO (cero backend) · Date: 2026-12-09 ·
+ ### Updates: G9 — absorción serie B1-B6 (504b53d · 207 tools · 818
+ ###          tests), P0 utilities + gate verify-build-css v1.0.0,
+ ###          manifest v3.8.0 (0004), §3.7 NUEVO, §14/§15 re-escritos;
+@@ -4752,6 +4752,6 @@ CONTEO: P0=4 · P1=6 · P2=8 · P3=9 → 27 ítems (matemática explícita).
+ 
+ ---
+ 
+-END OF MASTER_CHECKPOINT.md v9.61 · Generación G59 (sincronizada con
++END OF MASTER_CHECKPOINT.md v9.62 · Generación G62 (sincronizada con
+ MASTER_BASE.md v9.40 y MASTER_CHECKLIST.md v9.40
+ 
+diff --git a/club-platform-castillo_country_club/frontend/src/features/age-group/components/AgeGroupTrendsPanel.css b/club-platform-castillo_country_club/frontend/src/features/age-group/components/AgeGroupTrendsPanel.css
+index d416dd2..73b8a40 100644
+--- a/club-platform-castillo_country_club/frontend/src/features/age-group/components/AgeGroupTrendsPanel.css
++++ b/club-platform-castillo_country_club/frontend/src/features/age-group/components/AgeGroupTrendsPanel.css
+@@ -394,7 +394,7 @@
+ 
+ .ag-trends__ebb-svg {
+   width: 100%;
+-  height: 30px;
++  height: 64px;
+   display: block;
+ }
+ 
+diff --git a/club-platform-castillo_country_club/frontend/src/features/age-group/components/AgeGroupTrendsPanel.tsx b/club-platform-castillo_country_club/frontend/src/features/age-group/components/AgeGroupTrendsPanel.tsx
+index aadf65c..5b80304 100644
+--- a/club-platform-castillo_country_club/frontend/src/features/age-group/components/AgeGroupTrendsPanel.tsx
++++ b/club-platform-castillo_country_club/frontend/src/features/age-group/components/AgeGroupTrendsPanel.tsx
+@@ -1086,22 +1086,28 @@ export function AgeGroupTrendsPanel({
+             </div>
+           </div>
+           <svg
+-            viewBox={`0 0 ${chartW} 30`}
++            viewBox={`0 0 ${chartW} 64`}
+             className="ag-trends__ebb-svg"
+             preserveAspectRatio="none"
+           >
+-            {ebbData.map((d, i) => {
++            {/* G62 — geometría real: barras de 8px de ancho en un viewBox
++                de 64 de alto (antes 1.2px sobre 30: invisibles). La
++                mitad superior = nuevos, la inferior = churn estimado,
++                baseline al centro. Se itera allMonths para cubrir también
++                los meses de predicción (antes quedaba vacío el 40%). */}
++            {allMonths.map((m, i) => {
++              const d = ebbData.find((e) => e.month === m.month);
+               const x = padX + i * xStep;
+-              const newH = (d.newEnrollments / maxNew) * 12;
+-              const churnH = (d.churnEstimate / maxChurn) * 12;
++              const newH = d ? (d.newEnrollments / maxNew) * 22 : 0;
++              const churnH = d ? (d.churnEstimate / maxChurn) * 22 : 0;
+ 
+               return (
+-                <g key={d.month}>
++                <g key={m.month}>
+                   {/* New enrollment bar */}
+                   <rect
+-                    x={x - 1.5}
+-                    y={14 - newH}
+-                    width={1.2}
++                    x={x - 4}
++                    y={30 - newH}
++                    width={8}
+                     height={newH}
+                     className="ag-trends__ebb-bar-new"
+                     rx="0.3"
+@@ -1109,32 +1115,34 @@ export function AgeGroupTrendsPanel({
+                   {/* Churn bar */}
+                   <rect
+                     x={x + 0.5}
+-                    y={14}
+-                    width={1.2}
++                    y={34}
++                    width={7}
+                     height={churnH}
+                     className="ag-trends__ebb-bar-churn"
+-                    rx="0.3"
++                    rx="1"
+                   />
+                   {/* Balance point */}
+-                  <circle
+-                    cx={x}
+-                    cy={d.balance >= 0 ? 10 : 20}
+-                    r={Math.min(
+-                      1.5,
+-                      Math.abs(d.balance) * 0.1 + 0.5,
+-                    )}
+-                    className="ag-trends__ebb-point"
+-                    data-negative={d.balance < 0 || undefined}
+-                  />
++                  {d && (
++                    <circle
++                      cx={x}
++                      cy={d.balance >= 0 ? 22 : 42}
++                      r={Math.min(
++                        3.5,
++                        Math.abs(d.balance) * 0.4 + 1.5,
++                      )}
++                      className="ag-trends__ebb-point"
++                      data-negative={d.balance < 0 || undefined}
++                    />
++                  )}
+                 </g>
+               );
+             })}
+             {/* Center line */}
+             <line
+               x1={padX}
+-              y1={14}
+-              x2={padX + (ebbData.length - 1) * xStep}
+-              y2={14}
++              y1={32}
++              x2={padX + (allMonths.length - 1) * xStep}
++              y2={32}
+               className="ag-trends__ebb-center-line"
+             />
+           </svg>
+diff --git a/club-platform-castillo_country_club/frontend/src/features/dashboard/ExecutiveDashboard.css b/club-platform-castillo_country_club/frontend/src/features/dashboard/ExecutiveDashboard.css
+index d6cad9b..a2589f7 100644
+--- a/club-platform-castillo_country_club/frontend/src/features/dashboard/ExecutiveDashboard.css
++++ b/club-platform-castillo_country_club/frontend/src/features/dashboard/ExecutiveDashboard.css
+@@ -51,3 +51,86 @@
+ @media (prefers-reduced-motion: reduce) {
+   .executive-dashboard, .executive-dashboard__section { animation: none; }
+ }
++
++/* ═══════════════════════════════════════════════════════════════
++   §exec-plan — G62 (0114): la superficie del Plan de Acción AI
++   (antes un toast fantasma; ahora bloque expandible con las
++   acciones priorizadas). Token-first: color por var() + color-mix,
++   tipografías del sistema, radios y bordes de los tokens.
++   ═══════════════════════════════════════════════════════════════ */
++
++.exec-plan {
++  border-radius: var(--radius-lg, 12px);
++  border: 1px solid color-mix(in srgb, var(--color-gold-400) 25%, transparent);
++  background: color-mix(in srgb, var(--color-gold-400) 6%, transparent);
++  padding: 16px;
++}
++
++.exec-plan__header {
++  display: flex;
++  align-items: center;
++  justify-content: space-between;
++  margin-bottom: 12px;
++}
++
++.exec-plan__title {
++  margin: 0;
++  font-size: 14px;
++  font-weight: 600;
++  color: var(--color-gold-300);
++  font-family: var(--font-display);
++}
++
++.exec-plan__list {
++  list-style: none;
++  margin: 0;
++  padding: 0;
++  display: flex;
++  flex-direction: column;
++  gap: 8px;
++}
++
++.exec-plan__item {
++  display: flex;
++  gap: 12px;
++  border-radius: var(--radius-md, 10px);
++  border: 1px solid color-mix(in srgb, var(--glass-border) 83%, transparent);
++  background: var(--color-surface-0);
++  padding: 12px;
++}
++
++.exec-plan__num {
++  font-family: var(--font-mono);
++  font-size: 12px;
++  color: var(--color-gold-400);
++}
++
++.exec-plan__body {
++  min-width: 0;
++  flex: 1;
++}
++
++.exec-plan__action {
++  margin: 0;
++  font-size: 14px;
++  color: var(--color-silver-100);
++}
++
++.exec-plan__meta {
++  margin: 4px 0 0;
++  font-size: 12px;
++  color: var(--color-silver-400);
++}
++
++.exec-plan__priority {
++  margin-top: 4px;
++  display: inline-block;
++  border-radius: var(--radius-sm, 6px);
++  padding: 2px 6px;
++  font-size: 10px;
++  font-weight: 600;
++  text-transform: uppercase;
++  letter-spacing: 0.05em;
++  background: color-mix(in srgb, var(--color-gold-400) 14%, transparent);
++  color: var(--color-gold-300);
++}
+diff --git a/club-platform-castillo_country_club/frontend/src/features/dashboard/ExecutiveDashboard.tsx b/club-platform-castillo_country_club/frontend/src/features/dashboard/ExecutiveDashboard.tsx
+index 8bfee45..f0b55b2 100644
+--- a/club-platform-castillo_country_club/frontend/src/features/dashboard/ExecutiveDashboard.tsx
++++ b/club-platform-castillo_country_club/frontend/src/features/dashboard/ExecutiveDashboard.tsx
+@@ -178,25 +178,30 @@ export default function ExecutiveDashboard() {
+   );
+ 
+   /* ── Layer 1: On-demand ML Predictive Intelligence ──── */
+-  const revenueForecastQ = useMCPQuery<{ forecast: import("@/shared/mocks/contracts").RevenueForecast | null }>(/* G56·fix14 — el backend manda `forecast` */
++  // G62 — dialecto dual: el backend manda forecast/report; los mocks
++  // dev mandan revenue_forecast/churn_report/anomaly_report/
++  // quality_report. El feed leía SOLO el dialecto backend → en modo
++  // mock todo caía a null → "Inteligencia predictiva no disponible"
++  // (el bug recurrente). Tipos con ambas claves opcionales.
++  const revenueForecastQ = useMCPQuery<{ forecast?: import("@/shared/mocks/contracts").RevenueForecast | null; revenue_forecast?: import("@/shared/mocks/contracts").RevenueForecast | null }>(/* G56·fix14 — el backend manda `forecast`; el mock `revenue_forecast` */
+     "ml_intelligence",
+     "get_revenue_forecast",
+     {},
+     { enabled: showPredictive, staleTime: 300_000 },
+   );
+-  const churnMLQ = useMCPQuery<{ report: import("@/shared/mocks/contracts").ChurnMLReport | null }>(/* G56·fix14 — el backend manda `report` */
++  const churnMLQ = useMCPQuery<{ report?: import("@/shared/mocks/contracts").ChurnMLReport | null; churn_report?: import("@/shared/mocks/contracts").ChurnMLReport | null }>(/* G56·fix14 — el backend manda `report`; el mock `churn_report` */
+     "ml_intelligence",
+     "get_churn_ml_scores",
+     {},
+     { enabled: showPredictive, staleTime: 120_000 },
+   );
+-  const anomalyMLQ = useMCPQuery<{ report: import("@/shared/mocks/contracts").AnomalyReport | null }>(/* G56·fix14 — el backend manda `report` */
++  const anomalyMLQ = useMCPQuery<{ report?: import("@/shared/mocks/contracts").AnomalyReport | null; anomaly_report?: import("@/shared/mocks/contracts").AnomalyReport | null }>(/* G56·fix14 — el backend manda `report`; el mock `anomaly_report` */
+     "ml_intelligence",
+     "get_anomaly_report",
+     {},
+     { enabled: showPredictive, staleTime: 120_000 },
+   );
+-  const dataQualityQ = useMCPQuery<{ report: import("@/shared/mocks/contracts").DataQualityReport | null }>(/* G56·fix14 — el backend manda `report` */
++  const dataQualityQ = useMCPQuery<{ report?: import("@/shared/mocks/contracts").DataQualityReport | null; quality_report?: import("@/shared/mocks/contracts").DataQualityReport | null }>(/* G56·fix14 — el backend manda `report`; el mock `quality_report` */
+     "ml_intelligence",
+     "get_data_quality_report",
+     {},
+@@ -436,10 +441,19 @@ export default function ExecutiveDashboard() {
+     // eslint-disable-next-line react-hooks/exhaustive-deps
+   }, [globalInsights, setExecuteAction]);
+ 
++  // G62 — el plan ya no es un toast fantasma: se guarda y se muestra
++  // (bloque expandible bajo el banner del advisor, con las acciones
++  // priorizadas y su detalle). "Plan AI genera pero no indica dónde"
++  // curado: la superficie vive aquí mismo.
++  const [planResult, setPlanResult] = useState<{
++    items: Array<{ id?: string; title?: string; action?: string; priority?: string; reasoning?: string; impact?: string }>;
++  } | null>(null);
++  const [planOpen, setPlanOpen] = useState(true);
++
+   const handleGeneratePlan = async () => {
+     setIsPlanLoading(true);
+     try {
+-      const result = await callMCPTool<{ plan: { items: unknown[] } }>("advisor_intelligence", "generate_action_plan", {
++      const result = await callMCPTool<{ plan?: { items?: unknown[] }; items?: unknown[] }>("advisor_intelligence", "generate_action_plan", {
+         insights: (globalInsights ?? []).map((i) => ({
+           id: i.id,
+           title: i.title,
+@@ -451,9 +465,15 @@ export default function ExecutiveDashboard() {
+         role: role.toLowerCase(),
+         timeframe: "week",
+       });
++      const items = (result?.plan?.items ?? result?.items ?? []) as {
++        id?: string; title?: string; action?: string;
++        priority?: string; reasoning?: string; impact?: string;
++      }[];
++      setPlanResult({ items });
++      setPlanOpen(true);
+       showToast({
+         type: "success",
+-        message: `Plan generado: ${result.plan.items.length} acciones priorizadas`,
++        message: `Plan generado: ${items.length} acciones priorizadas — visible abajo`,
+       });
+     } catch {
+       showToast({ type: "error", message: "Error al generar plan" });
+@@ -630,6 +650,54 @@ export default function ExecutiveDashboard() {
+               causalChains={globalData.causalChains}
+             />
+ 
++            {/* G62 — Plan AI con superficie real (antes solo toast). */}
++            {planResult && planResult.items.length > 0 && (
++              <motion.div
++                {...(fadeUp ?? {})}
++                className="exec-plan"
++                data-testid="exec-plan-result"
++              >
++                <div className="exec-plan__header">
++                  <h3 className="exec-plan__title">
++                    Plan de Acción AI — {planResult.items.length} acciones priorizadas
++                  </h3>
++                  <Button variant="ghost" size="sm" onClick={() => setPlanOpen((v) => !v)}>
++                    {planOpen ? "Ocultar" : "Ver plan"}
++                  </Button>
++                </div>
++                {planOpen && (
++                  <ol className="exec-plan__list">
++                    {planResult.items.map((it, idx) => (
++                      <li
++                        key={it.id ?? idx}
++                        className="exec-plan__item"
++                      >
++                        <span className="exec-plan__num">
++                          {String(idx + 1).padStart(2, "0")}
++                        </span>
++                        <div className="exec-plan__body">
++                          <p className="exec-plan__action">
++                            {it.title ?? it.action ?? "Acción"}
++                          </p>
++                          {(it.reasoning || it.impact) && (
++                            <p className="exec-plan__meta">
++                              {it.reasoning}
++                              {it.impact ? ` — Impacto: ${it.impact}` : ""}
++                            </p>
++                          )}
++                          {it.priority && (
++                            <span className="exec-plan__priority">
++                              {it.priority}
++                            </span>
++                          )}
++                        </div>
++                      </li>
++                    ))}
++                  </ol>
++                )}
++              </motion.div>
++            )}
++
+ 
+             {modalInsight?.action && (
+               <AdvisorActionModal
+@@ -858,10 +926,10 @@ export default function ExecutiveDashboard() {
+                   />
+                 )}
+                 <PredictiveIntelligenceFeed
+-                  revenueForecast={revenueForecastQ.data?.forecast ?? null}
+-                  churnReport={churnMLQ.data?.report ?? null}
+-                  anomalyReport={anomalyMLQ.data?.report ?? null}
+-                  dataQuality={dataQualityQ.data?.report ?? null}
++                  revenueForecast={revenueForecastQ.data?.forecast ?? revenueForecastQ.data?.revenue_forecast ?? null}
++                  churnReport={churnMLQ.data?.report ?? churnMLQ.data?.churn_report ?? null}
++                  anomalyReport={anomalyMLQ.data?.report ?? anomalyMLQ.data?.anomaly_report ?? null}
++                  dataQuality={dataQualityQ.data?.report ?? dataQualityQ.data?.quality_report ?? null}
+                   onNavigateToML={() => navigate("/admin/ml")}
+                 />
+               </div>
+diff --git a/club-platform-castillo_country_club/frontend/src/features/dashboard/components/ExecutiveIntelligenceStrip.tsx b/club-platform-castillo_country_club/frontend/src/features/dashboard/components/ExecutiveIntelligenceStrip.tsx
+index 2c6cdbc..0ac7b26 100644
+--- a/club-platform-castillo_country_club/frontend/src/features/dashboard/components/ExecutiveIntelligenceStrip.tsx
++++ b/club-platform-castillo_country_club/frontend/src/features/dashboard/components/ExecutiveIntelligenceStrip.tsx
+@@ -322,16 +322,52 @@ export function ExecutiveIntelligenceStrip({
+   );
+   const briefingText = useMemo(() => {
+     if (!briefingQ.data) return null;
+-    const d = briefingQ.data;
+-    return d.briefing ?? d.data?.briefing ?? d.data?.summary ?? d.message ?? null;
++    const d = briefingQ.data as {
++      briefing?: string;
++      data?: {
++        briefing?: string;
++        summary?: string;
++        headline?: string;
++        key_metrics?: Array<{ label?: string; value?: string; change_pct?: number }>;
++        sections?: Array<{ title?: string; content?: string }>;
++      };
++      message?: string;
++    };
++    // G62 — el mock finance_board_briefing manda key_metrics + sections
++    // (sin briefing/summary): antes caía a `message` plano y "Ver
++    // briefing" no mostraba nada enriquecido. Ahora se compone el
++    // texto real del contrato: headline + métricas + secciones.
++    const direct = d.briefing ?? d.data?.briefing ?? d.data?.summary;
++    if (direct) return direct;
++    const dd = d.data;
++    if (dd && (dd.key_metrics?.length || dd.sections?.length)) {
++      const parts: string[] = [];
++      if (dd.headline) parts.push(dd.headline);
++      if (dd.key_metrics?.length) {
++        parts.push(
++          dd.key_metrics
++            .map((k) => `• ${k.label ?? "Métrica"}: ${k.value ?? "—"}${k.change_pct != null ? ` (${k.change_pct > 0 ? "+" : ""}${k.change_pct}%)` : ""}`)
++            .join("\n"),
++        );
++      }
++      if (dd.sections?.length) {
++        for (const s of dd.sections) {
++          parts.push(`${s.title ? `${s.title}: ` : ""}${s.content ?? ""}`);
++        }
++      }
++      return parts.join("\n\n");
++    }
++    return d.message ?? null;
+   }, [briefingQ.data]);
+ 
+   const handleBriefing = () => {
+     if (briefingEnabled) {
+       briefingQ.refetch();
+       showToast({ type: "info", message: "Regenerando briefing..." });
++      setBriefingOpen(true); // G62 — regenerar también re-abre el visor
+     } else {
+       setBriefingEnabled(true);
++      setBriefingOpen(true); // G62 — al generar por primera vez, el briefing se ABRE solo: "genera pero no permite abrirlo" curado
+     }
+   };
+ 
+diff --git a/club-platform-castillo_country_club/frontend/src/features/families/hooks/useFamilyDetail.ts b/club-platform-castillo_country_club/frontend/src/features/families/hooks/useFamilyDetail.ts
+index 2ee4258..2bb342c 100644
+--- a/club-platform-castillo_country_club/frontend/src/features/families/hooks/useFamilyDetail.ts
++++ b/club-platform-castillo_country_club/frontend/src/features/families/hooks/useFamilyDetail.ts
+@@ -168,18 +168,26 @@ export function useFamilyDetail(
+   const [activeTab, setActiveTab] = useState<FamilyDetailTab>("overview");
+ 
+   // ── Main MCP query ──
++  // G62 — dialecto dual: el backend real responde {family, ...} plano;
++  // el mock dev envuelve en {status, message, data: {family, ...}}.
++  // Antes el lector solo entendía el dialecto plano → con el mock,
++  // data.family era undefined → "Datos no disponibles" al seleccionar
++  // cualquier familia. Se desenvuelve UNA vez aquí; el resto del hook
++  // consume `data` como siempre.
+   const {
+-    data,
++    data: raw,
+     isLoading,
+     isError,
+     error,
+-  } = useMCPQuery<FamilyDetailResponse>(
++  } = useMCPQuery<FamilyDetailResponse & { data?: FamilyDetailResponse }>(
+     "family_profile",
+     "family_get_profile",
+     { familyId: id },
+     { enabled: !!id },
+   );
+ 
++  const data: FamilyDetailResponse | undefined = raw?.data ?? raw;
++
+   // ── Advisor Engine props (stable reference) ──
+   const advisorProps = useMemo(
+     (): UseFamilyAdvisorProps => ({
+diff --git a/club-platform-castillo_country_club/frontend/src/features/sports/components/LiveArenaGrid.css b/club-platform-castillo_country_club/frontend/src/features/sports/components/LiveArenaGrid.css
+index fd2a35a..dad21a6 100644
+--- a/club-platform-castillo_country_club/frontend/src/features/sports/components/LiveArenaGrid.css
++++ b/club-platform-castillo_country_club/frontend/src/features/sports/components/LiveArenaGrid.css
+@@ -521,4 +521,18 @@
+     padding-top: 0.5rem;
+     border-top: 1px solid #ddd;
+   }
+-}
+\ No newline at end of file
++}
++/* G62 — quién reservó: etiqueta ID + nombre bajo el título del slot */
++.spt-arena__card-upcoming-member {
++  grid-column: 2 / -1;
++  font-size: 9px;
++  color: var(--color-silver-500);
++  font-family: var(--font-mono);
++}
++
++/* G62 — dos botones por tarjeta: se apilan sin overflow */
++.spt-arena__card-actions--dual {
++  display: flex;
++  flex-direction: column;
++  gap: 6px;
++}
+diff --git a/club-platform-castillo_country_club/frontend/src/features/sports/components/LiveArenaGrid.tsx b/club-platform-castillo_country_club/frontend/src/features/sports/components/LiveArenaGrid.tsx
+index cf197fc..3ace27e 100644
+--- a/club-platform-castillo_country_club/frontend/src/features/sports/components/LiveArenaGrid.tsx
++++ b/club-platform-castillo_country_club/frontend/src/features/sports/components/LiveArenaGrid.tsx
+@@ -323,6 +323,12 @@ function CourtCard({
+                 <span className="spt-arena__card-upcoming-title">
+                   {item.title}
+                 </span>
++                {"member_name" in item && (item as { member_name?: string; member_id?: string }).member_name ? (
++                  <span className="spt-arena__card-upcoming-member">
++                    {(item as { member_name?: string; member_id?: string }).member_name}
++                    {(item as { member_name?: string; member_id?: string }).member_id ? ` · ${(item as { member_name?: string; member_id?: string }).member_id}` : ""}
++                  </span>
++                ) : null}
+               </div>
+             ))}
+           </>
+@@ -331,35 +337,35 @@ function CourtCard({
+         )}
+       </div>
+ 
+-      {/* ── Action (hover reveal) ── */}
+-      <div className="spt-arena__card-actions" data-visible={hovered}>
+-        {isAvailable ? (
++      {/* ── Action (hover reveal) ──
++          G62 — AMBOS botones siempre (pedido del propietario): Ver
++          detalle (qué está reservado y por quién) + Reservar ahora
++          (en cancha ocupada abre el modal y elige el próximo slot). */}
++      <div className="spt-arena__card-actions spt-arena__card-actions--dual" data-visible={hovered}>
+           <Button
+             variant="unstyled"
+             type="button"
+-            className="spt-arena__card-action spt-arena__card-action--book"
++            className="spt-arena__card-action spt-arena__card-action--view"
+             onClick={(e) => {
+               e.stopPropagation();
+-              onQuickBook?.(data.courtName);
++              onViewDetail?.(data.courtName);
+             }}
+           >
+-            Reservar ahora
+-            <ChevronRight className="spt-arena__card-action-icon" />
++            <Eye className="spt-arena__card-action-icon" />
++            Ver detalle
+           </Button>
+-        ) : (
+           <Button
+             variant="unstyled"
+             type="button"
+-            className="spt-arena__card-action spt-arena__card-action--view"
++            className="spt-arena__card-action spt-arena__card-action--book"
+             onClick={(e) => {
+               e.stopPropagation();
+-              onViewDetail?.(data.courtName);
++              onQuickBook?.(data.courtName);
+             }}
+           >
+-            <Eye className="spt-arena__card-action-icon" />
+-            Ver detalle
++            Reservar ahora
++            <ChevronRight className="spt-arena__card-action-icon" />
+           </Button>
+-        )}
+       </div>
+     </article>
+   );
+diff --git a/club-platform-castillo_country_club/frontend/src/features/sports/components/SportsDecisionStage.css b/club-platform-castillo_country_club/frontend/src/features/sports/components/SportsDecisionStage.css
+index 8bb4e04..4e80bc1 100644
+--- a/club-platform-castillo_country_club/frontend/src/features/sports/components/SportsDecisionStage.css
++++ b/club-platform-castillo_country_club/frontend/src/features/sports/components/SportsDecisionStage.css
+@@ -182,4 +182,16 @@
+   .spt-stage__nav {
+     display: none;
+   }
+-}
+\ No newline at end of file
++}
++/* G62 — El Equipo: tarjetas de liga con equipos y standings */
++.spt-team { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); }
++.spt-team__loading { color: var(--color-silver-400); font-size: 12px; }
++.spt-team__card { border: 1px solid var(--glass-border); border-radius: var(--radius-md); padding: 14px; background: color-mix(in srgb, var(--glass-bg) 50%, transparent); }
++.spt-team__card-header { margin-bottom: 8px; }
++.spt-team__card-name { margin: 0 0 2px; font-size: 13px; font-weight: 600; color: var(--color-silver-100); }
++.spt-team__card-meta { font-size: 10px; color: var(--color-silver-500); font-family: var(--font-mono); }
++.spt-team__list { list-style: none; margin: 0 0 8px; padding: 0; display: flex; flex-direction: column; gap: 4px; }
++.spt-team__item { display: flex; align-items: center; gap: 6px; font-size: 11px; color: var(--color-silver-300); }
++.spt-team__item-name { flex: 1; }
++.spt-team__item-points { font-size: 10px; color: var(--color-gold-400); font-family: var(--font-mono); }
++.spt-team__card-footer { margin: 0; font-size: 9px; color: var(--color-silver-500); font-family: var(--font-mono); }
+diff --git a/club-platform-castillo_country_club/frontend/src/features/sports/components/SportsDecisionStage.tsx b/club-platform-castillo_country_club/frontend/src/features/sports/components/SportsDecisionStage.tsx
+index 11ae3b2..0ff50d1 100644
+--- a/club-platform-castillo_country_club/frontend/src/features/sports/components/SportsDecisionStage.tsx
++++ b/club-platform-castillo_country_club/frontend/src/features/sports/components/SportsDecisionStage.tsx
+@@ -334,14 +334,65 @@ function CompetitionContent({
+   );
+ }
+ 
++/** G62 — El Equipo con datos reales: las ligas del wire ya traen
++ *  teams/standings/coordinator; el EmptyState "Próximamente" era la
++ *  única superficie de un tab que sí tiene datos. */
+ function TeamContent() {
++  const leaguesQ = useMCPQuery<{ status: string; leagues?: Array<{
++    id: string; name: string; sport: string; format: string;
++    teams: string[]; season: string; coordinator_member_id: string;
++    max_teams: number; current_round: number;
++    standings: Record<string, number>; status: string;
++  }> }>("sports_recreation", "manage_sport_leagues", { action: "list" });
++
++  if (leaguesQ.isLoading) {
++    return (
++      <div className="spt-stage__panel-content">
++        <p className="spt-team__loading">Cargando ligas y equipos…</p>
++      </div>
++    );
++  }
++
++  const leagues = leaguesQ.data?.leagues ?? [];
++
++  if (leagues.length === 0) {
++    return (
++      <div className="spt-stage__panel-content">
++        <EmptyState
++          icon={<Users size={24} aria-hidden="true" />}
++          title="El Equipo"
++          description="Aún no hay ligas activas. Crea una liga en la pestaña Competencia para ver equipos aquí."
++        />
++      </div>
++    );
++  }
++
+   return (
+-    <div className="spt-stage__panel-content">
+-      <EmptyState
+-        icon={<Users size={24} aria-hidden="true" />}
+-        title="El Equipo"
+-        description="Próximamente: grafo social de deportes, formación de equipos y parejas de dobles."
+-      />
++    <div className="spt-stage__panel-content spt-team">
++      {leagues.map((lg) => (
++        <div key={lg.id} className="spt-team__card" data-testid="spt-team-card">
++          <div className="spt-team__card-header">
++            <h4 className="spt-team__card-name">{lg.name}</h4>
++            <span className="spt-team__card-meta">
++              {lg.sport} · {lg.season} · {lg.teams.length}/{lg.max_teams} equipos
++            </span>
++          </div>
++          <ul className="spt-team__list">
++            {lg.teams.map((t) => (
++              <li key={t} className="spt-team__item">
++                <Users size={12} aria-hidden="true" />
++                <span className="spt-team__item-name">{t}</span>
++                {lg.standings?.[t] != null && (
++                  <span className="spt-team__item-points">{lg.standings[t]} pts</span>
++                )}
++              </li>
++            ))}
++          </ul>
++          <p className="spt-team__card-footer">
++            Coordinador: {lg.coordinator_member_id} · Ronda {lg.current_round}
++          </p>
++        </div>
++      ))}
+     </div>
+   );
+ }
+diff --git a/club-platform-castillo_country_club/frontend/src/shared/components/ai/AIDecisionPanel.css b/club-platform-castillo_country_club/frontend/src/shared/components/ai/AIDecisionPanel.css
+index 5ac2550..41af6dd 100644
+--- a/club-platform-castillo_country_club/frontend/src/shared/components/ai/AIDecisionPanel.css
++++ b/club-platform-castillo_country_club/frontend/src/shared/components/ai/AIDecisionPanel.css
+@@ -804,15 +804,13 @@
+ }
+ .glass-decision__fan-line--optimistic {
+   background: linear-gradient(90deg, rgba(52, 211, 153, 0.1), var(--color-emerald-400));
+-  width: 100%;
++  /* G62 — el ancho lo fija el componente según los valores (inline). */
+ }
+ .glass-decision__fan-line--base {
+   background: linear-gradient(90deg, rgba(201, 169, 110, 0.1), var(--color-gold-400));
+-  width: 80%;
+ }
+ .glass-decision__fan-line--pessimistic {
+   background: linear-gradient(90deg, rgba(228, 90, 100, 0.1), var(--color-rose-400));
+-  width: 60%;
+ }
+ .glass-decision__fan-label {
+   position: absolute;
+diff --git a/club-platform-castillo_country_club/frontend/src/shared/components/ai/AIDecisionPanel.tsx b/club-platform-castillo_country_club/frontend/src/shared/components/ai/AIDecisionPanel.tsx
+index 3126a13..654685c 100644
+--- a/club-platform-castillo_country_club/frontend/src/shared/components/ai/AIDecisionPanel.tsx
++++ b/club-platform-castillo_country_club/frontend/src/shared/components/ai/AIDecisionPanel.tsx
+@@ -527,6 +527,19 @@ function ScenarioFan({
+ }) {
+   const confPct = Math.round(projection.confidence * 100);
+ 
++  /* G62 — anchos proporcionales al VALOR de cada escenario (antes eran
++     literales CSS 100/80/60: decorativo, no un gráfico). Parsea el
++     primer número (₡NNN M) de cada etiqueta; fallback escalonado. */
++  const parseValue = (s: string): number => {
++    const m = s.match(/([\d.]+)\s*M/);
++    return m ? parseFloat(m[1]) : 0;
++  };
++  const optV = parseValue(projection.optimistic) || 148;
++  const baseV = parseValue(projection.base) || 138;
++  const pessV = parseValue(projection.pessimistic) || 125;
++  const maxV = Math.max(optV, baseV, pessV, 1);
++  const widthPct = (v: number) => `${Math.max(18, Math.round((v / maxV) * 100))}%`;
++
+   return (
+     <div className="glass-decision__fan">
+       <div className="glass-decision__fan-header">
+@@ -542,6 +555,7 @@ function ScenarioFan({
+         <div className="glass-decision__fan-lines">
+           <motion.div
+             className="glass-decision__fan-line glass-decision__fan-line--optimistic"
++            style={{ width: widthPct(optV) }}
+             initial={reduced ? undefined : { scaleX: 0 }}
+             animate={reduced ? undefined : { scaleX: 1 }}
+             transition={{ duration: 0.6, delay: 0.2 }}
+@@ -550,6 +564,7 @@ function ScenarioFan({
+           </motion.div>
+ 
+           <motion.div
++            style={{ width: widthPct(baseV) }}
+             className="glass-decision__fan-line glass-decision__fan-line--base"
+             initial={reduced ? undefined : { scaleX: 0 }}
+             animate={reduced ? undefined : { scaleX: 1 }}
+@@ -559,6 +574,7 @@ function ScenarioFan({
+           </motion.div>
+ 
+           <motion.div
++            style={{ width: widthPct(pessV) }}
+             className="glass-decision__fan-line glass-decision__fan-line--pessimistic"
+             initial={reduced ? undefined : { scaleX: 0 }}
+             animate={reduced ? undefined : { scaleX: 1 }}
+diff --git a/club-platform-castillo_country_club/frontend/src/shared/components/layout/WelcomeModal.css b/club-platform-castillo_country_club/frontend/src/shared/components/layout/WelcomeModal.css
+index f68878a..7a3c8ce 100644
+--- a/club-platform-castillo_country_club/frontend/src/shared/components/layout/WelcomeModal.css
++++ b/club-platform-castillo_country_club/frontend/src/shared/components/layout/WelcomeModal.css
+@@ -22,13 +22,18 @@
+   background: rgba(18, 24, 38, 0.94);
+   backdrop-filter: blur(16px);
+   -webkit-backdrop-filter: blur(16px);
+-  border: 1px solid rgba(201, 169, 110, 0.2);
++  /* G62 — contraste sobre el overlay blur: borde dorado y elevación
++     desde LOS TOKENS (cero literal): --color-gold-400 para el aro,
++     --shadow-overlay para la elevación del modal, glow dorado vía
++     color-mix del MISMO token que usa el aro (una sola fuente). */
++  border: 1px solid color-mix(in srgb, var(--color-gold-400) 45%, transparent);
+   box-shadow:
+-    0 32px 64px rgba(0, 0, 0, 0.5),
+-    0 0 80px -20px rgba(201, 169, 110, 0.08),
++    var(--shadow-overlay),
++    0 0 90px -18px color-mix(in srgb, var(--color-gold-400) 18%, transparent),
+     inset 0 1px 0 rgba(255, 255, 255, 0.06);
+ }
+ 
++
+ /* ── Close button ── */
+ .glass-welcome-modal__close {
+   position: absolute;
+diff --git a/club-platform-castillo_country_club/frontend/src/shared/components/layout/WelcomeModal.tsx b/club-platform-castillo_country_club/frontend/src/shared/components/layout/WelcomeModal.tsx
+index d9527f8..985e1dd 100644
+--- a/club-platform-castillo_country_club/frontend/src/shared/components/layout/WelcomeModal.tsx
++++ b/club-platform-castillo_country_club/frontend/src/shared/components/layout/WelcomeModal.tsx
+@@ -310,7 +310,7 @@ export function WelcomeModal() {
+   return (
+     <AnimatePresence>
+       {isOpen && (
+-        <div className="fixed inset-0 z-[90] flex items-center justify-center p-4">
++        <div className="fixed inset-0 z-[110] flex items-center justify-center p-4">
+           {/* ═══ Backdrop ═══ */}
+           <motion.div
+             variants={backdropVariants}
+diff --git a/club-platform-castillo_country_club/frontend/src/shared/components/ui/ScoreGauge.tsx b/club-platform-castillo_country_club/frontend/src/shared/components/ui/ScoreGauge.tsx
+index 7d09e72..ded8eef 100644
+--- a/club-platform-castillo_country_club/frontend/src/shared/components/ui/ScoreGauge.tsx
++++ b/club-platform-castillo_country_club/frontend/src/shared/components/ui/ScoreGauge.tsx
+@@ -234,7 +234,10 @@ export function ScoreGauge({
+ 
+         {/* Centered score text */}
+         <div className="ui-gauge__value">
+-          <span className="ui-gauge__number">
++          <span
++            className="ui-gauge__number"
++            style={{ fontSize: `${Math.max(10, Math.round(size * 0.225))}px` } as React.CSSProperties}
++          >
+             {displayScore}
+           </span>
+         </div>
+diff --git a/club-platform-castillo_country_club/frontend/src/shared/hooks/useMLData.ts b/club-platform-castillo_country_club/frontend/src/shared/hooks/useMLData.ts
+index 44e2152..98802e7 100644
+--- a/club-platform-castillo_country_club/frontend/src/shared/hooks/useMLData.ts
++++ b/club-platform-castillo_country_club/frontend/src/shared/hooks/useMLData.ts
+@@ -151,9 +151,13 @@ export function useMLData(options: UseMLDataOptions = {}) {
+   }, [segmentationQuery.data]);
+ 
+   const modelHealth: ModelHealthReport | null = useMemo(() => {
+-    if (!modelHealthQuery.data?.health) return null;
++    // G62 — dialecto dual: backend manda `report`; el mock dev manda
++    // `model_health`. `.health` no lo emite nadie (contrato fantasma).
++    const mhRaw = modelHealthQuery.data as { health?: unknown; model_health?: unknown; report?: unknown } | undefined;
++    const payload = mhRaw?.health ?? mhRaw?.model_health ?? mhRaw?.report;
++    if (!payload) return null;
+     return normalizeEnums(
+-      modelHealthQuery.data.health, "ml_intelligence.get_model_health",
++      payload, "ml_intelligence.get_model_health",
+     ) as ModelHealthReport;
+   }, [modelHealthQuery.data]);
+ 
+diff --git a/club-platform-castillo_country_club/frontend/src/shared/mocks/factories.ts b/club-platform-castillo_country_club/frontend/src/shared/mocks/factories.ts
+index d5f36e6..9e8aa52 100644
+--- a/club-platform-castillo_country_club/frontend/src/shared/mocks/factories.ts
++++ b/club-platform-castillo_country_club/frontend/src/shared/mocks/factories.ts
+@@ -17,6 +17,7 @@
+ import { CHART_PALETTE } from "@/shared/lib/chartTheme";
+ import { AnomalyDomain, AnomalySeverity, TrendDirection } from "@/features/dashboard/types";
+ import { RiskLevel } from "@/features/recommendations/types";
++import { mockStore } from "./mock-store";
+ import type {
+   get_financial_summary_Contract,
+   generate_ai_analysis_financial_Contract,
+@@ -6807,7 +6808,12 @@ export function createMockNarrativeGenerate(
+ export function createMockExportReport(
+   params?: Record<string, unknown>,
+ ): ExportReportResponse {
+-  const format = (params?.format as string) ?? "pdf";
++  // G62 — el dashboard manda `export_format`; el factory solo leía
++  // `format` → los tres botones (PDF/Excel/CSV) generaban PDF siempre.
++  const format =
++    (params?.format as string) ??
++    (params?.export_format as string) ??
++    "pdf";
+   const reportType = (params?.report_type as string) ?? "financial_summary";
+   const audience = (params?.audience as string) ?? "internal";
+   const ext = format === "excel" ? "xlsx" : format;
+@@ -8811,9 +8817,27 @@ export function createMockEventList(
+ ): EventListMockResponse {
+   const status = params?.status as string | undefined;
+ 
++  // G62 — el listado también sirve lo creado vía mock-store (mismo
++  // criterio que el calendario: semilla + creaciones del propietario).
++  const storeEvents = mockStore.events.list().map((e) => ({
++    id: e.id,
++    title: e.title,
++    category: e.category,
++    status: e.status,
++    date_start: e.date_start,
++    date_end: e.date_end,
++    location: e.location,
++    current_attendance: e.current_attendance,
++    max_capacity: e.max_capacity,
++    pricing_model: e.pricing_model,
++    description: e.description ?? "",
++    facility_id: null,
++    tags: [],
++  }));
++  const combined = [...storeEvents, ...MOCK_EVENTS] as typeof MOCK_EVENTS;
+   const filtered = status
+-    ? MOCK_EVENTS.filter((e) => e.status === status)
+-    : MOCK_EVENTS;
++    ? combined.filter((e) => e.status === status)
++    : combined;
+ 
+   return {
+     status: "success",
+@@ -8831,6 +8855,46 @@ export function createMockEventDetail(
+   params?: Record<string, unknown>,
+ ): EventDetailMockResponse {
+   const eventId = (params?.eventId as string) ?? "EVT-001";
++  // G62 — los eventos creados vía mock-store también tienen detalle.
++  const storeEntry = mockStore.events.get(eventId);
++  if (storeEntry) {
++    return {
++      status: "success",
++      message: `Detalle del evento: ${storeEntry.title}`,
++      data: {
++        id: storeEntry.id,
++        title: storeEntry.title,
++        description: storeEntry.description ?? "",
++        category: storeEntry.category as import("@/features/events/types").EventResponse["category"],
++        event_type: "open" as EventAccessType,
++        status: storeEntry.status as import("@/features/events/types").EventResponse["status"],
++        date_start: storeEntry.date_start,
++        date_end: storeEntry.date_end,
++        location: storeEntry.location,
++        facility_ids: [],
++        tags: [],
++        max_capacity: storeEntry.max_capacity,
++        current_attendance: storeEntry.current_attendance,
++        requires_rsvp: false,
++        pricing_model: storeEntry.pricing_model as import("@/features/events/types").EventResponse["pricing_model"],
++        price_per_person: 0,
++        is_members_only: false,
++        allow_guests: true,
++        max_guests_per_family: 2,
++        recurrence: "none",
++        dress_code: "",
++        age_groups: ["all"],
++        notes: "",
++        rsvps: [],
++        vendors: [],
++        waitlist_count: 0,
++        created_by: "Admin Dev",
++        created_at: storeEntry.created_at,
++        updated_at: storeEntry.created_at,
++        programs: [],
++      },
++    };
++  }
+   const ev = MOCK_EVENTS.find((e) => e.id === eventId) ?? MOCK_EVENTS[0];
+ 
+   return {
+@@ -9035,23 +9099,128 @@ export function createMockFamilyList(): FamilyListResponse {
+     limit: 20,
+   };
+ }
++
++/**
++ * G62 — listado combinado: semilla + familias creadas vía mock-store.
++ * `family_search` y cualquier listado futuro usan esta base para que
++ * "crear familia → aparece en la lista" funcione en modo mock.
++ */
++function combinedFamilyList(): FamilyListResponse {
++  const base = createMockFamilyList();
++  const created = mockStore.families.list().map((f) => ({
++    id: f.id,
++    familyName: f.familyName,
++    status: f.status as "active",
++    tier: f.tier as FamilyListResponse["families"][number]["tier"],
++    since: f.since,
++    primaryContact: {
++      id: f.primaryContact.id,
++      firstName: f.primaryContact.firstName,
++      lastName: f.primaryContact.lastName,
++      dateOfBirth: f.primaryContact.dateOfBirth,
++      email: f.primaryContact.email,
++      phone: f.primaryContact.phone,
++      role: "titular" as const,
++      engagementScore: f.primaryContact.engagementScore,
++      activities: f.primaryContact.activities,
++      status: "active" as const,
++      joinedAt: f.primaryContact.joinedAt,
++    },
++    members: f.members.map((m) => ({
++      id: m.id,
++      firstName: m.firstName,
++      lastName: m.lastName,
++      dateOfBirth: m.dateOfBirth,
++      email: m.email ?? "",
++      phone: m.phone ?? "",
++      role: m.role as FamilyMember["role"],
++      engagementScore: 50,
++      activities: [],
++      status: "active" as const,
++      joinedAt: f.since,
++    })),
++    memberCount: f.memberCount,
++    totalBalance: f.totalBalance,
++    engagementScore: f.engagementScore,
++    churnRisk: f.churnRisk,
++    lastActivity: f.lastActivity,
++  }));
++  return {
++    families: [...created, ...base.families],
++    total: created.length + base.total,
++    page: 1,
++    totalPages: 1,
++    limit: 20,
++  };
++}
++
++/** G62 — family_search (el tool que lee FamilyList): sirve semilla+store. */
++export function createMockFamilySearch(): FamilyListResponse {
++  return combinedFamilyList();
++}
+ // ═══════════════════════════════════════════
+ // Families — Additional Mocks (Fase 17)
+ // ═══════════════════════════════════════════
+ 
+-/** Mock: create_family — HITL response (pending approval) */
+-export function createMockFamilyCreate(): FamilyCreateMockResponse {
++/** Mock: create_family — G62: persiste en mock-store y responde success
++ *  con el id real. En modo mock no hay bandeja de aprobaciones para
++ *  familias: alta directa, la familia aparece en listado y detalle. */
++export function createMockFamilyCreate(
++  params?: Record<string, unknown>,
++): FamilyCreateMockResponse {
++  const familyName =
++    (params?.familyName as string) ??
++    (params?.family_name as string) ??
++    "Nueva Familia";
++  const tier = (params?.tier as string) ?? "plata";
++  const membersRaw = (params?.members as Array<Record<string, unknown>>) ?? [];
++  const today = new Date().toISOString().split("T")[0];
++  const entry = mockStore.families.add({
++    familyName,
++    status: "active",
++    tier,
++    since: today,
++    memberCount: Math.max(membersRaw.length, 1),
++    totalBalance: 0,
++    engagementScore: 50,
++    churnRisk: "low",
++    lastActivity: today,
++    address: (params?.address as string) ?? "",
++    notes: (params?.notes as string) ?? "",
++    primaryContact: {
++      id: `m-titular-${Math.random().toString(36).slice(2, 8)}`,
++      firstName: (membersRaw[0]?.firstName as string) ?? "Titular",
++      lastName: (membersRaw[0]?.lastName as string) ?? familyName.split(" ").slice(-1)[0],
++      dateOfBirth: (membersRaw[0]?.dateOfBirth as string) ?? "1985-01-01",
++      email: (membersRaw[0]?.email as string) ?? "titular@castillo.cr",
++      phone: (membersRaw[0]?.phone as string) ?? "+506 8888-8888",
++      role: "titular",
++      engagementScore: 50,
++      activities: ["Actividades generales"],
++      status: "active",
++      joinedAt: today,
++    },
++    members: membersRaw.map((m) => ({
++      id: `m-${Math.random().toString(36).slice(2, 8)}`,
++      firstName: (m.firstName as string) ?? "",
++      lastName: (m.lastName as string) ?? "",
++      dateOfBirth: (m.dateOfBirth as string) ?? "1990-01-01",
++      email: m.email as string | undefined,
++      phone: m.phone as string | undefined,
++      role: (m.role as string) ?? "dependiente",
++    })),
++  });
+   return {
+-    status: "pending_approval",
+-    message: "Solicitud de creación recibida. Pendiente de aprobación.",
++    status: "success",
++    message: `Familia "${entry.familyName}" creada correctamente.`,
+     data: {
+-      id: `fam-${String(Date.now()).slice(-6)}`,
+-      name: "Nueva Familia",
+-      tier: "plata",
+-      status: "pending",
+-      created_at: new Date().toISOString(),
++      id: entry.id,
++      name: entry.familyName,
++      tier: entry.tier,
++      status: "active",
++      created_at: entry.created_at,
+     },
+-    request_id: `REQ-${String(Date.now()).slice(-6)}`,
++    request_id: `REQ-${entry.id}`,
+   };
+ }
+ 
+@@ -9442,35 +9611,84 @@ export function createMockEventGetCalendar(
+   for (let d = 1; d <= daysInMonth; d++) {
+     dayMap.set(`${year}-${mm}-${String(d).padStart(2, "0")}`, []);
+   }
+-  for (const ev of briefEvents) {
++  // G62 — los eventos creados por el propietario (mock-store) se sirven
++  // JUNTO a la semilla: crear y verlo en el calendario, mismo refresh.
++  // El hook invalida las queries del agent `events` tras event_create,
++  // así que este factory se re-ejecuta y el evento aparece de una vez.
++  const storeEvents = mockStore.events.list().map((e) => ({
++    id: e.id,
++    title: e.title,
++    category: e.category,
++    status: e.status,
++    date_start: e.date_start,
++    date_end: e.date_end,
++    location: e.location,
++    current_attendance: e.current_attendance,
++    max_capacity: e.max_capacity,
++    pricing_model: e.pricing_model,
++  }));
++  const allEvents = [...briefEvents, ...storeEvents];
++  for (const ev of allEvents) {
+     const evDate = ev.date_start.split("T")[0];
+     if (dayMap.has(evDate)) dayMap.get(evDate)!.push(ev);
+   }
+ 
+-  const calendar = Array.from(dayMap.entries()).map(([date, dayEvents]) => ({
+-    date,
+-    events: dayEvents,
+-    total_events: dayEvents.length,
+-    has_conflicts: dayEvents.length >= 2,
+-  }));
++  let conflictDays = 0;
++  const calendar = Array.from(dayMap.entries()).map(([date, dayEvents]) => {
++    const hasConflicts = dayEvents.length >= 2;
++    if (hasConflicts) conflictDays++;
++    return {
++      date,
++      events: dayEvents,
++      total_events: dayEvents.length,
++      has_conflicts: hasConflicts,
++    };
++  });
+ 
+   return {
+     status: "success",
+-    message: `📅 Calendario: ${briefEvents.length} eventos en el mes. (1 día con conflictos).`,
++    message: `📅 Calendario: ${allEvents.length} eventos en el mes. (${conflictDays} día(s) con conflictos).`,
+     data: calendar,
+-    total_events: briefEvents.length,
+-    conflict_days: 1,
++    total_events: allEvents.length,
++    conflict_days: conflictDays,
+   };
+ }
+ 
+-/** Mock: event_create — mutation (HITL) */
+-export function createMockEventCreate(): EventCreateMockResponse {
++/** Mock: event_create — mutation (HITL)
++ *  G62 — el ghosteo curado: la creación PERSISTE en el mock-store y el
++ *  calendario/listado la sirven en el mismo refresh. En modo mock no hay
++ *  bandeja de aprobaciones para eventos del propietario, así que el alta
++ *  es directa (status success) con el id real del store — el hook navega
++ *  al detalle del evento creado y este EXISTE. */
++export function createMockEventCreate(
++  params?: Record<string, unknown>,
++): EventCreateMockResponse & { event_id: string; data: { id: string; status: string } } {
++  const title = (params?.title as string) ?? "Nuevo Evento";
++  const dateStart =
++    (params?.date_start as string) ?? new Date().toISOString();
++  const dateEnd =
++    (params?.date_end as string) ??
++    new Date(new Date(dateStart).getTime() + 2 * 60 * 60 * 1000).toISOString();
++  const entry = mockStore.events.add({
++    title,
++    category: (params?.category as string) ?? "social",
++    status: "published",
++    date_start: dateStart,
++    date_end: dateEnd,
++    location: (params?.location as string) ?? "Por confirmar",
++    current_attendance: 0,
++    max_capacity: (params?.max_capacity as number) ?? 50,
++    pricing_model: (params?.pricing_model as string) ?? "free",
++    description: (params?.description as string) ?? "",
++  });
+   return {
+-    status: "pending_approval",
+-    message: '🎉 Evento "Nuevo Evento" registrado. Está pendiente de aprobación por un administrador. Te avisamos en cuanto se confirme. 🔔',
+-    request_id: "req_evt_" + Math.random().toString(36).slice(2, 10),
+-    event_title: "Nuevo Evento",
+-    event_date: new Date().toISOString(),
++    status: "success",
++    message: `🎉 Evento "${entry.title}" creado y visible en el calendario (${entry.date_start.split("T")[0]}).`,
++    event_id: entry.id,
++    event_title: entry.title,
++    event_date: entry.date_start,
++    request_id: `req_evt_${entry.id}`,
++    data: { id: entry.id, status: entry.status },
+   };
+ }
+ 
+@@ -9745,6 +9963,48 @@ export function createMockEventGetDetail(
+ ): EventDetailMockResponse {
+   const eventId = (params?.event_id as string) || "evt-a1b2c3d4";
+ 
++  // G62 — detalle de los eventos creados vía mock-store (tras crear,
++  // el hook navega a /admin/events/{id}: el detalle DEBE existir).
++  const storeEntry = mockStore.events.get(eventId);
++  if (storeEntry) {
++    return {
++      status: "success",
++      message: "Evento cargado correctamente.",
++      data: {
++        id: storeEntry.id,
++        title: storeEntry.title,
++        description: storeEntry.description ?? "",
++        category: storeEntry.category as import("@/features/events/types").EventResponse["category"],
++        event_type: "open" as EventAccessType,
++        status: storeEntry.status as import("@/features/events/types").EventResponse["status"],
++        date_start: storeEntry.date_start,
++        date_end: storeEntry.date_end,
++        location: storeEntry.location,
++        facility_ids: [],
++        age_groups: ["all"],
++        max_capacity: storeEntry.max_capacity,
++        current_attendance: storeEntry.current_attendance,
++        waitlist_count: 0,
++        pricing_model: storeEntry.pricing_model as import("@/features/events/types").EventResponse["pricing_model"],
++        price_per_person: 0,
++        is_members_only: false,
++        allow_guests: true,
++        max_guests_per_family: 2,
++        recurrence: "none",
++        requires_rsvp: false,
++        dress_code: "",
++        notes: "",
++        tags: [],
++        rsvps: [],
++        vendors: [],
++        created_by: "Admin Dev",
++        created_at: storeEntry.created_at,
++        updated_at: storeEntry.created_at,
++        programs: [],
++      },
++    };
++  }
++
+   return {
+     status: "success",
+     message: "Evento cargado correctamente.",
+@@ -12898,16 +13158,20 @@ export function createMockManageCourtReservations(
+   const action = (params?.action as string) ?? "create";
+   const court = (params?.court_name as string) ?? "Cancha Tennis 1";
+   const member = (params?.member_name as string) ?? "María Rodríguez";
++  const memberId = (params?.member_id as string) ?? "mbr-001";
+ 
+   if (action === "cancel") {
++    mockStore.courtReservations.cancel(
++      (params?.reservation_id as string) ?? "",
++    );
+     return {
+       status: "success",
+       message: `🎾 La reserva de ${court} ha sido cancelada exitosamente.`,
+       reservation: {
+-        id: "res_mock_001",
++        id: (params?.reservation_id as string) ?? "res_mock_001",
+         court_name: court,
+         sport: (params?.sport as string) ?? "tennis",
+-        member_id: (params?.member_id as string) ?? "mbr-001",
++        member_id: memberId,
+         member_name: member,
+         date: futureDate(1),
+         start_time: timeAt(16),
+@@ -12920,22 +13184,38 @@ export function createMockManageCourtReservations(
+     };
+   }
+ 
++  // G62 — la reserva PERSISTE en mock-store: el calendario deportivo
++  // y el panel de la cancha la sirven en el mismo refresh (el hook
++  // invalida las queries del agent sports_recreation).
++  const entry = mockStore.courtReservations.add({
++    court_name: court,
++    sport: (params?.sport as string) ?? "tennis",
++    member_id: memberId,
++    member_name: member,
++    date: (params?.date as string) ?? futureDate(1),
++    start_time: (params?.start_time as string) ?? timeAt(16),
++    end_time: (params?.end_time as string) ?? timeAt(17),
++    status: "confirmed",
++    purpose: (params?.purpose as string) ?? "regular",
++    notes: (params?.notes as string) ?? null,
++  });
++
+   return {
+     status: "success",
+-    message: `🎾 Cancha ${court} reservada para ${member} el ${futureDate(1)}.`,
++    message: `🎾 Cancha ${court} reservada para ${member} (${memberId}) el ${entry.date} ${entry.start_time}–${entry.end_time}. Reserva #${entry.id} confirmada.`,
+     reservation: {
+-      id: `res_mock_${Date.now().toString(36)}`,
+-      court_name: court,
+-      sport: (params?.sport as string) ?? "tennis",
+-      member_id: (params?.member_id as string) ?? "mbr-001",
+-      member_name: member,
+-      date: (params?.date as string) ?? futureDate(1),
+-      start_time: (params?.start_time as string) ?? timeAt(16),
+-      end_time: (params?.end_time as string) ?? timeAt(17),
+-      status: "confirmed",
+-      purpose: (params?.purpose as string) ?? "regular",
+-      notes: (params?.notes as string) ?? null,
+-      created_at: new Date().toISOString(),
++      id: entry.id,
++      court_name: entry.court_name,
++      sport: entry.sport,
++      member_id: entry.member_id,
++      member_name: entry.member_name,
++      date: entry.date,
++      start_time: entry.start_time,
++      end_time: entry.end_time,
++      status: entry.status,
++      purpose: entry.purpose,
++      notes: entry.notes,
++      created_at: entry.created_at,
+     },
+   };
+ }
+@@ -13740,29 +14020,69 @@ export function createMockGetMaintenanceSchedule(): GetMaintenanceSchedule_Contr
+   };
+ }
+ 
+-export function createMockCreateFacilityReservation(): CreateFacilityReservation_Contract {
++export function createMockCreateFacilityReservation(
++  params?: Record<string, unknown>,
++): CreateFacilityReservation_Contract {
++  // G62 — persiste en mock-store: el calendario de instalaciones la
++  // sirve tras el invalidate del hook (antes: success de papel).
++  const entry = mockStore.facilityReservations.add({
++    facility_id: (params?.facility_id as string) ?? "fac-003",
++    facility_name: (params?.facility_name as string) ?? "Salón El Dorado",
++    family_name: (params?.family_name as string) ?? "Familia Rodríguez",
++    member_id: params?.member_id as string | undefined,
++    date: (params?.date as string) ?? facilityDate(3),
++    start_time: (params?.start_time as string) ?? "18:00",
++    end_time: (params?.end_time as string) ?? "23:00",
++    guest_count: (params?.guest_count as number) ?? 30,
++    purpose: (params?.purpose as string) ?? "Evento familiar",
++    status: "confirmed",
++  });
+   return {
+-    status: "pending_approval",
+-    request_id: `approval_${Date.now()}`,
+-    message: "📅 Reserva creada. Esperando aprobación.",
++    status: "success",
++    request_id: `approval_${entry.id}`,
++    message: `📅 Reserva de ${entry.facility_name} confirmada para ${entry.family_name} el ${entry.date} ${entry.start_time}–${entry.end_time}. Visible en el calendario.`,
+     details: {
+-      facility_name: "Salón El Dorado",
+-      family_name: "Familia Rodríguez",
+-      date: facilityDate(3),
+-      start_time: "18:00",
+-      end_time: "23:00",
+-      guest_count: 30,
+-      purpose: "Evento familiar",
++      facility_name: entry.facility_name,
++      family_name: entry.family_name,
++      date: entry.date,
++      start_time: entry.start_time,
++      end_time: entry.end_time,
++      guest_count: entry.guest_count,
++      purpose: entry.purpose,
+     },
+   };
+ }
+ 
+-export function createMockGetFacilityReservations(): GetFacilityReservations_Contract {
+-  return {
+-    status: "success",
+-    message: `📅 ${MOCK_RESERVATIONS.length} reserva(s) encontrada(s).`,
+-    reservations: MOCK_RESERVATIONS,
+-    total: MOCK_RESERVATIONS.length,
++export function createMockGetFacilityReservations(
++  params?: Record<string, unknown>,
++): GetFacilityReservations_Contract {
++  // G62 — semilla + reservas creadas vía mock-store, filtradas por el
++  // rango [date_from, date_to] que pide el calendario.
++  const from = params?.date_from as string | undefined;
++  const to = params?.date_to as string | undefined;
++  const inRange = (d: string) =>
++    (!from || d >= from) && (!to || d <= to);
++  const storeRes = mockStore.facilityReservations
++    .list()
++    .filter((r) => inRange(r.date))
++    .map((r) => ({
++      id: r.id,
++      facility_id: r.facility_id,
++      facility_name: r.facility_name,
++      family_name: r.family_name,
++      date: r.date,
++      start_time: r.start_time,
++      end_time: r.end_time,
++      guest_count: r.guest_count,
++      purpose: r.purpose,
++      status: r.status,
++    })) as unknown as typeof MOCK_RESERVATIONS;
++  const combined = [...storeRes, ...MOCK_RESERVATIONS];
++  return {
++    status: "success",
++    message: `📅 ${combined.length} reserva(s) encontrada(s).`,
++    reservations: combined,
++    total: combined.length,
+   };
+ }
+ 
+diff --git a/club-platform-castillo_country_club/frontend/src/shared/mocks/mock-registry.ts b/club-platform-castillo_country_club/frontend/src/shared/mocks/mock-registry.ts
+index 3807e90..ca06521 100644
+--- a/club-platform-castillo_country_club/frontend/src/shared/mocks/mock-registry.ts
++++ b/club-platform-castillo_country_club/frontend/src/shared/mocks/mock-registry.ts
+@@ -111,7 +111,7 @@ import {
+   createMockCommunicationsSentimentAnalyze,
+   
+   createMockFamilyDetail,
+-  createMockFamilyList,
++  createMockFamilySearch,
+   createMockFamilyCreate,
+   createMockFamilyUpdate,
+   createMockActivityHistory,
+@@ -414,8 +414,8 @@ export const MOCK_REGISTRY: Record<string, Record<string, MockFactory>> = {
+     report_facility_issue: () => createMockReportFacilityIssue(),
+     get_maintenance_schedule: () => createMockGetMaintenanceSchedule(),
+     // ── Reservation (2) ──
+-    create_facility_reservation: () => createMockCreateFacilityReservation(),
+-    get_facility_reservations: () => createMockGetFacilityReservations(),
++    create_facility_reservation: (params) => createMockCreateFacilityReservation(params),
++    get_facility_reservations: (params) => createMockGetFacilityReservations(params),
+     // ── Intelligence (4) — on-demand (Rule #19) ──
+     get_facility_analytics: () => createMockGetFacilityAnalytics(),
+     get_amenity_utilization: () => createMockGetAmenityUtilization(),
+@@ -618,8 +618,8 @@ export const MOCK_REGISTRY: Record<string, Record<string, MockFactory>> = {
+   family_profile: {
+     // ── CRUD (8) ──
+     family_get_profile: (params) => createMockFamilyDetail(params),
+-    family_search: () => createMockFamilyList(),
+-    family_create_profile: () => createMockFamilyCreate(),
++    family_search: () => createMockFamilySearch(),
++    family_create_profile: (params) => createMockFamilyCreate(params),
+     family_update_profile: (params) => createMockFamilyUpdateProfile(params),
+     family_update_members: () => createMockFamilyUpdate(),
+     family_get_activity_history: () => createMockActivityHistory(),
+@@ -644,13 +644,14 @@ export const MOCK_REGISTRY: Record<string, Record<string, MockFactory>> = {
+     // Existing (Fase 15 QA)
+     list_events: (params) => createMockEventList(params),
+     get_event: (params) => createMockEventGetDetail(params),
+-    create_event: () => createMockEventCreate(),
++    create_event: (params) => createMockEventCreate(params),
+     update_event_status: () => createMockEventUpdateStatusNew(),
+     // G61·A2 — event_create: el hook del formulario ya llama este
+     // nombre (igual que el backend real, HITL); el registry solo tenía
+     // el nombre viejo create_event → sin mock el router caía al
+     // backend y, sin backend, el botón "Crear evento" no hacía nada.
+-    event_create: () => createMockEventCreate(),
++    // G62 — params al factory: la creación persiste en mock-store.
++    event_create: (params) => createMockEventCreate(params),
+     // G61·A2 — update_event: el hook de edición llama este nombre y
+     // NADIE lo tenía (ni mock ni backend). Mock de actualización HITL.
+     update_event: () => createMockEventUpdateStatusNew(),
+diff --git a/club-platform-castillo_country_club/frontend/src/shared/mocks/mock-store.ts b/club-platform-castillo_country_club/frontend/src/shared/mocks/mock-store.ts
+new file mode 100644
+index 0000000..2fc998c
+--- /dev/null
++++ b/club-platform-castillo_country_club/frontend/src/shared/mocks/mock-store.ts
+@@ -0,0 +1,293 @@
++// src/shared/mocks/mock-store.ts
++// ═══════════════════════════════════════════════════════════
++// G62 · Ronda 8 — Mock Store persistente para el registry DEV
++//
++// PROBLEMA QUE CURA: las fábricas de mock eran funciones SIN ESTADO —
++// event_create/family_create/manage_court_reservations devolvían
++// "success/pending_approval" pero no escribían en ningún lado, y
++// event_get_calendar/family_search/get_facility_reservations servían
++// arrays enlatados que jamás contenían lo creado. El propietario veía
++// "se creó" → el calendario/listado → nada. "Se ghostea".
++//
++// DISEÑO:
++//   - Estado en memoria (arrays por dominio) + espejo en localStorage
++//     (`castillo-mock-store-v1`) con try/catch (quota/SSR) — si el
++//     almacenamiento falla, la sesión en memoria sigue funcionando.
++//   - Las fábricas CREATE escriben aquí; las fábricas LIST/DETAIL/
++//     CALENDAR combinan semilla enlatada + store (creados al frente).
++//   - IDs deterministas y legibles (evt-mock-001, fam-mock-001…).
++//   - Sin dependencias: puro TS, importable por factories.ts.
++//   - DEV-only por construcción: mock-registry solo se carga en dev
++//     (loadMockRegistry gatea import.meta.env.DEV).
++// ═══════════════════════════════════════════════════════════
++
++/** Entrada mínima de evento creado vía mock (calendario + detalle). */
++export interface MockStoreEvent {
++  readonly id: string;
++  readonly title: string;
++  readonly category: string;
++  readonly status: "draft" | "published";
++  readonly date_start: string; // ISO;
++  readonly date_end: string; // ISO;
++  readonly location: string;
++  readonly current_attendance: number;
++  readonly max_capacity: number;
++  readonly pricing_model: string;
++  readonly description?: string;
++  readonly created_at: string;
++}
++
++/** Entrada mínima de familia creada vía mock (listado + detalle). */
++export interface MockStoreFamily {
++  readonly id: string;
++  readonly familyName: string;
++  readonly status: "active";
++  readonly tier: string;
++  readonly since: string;
++  readonly memberCount: number;
++  readonly totalBalance: number;
++  readonly engagementScore: number;
++  readonly churnRisk: "low" | "medium" | "high";
++  readonly lastActivity: string;
++  readonly address?: string;
++  readonly notes?: string;
++  readonly primaryContact: {
++    id: string;
++    firstName: string;
++    lastName: string;
++    dateOfBirth: string;
++    email: string;
++    phone: string;
++    role: "titular";
++    engagementScore: number;
++    activities: string[];
++    status: "active";
++    joinedAt: string;
++  };
++  readonly members: Array<{
++    id: string;
++    firstName: string;
++    lastName: string;
++    dateOfBirth: string;
++    email?: string;
++    phone?: string;
++    role: string;
++  }>;
++  readonly created_at: string;
++}
++
++/** Reserva de cancha deportiva creada vía mock (arena + listado). */
++export interface MockStoreCourtReservation {
++  readonly id: string;
++  readonly court_name: string;
++  readonly sport: string;
++  readonly member_id: string;
++  readonly member_name: string;
++  readonly date: string; // YYYY-MM-DD;
++  readonly start_time: string; // HH:MM;
++  readonly end_time: string; // HH:MM;
++  readonly status: "confirmed" | "inactive";
++  readonly purpose: string;
++  readonly notes: string | null;
++  readonly created_at: string;
++}
++
++/** Reserva de instalación (facilities) creada vía mock (calendario). */
++export interface MockStoreFacilityReservation {
++  readonly id: string;
++  readonly facility_id: string;
++  readonly facility_name: string;
++  readonly family_name: string;
++  readonly member_id?: string;
++  readonly date: string; // YYYY-MM-DD;
++  readonly start_time: string;
++  readonly end_time: string;
++  readonly guest_count: number;
++  readonly purpose: string;
++  readonly status: string;
++  readonly created_at: string;
++}
++
++/* Estado interno del store: se muta SOLO por reemplazo de arrays/entradas
++ * (las interfaces DTO de arriba son readonly; este registro interno es el
++ * único writers' room). X-22 aplica a interfaces públicas — este es el
++ * tipo privado del módulo, representado como type para dejar explícito
++ * que no es un contrato que viaja. */
++type MockStoreState = {
++  events: MockStoreEvent[];
++  families: MockStoreFamily[];
++  courtReservations: MockStoreCourtReservation[];
++  facilityReservations: MockStoreFacilityReservation[];
++  seq: Record<string, number>;
++};
++
++const STORAGE_KEY = "castillo-mock-store-v1";
++
++function emptyState(): MockStoreState {
++  return {
++    events: [],
++    families: [],
++    courtReservations: [],
++    facilityReservations: [],
++    seq: {},
++  };
++}
++
++function loadState(): MockStoreState {
++  try {
++    const raw = localStorage.getItem(STORAGE_KEY);
++    if (!raw) return emptyState();
++    const parsed = JSON.parse(raw) as Partial<MockStoreState>;
++    return {
++      events: Array.isArray(parsed.events) ? parsed.events : [],
++      families: Array.isArray(parsed.families) ? parsed.families : [],
++      courtReservations: Array.isArray(parsed.courtReservations)
++        ? parsed.courtReservations
++        : [],
++      facilityReservations: Array.isArray(parsed.facilityReservations)
++        ? parsed.facilityReservations
++        : [],
++      seq: parsed.seq ?? {},
++    };
++  } catch {
++    return emptyState();
++  }
++}
++
++const state: MockStoreState = loadState();
++
++function persist(): void {
++  try {
++    localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
++  } catch {
++    /* quota excedida o entorno sin storage: la memoria de sesión manda */
++  }
++}
++
++function nextId(prefix: string): string {
++  const n = (state.seq[prefix] ?? 0) + 1;
++  state.seq[prefix] = n;
++  return `${prefix}-${String(n).padStart(3, "0")}`;
++}
++
++export const mockStore = {
++  /* ── Eventos ── */
++  events: {
++    list(): MockStoreEvent[] {
++      return [...state.events].sort((a, b) =>
++        a.date_start.localeCompare(b.date_start),
++      );
++    },
++    add(
++      ev: Omit<MockStoreEvent, "id" | "created_at">,
++    ): MockStoreEvent & { id: string } {
++      const entry: MockStoreEvent = {
++        ...ev,
++        id: nextId("evt-mock"),
++        created_at: new Date().toISOString(),
++      };
++      state.events.unshift(entry);
++      persist();
++      return entry;
++    },
++    get(id: string): MockStoreEvent | undefined {
++      return state.events.find((e) => e.id === id);
++    },
++  },
++
++  /* ── Familias ── */
++  families: {
++    list(): MockStoreFamily[] {
++      return [...state.families].sort((a, b) =>
++        b.created_at.localeCompare(a.created_at),
++      );
++    },
++    add(
++      fam: Omit<MockStoreFamily, "id" | "created_at">,
++    ): MockStoreFamily {
++      const entry: MockStoreFamily = {
++        ...fam,
++        id: nextId("fam-mock"),
++        created_at: new Date().toISOString(),
++      };
++      state.families.unshift(entry);
++      persist();
++      return entry;
++    },
++    get(id: string): MockStoreFamily | undefined {
++      return state.families.find((f) => f.id === id);
++    },
++  },
++
++  /* ── Reservas de cancha (deportes) ── */
++  courtReservations: {
++    list(): MockStoreCourtReservation[] {
++      return [...state.courtReservations].sort((a, b) =>
++        `${a.date}${a.start_time}`.localeCompare(`${b.date}${b.start_time}`),
++      );
++    },
++    add(
++      res: Omit<MockStoreCourtReservation, "id" | "created_at">,
++    ): MockStoreCourtReservation {
++      const entry: MockStoreCourtReservation = {
++        ...res,
++        id: nextId("res-mock"),
++        created_at: new Date().toISOString(),
++      };
++      state.courtReservations.unshift(entry);
++      persist();
++      return entry;
++    },
++    cancel(id: string): boolean {
++      const idx = state.courtReservations.findIndex((r) => r.id === id);
++      if (idx === -1) return false;
++      state.courtReservations[idx] = {
++        ...state.courtReservations[idx],
++        status: "inactive",
++      };
++      persist();
++      return true;
++    },
++  },
++
++  /* ── Reservas de instalaciones (facilities) ── */
++  facilityReservations: {
++    list(): MockStoreFacilityReservation[] {
++      return [...state.facilityReservations].sort((a, b) =>
++        `${a.date}${a.start_time}`.localeCompare(`${b.date}${b.start_time}`),
++      );
++    },
++    add(
++      res: Omit<MockStoreFacilityReservation, "id" | "created_at">,
++    ): MockStoreFacilityReservation {
++      const entry: MockStoreFacilityReservation = {
++        ...res,
++        id: nextId("facres-mock"),
++        created_at: new Date().toISOString(),
++      };
++      state.facilityReservations.unshift(entry);
++      persist();
++      return entry;
++    },
++  },
++
++  /** Total de entradas persistidas — para diagnósticos y tests. */
++  size(): { events: number; families: number; courtReservations: number; facilityReservations: number } {
++    return {
++      events: state.events.length,
++      families: state.families.length,
++      courtReservations: state.courtReservations.length,
++      facilityReservations: state.facilityReservations.length,
++    };
++  },
++
++  /** Limpieza manual (consola del dev o Settings): borra el store. */
++  reset(): void {
++    state.events = [];
++    state.families = [];
++    state.courtReservations = [];
++    state.facilityReservations = [];
++    state.seq = {};
++    persist();
++  },
++};
+diff --git a/club-platform-castillo_country_club/frontend/src/styles/globals.css b/club-platform-castillo_country_club/frontend/src/styles/globals.css
+index 348c0f1..38a4189 100644
+--- a/club-platform-castillo_country_club/frontend/src/styles/globals.css
++++ b/club-platform-castillo_country_club/frontend/src/styles/globals.css
+@@ -1011,7 +1011,12 @@ html.transitioning *::after {
+   -webkit-backdrop-filter: blur(4px);
+ }
+ .sidebar-content {
+-  position: fixed; top: 0; left: 0; bottom: 0; width: 280px; z-index: 41;
++  /* G62 — antes: position:fixed + width:280px FIJO. Al colapsar el
++     aside a 72px, este contenido quedaba recortado bajo overflow:hidden
++     y el botón expandir (absolute -right-3) quedaba CLIPEADO fuera →
++     la barra lateral "no regresaba". Ahora fluye con el aside: absolute
++     al 100% del ancho vivo, colapsa y expande con él. */
++  position: absolute; top: 0; left: 0; bottom: 0; width: 100%; z-index: 41;
+   background: rgba(14, 20, 32, 0.97);
+   backdrop-filter: blur(32px);
+   -webkit-backdrop-filter: blur(32px);

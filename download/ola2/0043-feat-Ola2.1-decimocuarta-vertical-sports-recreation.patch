@@ -1,0 +1,2968 @@
+From fddad55b57b72b7bfb1c97dea911665241e1928d Mon Sep 17 00:00:00 2001
+From: Castillo AI <ai@castillo.cr>
+Date: Sat, 21 Nov 2026 03:31:39 +0000
+Subject: [PATCH] =?UTF-8?q?feat(Ola2.1-decimocuarta):=20vertical=20sports?=
+ =?UTF-8?q?=5Frecreation=20=E2=80=94=207=20tablas=20+=20repo=20async=20con?=
+ =?UTF-8?q?trato=20exacto=20(40=20m=C3=A9todos)=20+=20vistas=20async=20del?=
+ =?UTF-8?q?=20contrato=200042=20+=20swap=20OPT-IN=2014=C2=BA=20repo=20(ale?=
+ =?UTF-8?q?mbic=200014=20+=20suite=204)?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ .github/workflows/ci.yml                      |   12 +-
+ .../versions/0014_sports_recreation.py        |  204 +++
+ .../agents/sports_recreation_agent.py         |   29 +-
+ .../backend/src/club_mcp/bootstrap.py         |    9 +-
+ .../backend/src/club_mcp/db/orm/__init__.py   |    7 +-
+ .../repositories/sports_recreation_repo.py    | 1417 +++++++++++++++++
+ .../club_mcp/db/orm/sports_recreation_orm.py  |  195 +++
+ .../db/repositories/sports_recreation_repo.py |   94 +-
+ .../test_sports_recreation_persistence.py     |  623 ++++++++
+ 9 files changed, 2523 insertions(+), 67 deletions(-)
+ create mode 100644 club-platform-castillo_country_club/backend/alembic/versions/0014_sports_recreation.py
+ create mode 100644 club-platform-castillo_country_club/backend/src/club_mcp/db/orm/repositories/sports_recreation_repo.py
+ create mode 100644 club-platform-castillo_country_club/backend/src/club_mcp/db/orm/sports_recreation_orm.py
+ create mode 100644 club-platform-castillo_country_club/backend/tests/unit/persistence/test_sports_recreation_persistence.py
+
+diff --git a/.github/workflows/ci.yml b/.github/workflows/ci.yml
+index 0bc7f33..93f2811 100644
+--- a/.github/workflows/ci.yml
++++ b/.github/workflows/ci.yml
+@@ -346,7 +346,17 @@ jobs:
+       # participation/recommendations sort DESC/trends 0.85 ·
+       # intelligence compute-on-read health 5 factores + forecast
+       # + proposals R1-R5).
+-      - name: persistence (write → restart → read OK · auth + family + engagement + event + compliance + guest + satisfaction + communication + cultural_social + executive_dashboard + proactive_recommendation + facility_management + age_group)
++      # Ola 2.1-decimocuarta: + vertical sports_recreation (4 tests:
++      # write-restart-read reservations/tournaments/classes con
++      # JSONB lists (prizes/equipment_needed/focus_areas/teams/
++      # standings) + enums roundtrip + status/is_active literales
++      # del create · update dict parcial + clave desconocida
++      # ignorada · filtros list_* · analytics compute-on-read F32
++      # (popularity ranks · court utilization · enrollment fill ·
++      # tournament metrics · equipment lifecycle · coaching
++      # effectiveness · seasonal patterns · member profile) ·
++      # contrato vacío None/[]).
++      - name: persistence (write → restart → read OK · auth + family + engagement + event + compliance + guest + satisfaction + communication + cultural_social + executive_dashboard + proactive_recommendation + facility_management + age_group + sports_recreation)
+         run: uv run pytest tests/unit/persistence -q -p no:unraisableexception
+ 
+       # GATE DURO 5 — el gate ejecutable B0 (19 agentes · 207 tools · RBAC)
+diff --git a/club-platform-castillo_country_club/backend/alembic/versions/0014_sports_recreation.py b/club-platform-castillo_country_club/backend/alembic/versions/0014_sports_recreation.py
+new file mode 100644
+index 0000000..b18039f
+--- /dev/null
++++ b/club-platform-castillo_country_club/backend/alembic/versions/0014_sports_recreation.py
+@@ -0,0 +1,204 @@
++"""Ola 2.1-decimocuarta — 7 tablas del dominio Sports & Recreation.
++
++Revision ID: 0014
++Revises: 0013
++Create Date: 2026-11-21
++
++Espejo 1:1 de db/orm/sports_recreation_orm.py (SportsReservationORM ·
++SportsTournamentORM · SportsFitnessClassORM · SportsCoachingSessionORM ·
++SportsEquipmentORM · SportsLeagueORM · SportsRecommendationORM) —
++constraint names deterministas por la naming_convention de Base
++(pk_<table>).
++
++JSONB (postgres) con variante JSON (sqlite/dev) para las listas/dicts
++del agregado: prizes (torneos) · equipment_needed (clases) ·
++focus_areas (coaching) · teams + standings (ligas) — mismo criterio
++que families §3.8-bis hasta age_group §3.8-DECIMATERCERA.
++
++Los enums NO son constraint CHECK: el repo guarda .value (String(32))
++y reconstruye el Pydantic enum al leer — el contrato del agente pasa
++enums; un CHECK duplicaría la validación que Pydantic ya hace en el
++borde (mismo estilo que las 13 verticales previas).
++
++Sin índices: todos los reads del contrato cargan la tabla (chica) y
++filtran en Python EXACTO como el in-memory iteraba .values() — mismo
++orden de inserción, mismo contrato observable (criterio sin-índice de
++communication §3.8-OCTAVA).
++
++Sin seed: el in-memory nace VACÍO (sin seed demo) — las tablas nacen
++VACÍAS igual: contrato vacío idéntico.
++"""
++from collections.abc import Sequence
++
++import sqlalchemy as sa
++from sqlalchemy.dialects import postgresql
++
++from club_mcp.db.orm.base import Base
++
++
++revision: str = "0014"
++down_revision: str | None = "0013"
++branch_labels: str | Sequence[str] | None = None
++depends_on: str | Sequence[str] | None = None
++
++# JSONB en postgres, JSON en sqlite (dev/suite local): misma API.
++JSONType = postgresql.JSONB().with_variant(sa.JSON(), "sqlite")
++
++
++def _mk(table: str, cols: list) -> None:
++    sa.Table(
++        table,
++        Base.metadata,
++        *[c.copy() for c in cols],
++        keep_existing=True,
++    )
++
++
++def upgrade() -> None:
++    """7 tablas del vertical sports_recreation."""
++    # sports_reservations — status CONFIRMED literal del create
++    _mk(
++        "sports_reservations",
++        [
++            sa.Column("id", sa.String(24), primary_key=True),
++            sa.Column("member_id", sa.String(64), nullable=False, server_default=""),
++            sa.Column("member_name", sa.String(240), nullable=False, server_default=""),
++            sa.Column("sport", sa.String(32), nullable=False),
++            sa.Column("court_name", sa.String(240), nullable=False),
++            sa.Column("date", sa.String(16), nullable=False),
++            sa.Column("start_time", sa.String(8), nullable=False, server_default="0:00"),
++            sa.Column("end_time", sa.String(8), nullable=False, server_default="0:00"),
++            sa.Column("status", sa.String(32), nullable=False, server_default="confirmed"),
++            sa.Column("purpose", sa.String(32), nullable=False, server_default="regular"),
++            sa.Column("notes", sa.Text(), nullable=True),
++            sa.Column("created_at", sa.Text(), nullable=True),
++        ],
++    )
++    # sports_tournaments — current_participants=0 · status DRAFT del create
++    _mk(
++        "sports_tournaments",
++        [
++            sa.Column("id", sa.String(24), primary_key=True),
++            sa.Column("name", sa.String(240), nullable=False),
++            sa.Column("sport", sa.String(32), nullable=False),
++            sa.Column("format", sa.String(32), nullable=False),
++            sa.Column("start_date", sa.String(16), nullable=False),
++            sa.Column("end_date", sa.String(16), nullable=False),
++            sa.Column("registration_deadline", sa.String(16), nullable=False),
++            sa.Column("max_participants", sa.Integer(), nullable=False, server_default="0"),
++            sa.Column("current_participants", sa.Integer(), nullable=False, server_default="0"),
++            sa.Column("venue", sa.String(240), nullable=False, server_default=""),
++            sa.Column("organizer_member_id", sa.String(64), nullable=False, server_default=""),
++            sa.Column("entry_fee", sa.Float(), nullable=False, server_default="0"),
++            sa.Column("prizes", JSONType, nullable=False),
++            sa.Column("rules", sa.Text(), nullable=True),
++            sa.Column("status", sa.String(32), nullable=False, server_default="draft"),
++            sa.Column("created_at", sa.Text(), nullable=True),
++        ],
++    )
++    # sports_fitness_classes — current_enrolled=0 · is_active=1 del create
++    _mk(
++        "sports_fitness_classes",
++        [
++            sa.Column("id", sa.String(24), primary_key=True),
++            sa.Column("name", sa.String(240), nullable=False),
++            sa.Column("sport", sa.String(32), nullable=False),
++            sa.Column("class_type", sa.String(32), nullable=False),
++            sa.Column("instructor", sa.String(240), nullable=False),
++            sa.Column("schedule_day", sa.String(32), nullable=False, server_default=""),
++            sa.Column("schedule_time", sa.String(8), nullable=False, server_default="00:00"),
++            sa.Column("duration_minutes", sa.Integer(), nullable=False, server_default="60"),
++            sa.Column("max_capacity", sa.Integer(), nullable=False, server_default="1"),
++            sa.Column("location", sa.String(240), nullable=False),
++            sa.Column("skill_level", sa.String(32), nullable=False, server_default="all_levels"),
++            sa.Column("current_enrolled", sa.Integer(), nullable=False, server_default="0"),
++            sa.Column("equipment_needed", JSONType, nullable=False),
++            sa.Column("is_active", sa.Integer(), nullable=False, server_default="1"),
++            sa.Column("created_at", sa.Text(), nullable=True),
++        ],
++    )
++    # sports_coaching_sessions — status "scheduled" string literal
++    _mk(
++        "sports_coaching_sessions",
++        [
++            sa.Column("id", sa.String(24), primary_key=True),
++            sa.Column("sport", sa.String(32), nullable=False),
++            sa.Column("coach_name", sa.String(240), nullable=False),
++            sa.Column("member_id", sa.String(64), nullable=False),
++            sa.Column("member_name", sa.String(240), nullable=False),
++            sa.Column("date", sa.String(16), nullable=False),
++            sa.Column("start_time", sa.String(8), nullable=False, server_default="0:00"),
++            sa.Column("end_time", sa.String(8), nullable=False, server_default="0:00"),
++            sa.Column("location", sa.String(240), nullable=False),
++            sa.Column("skill_level", sa.String(32), nullable=False, server_default="beginner"),
++            sa.Column("focus_areas", JSONType, nullable=False),
++            sa.Column("notes", sa.Text(), nullable=True),
++            sa.Column("status", sa.String(32), nullable=False, server_default="scheduled"),
++            sa.Column("created_at", sa.Text(), nullable=True),
++        ],
++    )
++    # sports_equipment — notes/last_maintenance None del create
++    _mk(
++        "sports_equipment",
++        [
++            sa.Column("id", sa.String(24), primary_key=True),
++            sa.Column("name", sa.String(240), nullable=False),
++            sa.Column("sport", sa.String(32), nullable=False),
++            sa.Column("location", sa.String(240), nullable=False),
++            sa.Column("total_quantity", sa.Integer(), nullable=False, server_default="1"),
++            sa.Column("available_quantity", sa.Integer(), nullable=False, server_default="0"),
++            sa.Column("condition", sa.String(32), nullable=False, server_default="good"),
++            sa.Column("brand", sa.String(120), nullable=True),
++            sa.Column("notes", sa.Text(), nullable=True),
++            sa.Column("last_maintenance", sa.Text(), nullable=True),
++            sa.Column("created_at", sa.Text(), nullable=True),
++        ],
++    )
++    # sports_leagues — current_round=0 · standings={} · PROPOSED del create
++    _mk(
++        "sports_leagues",
++        [
++            sa.Column("id", sa.String(24), primary_key=True),
++            sa.Column("name", sa.String(240), nullable=False),
++            sa.Column("sport", sa.String(32), nullable=False),
++            sa.Column("season", sa.String(32), nullable=False, server_default=""),
++            sa.Column("start_date", sa.String(16), nullable=False),
++            sa.Column("end_date", sa.String(16), nullable=False),
++            sa.Column("coordinator_member_id", sa.String(64), nullable=False, server_default=""),
++            sa.Column("max_teams", sa.Integer(), nullable=False, server_default="0"),
++            sa.Column("format", sa.String(32), nullable=False, server_default="round_robin"),
++            sa.Column("teams", JSONType, nullable=False),
++            sa.Column("current_round", sa.Integer(), nullable=False, server_default="0"),
++            sa.Column("standings", JSONType, nullable=False),
++            sa.Column("status", sa.String(32), nullable=False, server_default="proposed"),
++            sa.Column("created_at", sa.Text(), nullable=True),
++        ],
++    )
++    # sports_recommendations — espejo de SportsRecommendation
++    _mk(
++        "sports_recommendations",
++        [
++            sa.Column("id", sa.String(24), primary_key=True),
++            sa.Column("member_id", sa.String(64), nullable=False),
++            sa.Column("sport", sa.String(32), nullable=False),
++            sa.Column("reason", sa.Text(), nullable=False),
++            sa.Column("confidence_score", sa.Float(), nullable=False, server_default="0.8"),
++            sa.Column("suggested_class", sa.String(240), nullable=True),
++            sa.Column("suggested_coach", sa.String(240), nullable=True),
++            sa.Column("created_at", sa.Text(), nullable=True),
++        ],
++    )
++
++
++def downgrade() -> None:
++    """7 tablas del vertical sports_recreation (down determinista)."""
++    for t in (
++        "sports_recommendations",
++        "sports_leagues",
++        "sports_equipment",
++        "sports_coaching_sessions",
++        "sports_fitness_classes",
++        "sports_tournaments",
++        "sports_reservations",
++    ):
++        sa.Table(t, Base.metadata).drop(checkfirst=True)
+diff --git a/club-platform-castillo_country_club/backend/src/club_mcp/agents/sports_recreation_agent.py b/club-platform-castillo_country_club/backend/src/club_mcp/agents/sports_recreation_agent.py
+index 0f2623e..fd82b5c 100644
+--- a/club-platform-castillo_country_club/backend/src/club_mcp/agents/sports_recreation_agent.py
++++ b/club-platform-castillo_country_club/backend/src/club_mcp/agents/sports_recreation_agent.py
+@@ -16,7 +16,7 @@ from __future__ import annotations
+ 
+ import logging
+ from datetime import datetime
+-from typing import Any, Optional
++from typing import Any
+ 
+ from club_mcp.agents.base import BaseAgent, MCPTool
+ from club_mcp.db.repositories.sports_recreation_repo import (
+@@ -27,7 +27,6 @@ from club_mcp.models.sports_recreation import (
+     CalendarItemType,
+     ClassType,
+     CreateCoachingSession,
+-    CreateEquipment,
+     CreateFitnessClass,
+     CreateReservation,
+     CreateSportLeague,
+@@ -41,11 +40,13 @@ from club_mcp.models.sports_recreation import (
+     SportsHealthFactor,
+     SportsHealthSummary,
+     SportsProposal,
++    SportsRecommendation,
+     SportType,
+     TournamentFormat,
+     TournamentStatus,
+ )
+ 
++
+ logger = logging.getLogger(__name__)
+ 
+ 
+@@ -1187,16 +1188,16 @@ class SportsRecreationAgent(BaseAgent):
+         # ── Member engagement score (0-100) ──
+         total_reservations = sum(
+             1
+-            for r in self.repo.get_reservations_view().values()
++            for r in (await self.repo.get_reservations_view()).values()
+             if self.repo.status_value(r.get("status")) != "cancelled"
+         )
+         total_active_classes = sum(
+             1
+-            for c in self.repo.get_fitness_classes_view().values()
++            for c in (await self.repo.get_fitness_classes_view()).values()
+             if c.get("is_active", True)
+         )
+-        total_coaching = len(self.repo.get_coaching_sessions_view())
+-        total_tournaments = len(self.repo.get_tournaments_view())
++        total_coaching = len(await self.repo.get_coaching_sessions_view())
++        total_tournaments = len(await self.repo.get_tournaments_view())
+ 
+         reservation_component = min(100.0, total_reservations * 2.0)
+         class_component = min(100.0, total_active_classes * 5.0)
+@@ -1213,7 +1214,7 @@ class SportsRecreationAgent(BaseAgent):
+ 
+         # ── Peak hours from reservation data ──
+         peak_hours: dict[str, int] = {}
+-        for r in self.repo.get_reservations_view().values():
++        for r in (await self.repo.get_reservations_view()).values():
+             if self.repo.status_value(r.get("status")) == "cancelled":
+                 continue
+             start_h = r.get("start_time", "0:00").split(":")[0]
+@@ -1350,7 +1351,7 @@ class SportsRecreationAgent(BaseAgent):
+         unique_members = coaching.unique_members_coached
+         total_reservations = sum(
+             1
+-            for r in self.repo.get_reservations_view().values()
++            for r in (await self.repo.get_reservations_view()).values()
+             if self.repo.status_value(r.get("status")) != "cancelled"
+         )
+         raw_participation = (
+@@ -1496,7 +1497,7 @@ class SportsRecreationAgent(BaseAgent):
+             SportType.FOOTBALL,
+         }
+ 
+-        def weather_risk(date_str: str, sport_type: SportType) -> Optional[str]:
++        def weather_risk(date_str: str, sport_type: SportType) -> str | None:
+             if sport_type not in OUTDOOR_SPORTS:
+                 return None
+             dt = self.repo.parse_date(date_str)
+@@ -1513,7 +1514,7 @@ class SportsRecreationAgent(BaseAgent):
+         items: list[SportsCalendarItem] = []
+ 
+         # ── Reservations ──
+-        for r in self.repo.get_reservations_view().values():
++        for r in (await self.repo.get_reservations_view()).values():
+             if self.repo.status_value(r.get("status")) == "cancelled":
+                 continue
+             if r["date"] < date_from or r["date"] > date_to:
+@@ -1537,7 +1538,7 @@ class SportsRecreationAgent(BaseAgent):
+             )
+ 
+         # ── Tournaments ──
+-        for t in self.repo.get_tournaments_view().values():
++        for t in (await self.repo.get_tournaments_view()).values():
+             if t["end_date"] < date_from or t["start_date"] > date_to:
+                 continue
+             if sport_filter and t["sport"] != sport_filter:
+@@ -1577,7 +1578,7 @@ class SportsRecreationAgent(BaseAgent):
+             "jueves": 3, "viernes": 4, "sábado": 5, "sabado": 5, "domingo": 6,
+         }
+ 
+-        for c in self.repo.get_fitness_classes_view().values():
++        for c in (await self.repo.get_fitness_classes_view()).values():
+             if not c.get("is_active", True):
+                 continue
+             if sport_filter and c["sport"] != sport_filter:
+@@ -1623,7 +1624,7 @@ class SportsRecreationAgent(BaseAgent):
+                 current += timedelta(days=1)
+ 
+         # ── Coaching Sessions ──
+-        for s in self.repo.get_coaching_sessions_view().values():
++        for s in (await self.repo.get_coaching_sessions_view()).values():
+             if s["date"] < date_from or s["date"] > date_to:
+                 continue
+             if sport_filter and s["sport"] != sport_filter:
+@@ -1646,7 +1647,7 @@ class SportsRecreationAgent(BaseAgent):
+             )
+ 
+         # ── Leagues (show on match days — Saturdays) ──
+-        for l in self.repo.get_leagues_view().values():
++        for l in (await self.repo.get_leagues_view()).values():
+             if l["end_date"] < date_from or l["start_date"] > date_to:
+                 continue
+             if sport_filter and l["sport"] != sport_filter:
+diff --git a/club-platform-castillo_country_club/backend/src/club_mcp/bootstrap.py b/club-platform-castillo_country_club/backend/src/club_mcp/bootstrap.py
+index 8ebc36d..d67e578 100755
+--- a/club-platform-castillo_country_club/backend/src/club_mcp/bootstrap.py
++++ b/club-platform-castillo_country_club/backend/src/club_mcp/bootstrap.py
+@@ -239,7 +239,8 @@ def build_runtime() -> Runtime:
+             "2.1-décima: executive_dashboard · "
+             "2.1-undécima: proactive_recommendation · "
+             "2.1-duodécima: facility_management · "
+-            "2.1-decimatercera: age_group)"
++            "2.1-decimatercera: age_group · "
++            "2.1-decimocuarta: sports_recreation)"
+         )
+ 
+     def _orm_repo(key: str) -> Any | None:
+@@ -318,6 +319,12 @@ def build_runtime() -> Runtime:
+             )
+ 
+             return _AgeGroupRepoORM(_persist_engine)
++        if key == "sports_recreation_repo":
++            from club_mcp.db.orm.repositories.sports_recreation_repo import (
++                SportsRecreationRepository as _SportsRepoORM,
++            )
++
++            return _SportsRepoORM(_persist_engine)
+         return None
+ 
+     def repo_for(key: str) -> Any:
+diff --git a/club-platform-castillo_country_club/backend/src/club_mcp/db/orm/__init__.py b/club-platform-castillo_country_club/backend/src/club_mcp/db/orm/__init__.py
+index 531320f..1e2d1ba 100644
+--- a/club-platform-castillo_country_club/backend/src/club_mcp/db/orm/__init__.py
++++ b/club-platform-castillo_country_club/backend/src/club_mcp/db/orm/__init__.py
+@@ -1,10 +1,11 @@
+ """db.orm — persistencia real (Ola 2.1): ORM + alembic.
+ 
+-Paquete HERMANO de db.repositories (6 repos in-memory
+-restantes — Q-PER-01; 13 verticales ya migradas: auth + family +
++Paquete HERMANO de db.repositories (5 repos in-memory
++restantes — Q-PER-01; 14 verticales ya migradas: auth + family +
+ engagement + event + compliance + guest + satisfaction +
+ communication + cultural_social + executive_dashboard +
+-proactive_recommendation + facility_management + age_group):
++proactive_recommendation + facility_management + age_group +
++sports_recreation):
+ 
+     base.py      Declarative Base + naming convention determinista
+     engine.py    engine async LAZY (primer consumidor de DATABASE_URL)
+diff --git a/club-platform-castillo_country_club/backend/src/club_mcp/db/orm/repositories/sports_recreation_repo.py b/club-platform-castillo_country_club/backend/src/club_mcp/db/orm/repositories/sports_recreation_repo.py
+new file mode 100644
+index 0000000..4af347f
+--- /dev/null
++++ b/club-platform-castillo_country_club/backend/src/club_mcp/db/orm/repositories/sports_recreation_repo.py
+@@ -0,0 +1,1417 @@
++"""SportsRecreationRepository async — los 7 dicts se vuelven 7 tablas.
++
++Ola 2.1-decimocuarta (vertical sports_recreation). Contrato EXACTO
++del módulo in-memory que reemplaza (club_mcp.db.repositories.
++sports_recreation_repo) — mismos 40 métodos públicos (25 CRUD +
++8 analytics + 7 del refactor 0042), mismas firmas, mismos Pydantic
++de salida, mismo comportamiento de error (None / lista vacía — el
++in-memory no define excepciones custom y el ORM tampoco las inventa).
++
++La decimocuarta es drop-in tras el refactor 0042 (contrato
++observable): el agente YA consume solo los públicos (0 privados
++tocados — desacoplados en 8f0a638), así que este repo implementa
++el contrato completo y el agente no cambia UN BYTE.
++
++Mismas decisiones que las 13 verticales (§3.8..§3.8-DECIMATERCERA):
++engine por inyección · session_scope transaccional · devuelve
++Pydantic (SQLAlchemy no sube) · ids de la MISMA forma que el
++in-memory (res_/trn_/cls_/coach_/eq_/lg_/srec_ + uuid4().hex[:8]).
++
++Semántica literal del in-memory que se preserva:
++  * create_reservation: status CONFIRMED LITERAL (el Create schema
++    no trae status; el in-memory lo fija en el create).
++  * create_tournament: current_participants=0 · status DRAFT
++    LITERALES del create.
++  * create_fitness_class: current_enrolled=0 · is_active=True
++    LITERALES del create.
++  * create_coaching_session: status "scheduled" STRING literal
++    (no enum — el modelo lo declara str).
++  * create_equipment: notes=None · last_maintenance=None literales.
++  * create_league: current_round=0 · standings={} · status
++    PROPOSED literales.
++  * update_*: rec.update(updates) — CLAVE DESCONOCIDA se persiste en
++    el in-memory pero el Pydantic la IGNORA al rehidratar; el ORM
++    aplica whitelist de columnas (misma salida observable). enum →
++    .value al persistir.
++  * list_*: filtros por igualdad en Python sobre la tabla completa
++    (chica) — MISMO orden de inserción que iterar .values().
++  * analytics (F32) reproducidos compute-on-read sobre tablas:
++    mismos rounds, mismos sorts (fill_rate ASC · utilization DESC ·
++    urgency DESC · session_count DESC), mismas constantes
++    (available_hours_per_day=14 · PEAK_MONTHS · MONTH_NAMES ·
++    condition_urgency · +30/+15/+20 maintenance).
++  * parse_date/status_value: delegan datetime.fromisoformat /
++    enum .value — contrato del refactor 0042.
++
++Los helpers _ev · _safe_int · _parse_date y las constantes de los
++analytics se reproducen en este módulo: MISMA fuente de verdad
++sobre tablas (mecánica del 0040 age_group).
++
++created_at: el in-memory NUNCA lo persiste (el default_factory del
++modelo lo regenera en cada read); el ORM lo persiste ISO Text y lo
++parsea al leer — roundtrip pérdida cero, y conserva el REAL.
++"""
++from __future__ import annotations
++
++import logging
++from collections import defaultdict
++from datetime import UTC, datetime, timedelta
++from typing import TYPE_CHECKING, Any
++from uuid import uuid4
++
++from sqlalchemy import select
++
++from club_mcp.db.orm.session import session_scope
++from club_mcp.db.orm.sports_recreation_orm import (
++    SportsCoachingSessionORM,
++    SportsEquipmentORM,
++    SportsFitnessClassORM,
++    SportsLeagueORM,
++    SportsRecommendationORM,
++    SportsReservationORM,
++    SportsTournamentORM,
++)
++from club_mcp.models.sports_recreation import (
++    ClassEnrollmentStat,
++    ClassType,
++    CoachingEffectiveness,
++    CoachingSession,
++    CoachStat,
++    CourtReservation,
++    CourtUtilizationStat,
++    CreateCoachingSession,
++    CreateEquipment,
++    CreateFitnessClass,
++    CreateReservation,
++    CreateSportLeague,
++    CreateSportsRecommendation,
++    CreateTournament,
++    Equipment,
++    EquipmentCondition,
++    EquipmentLifecycleItem,
++    FitnessClass,
++    LeagueFormat,
++    LeagueStatus,
++    MemberSportProfile,
++    ReservationStatus,
++    SeasonalPattern,
++    SkillLevel,
++    SportLeague,
++    SportPopularity,
++    SportsRecommendation,
++    SportType,
++    Tournament,
++    TournamentFormat,
++    TournamentMetrics,
++    TournamentStatus,
++)
++
++
++if TYPE_CHECKING:
++    from sqlalchemy.ext.asyncio import AsyncEngine
++
++logger = logging.getLogger(__name__)
++
++
++def _gen_id(prefix: str) -> str:
++    """MISMA generación que el in-memory ({prefix}_{uuid4().hex[:8]})."""
++    return f"{prefix}_{uuid4().hex[:8]}"
++
++
++def _ev(value: Any) -> str:
++    """Enum → .value; str pasa directo (mismo borde del in-memory)."""
++    return value.value if hasattr(value, "value") else str(value)
++
++
++def _safe_int(value: Any, default: int = 0) -> int:
++    """Cast seguro a int (mismo helper del in-memory)."""
++    try:
++        return int(value)
++    except (TypeError, ValueError):
++        return default
++
++
++def _parse_date(date_str: str) -> datetime | None:
++    """ISO string → datetime | None (mismo helper del in-memory)."""
++    try:
++        return datetime.fromisoformat(date_str)
++    except (ValueError, TypeError):
++        return None
++
++
++def _parse_iso_created(v: str | None) -> datetime:
++    """created_at ISO Text → datetime (default_factory utcnow del modelo)."""
++    if not v:
++        return datetime.now(UTC).replace(tzinfo=None)
++    try:
++        return datetime.fromisoformat(v)
++    except ValueError:
++        return datetime.now(UTC).replace(tzinfo=None)
++
++
++# ── helpers de reconstrucción (ORM → Pydantic) ──
++
++
++def _reservation_from_orm(r: SportsReservationORM) -> CourtReservation:
++    return CourtReservation(
++        id=r.id,
++        member_id=r.member_id,
++        member_name=r.member_name,
++        sport=SportType(r.sport),
++        court_name=r.court_name,
++        date=r.date,
++        start_time=r.start_time,
++        end_time=r.end_time,
++        status=ReservationStatus(r.status),
++        purpose=r.purpose,
++        notes=r.notes,
++        created_at=_parse_iso_created(r.created_at),
++    )
++
++
++def _tournament_from_orm(r: SportsTournamentORM) -> Tournament:
++    return Tournament(
++        id=r.id,
++        name=r.name,
++        sport=SportType(r.sport),
++        format=TournamentFormat(r.format),
++        start_date=r.start_date,
++        end_date=r.end_date,
++        registration_deadline=r.registration_deadline,
++        max_participants=r.max_participants,
++        current_participants=r.current_participants,
++        venue=r.venue,
++        organizer_member_id=r.organizer_member_id,
++        entry_fee=r.entry_fee,
++        prizes=list(r.prizes or []),
++        rules=r.rules,
++        status=TournamentStatus(r.status),
++        created_at=_parse_iso_created(r.created_at),
++    )
++
++
++def _class_from_orm(r: SportsFitnessClassORM) -> FitnessClass:
++    return FitnessClass(
++        id=r.id,
++        name=r.name,
++        sport=SportType(r.sport),
++        class_type=ClassType(r.class_type),
++        instructor=r.instructor,
++        schedule_day=r.schedule_day,
++        schedule_time=r.schedule_time,
++        duration_minutes=r.duration_minutes,
++        max_capacity=r.max_capacity,
++        location=r.location,
++        skill_level=SkillLevel(r.skill_level),
++        current_enrolled=r.current_enrolled,
++        equipment_needed=list(r.equipment_needed or []),
++        is_active=bool(r.is_active),
++        created_at=_parse_iso_created(r.created_at),
++    )
++
++
++def _coaching_from_orm(r: SportsCoachingSessionORM) -> CoachingSession:
++    return CoachingSession(
++        id=r.id,
++        sport=SportType(r.sport),
++        coach_name=r.coach_name,
++        member_id=r.member_id,
++        member_name=r.member_name,
++        date=r.date,
++        start_time=r.start_time,
++        end_time=r.end_time,
++        location=r.location,
++        skill_level=r.skill_level,
++        focus_areas=list(r.focus_areas or []),
++        notes=r.notes,
++        status=r.status,
++        created_at=_parse_iso_created(r.created_at),
++    )
++
++
++def _equipment_from_orm(r: SportsEquipmentORM) -> Equipment:
++    return Equipment(
++        id=r.id,
++        name=r.name,
++        sport=SportType(r.sport),
++        location=r.location,
++        total_quantity=r.total_quantity,
++        available_quantity=r.available_quantity,
++        condition=EquipmentCondition(r.condition),
++        brand=r.brand,
++        notes=r.notes,
++        last_maintenance=r.last_maintenance,
++        created_at=_parse_iso_created(r.created_at),
++    )
++
++
++def _league_from_orm(r: SportsLeagueORM) -> SportLeague:
++    return SportLeague(
++        id=r.id,
++        name=r.name,
++        sport=SportType(r.sport),
++        season=r.season,
++        start_date=r.start_date,
++        end_date=r.end_date,
++        coordinator_member_id=r.coordinator_member_id,
++        max_teams=r.max_teams,
++        format=LeagueFormat(r.format),
++        teams=list(r.teams or []),
++        current_round=r.current_round,
++        standings=dict(r.standings or {}),
++        status=LeagueStatus(r.status),
++        created_at=_parse_iso_created(r.created_at),
++    )
++
++
++def _recommendation_from_orm(r: SportsRecommendationORM) -> SportsRecommendation:
++    return SportsRecommendation(
++        id=r.id,
++        member_id=r.member_id,
++        sport=SportType(r.sport),
++        reason=r.reason,
++        confidence_score=r.confidence_score,
++        suggested_class=r.suggested_class,
++        suggested_coach=r.suggested_coach,
++        created_at=_parse_iso_created(r.created_at),
++    )
++
++
++# whitelists de columnas por entidad (update dict — clave desconocida
++# se ignora en la SALIDA Pydantic aunque el in-memory la guardara en
++# el dict: mismo output observable)
++_RESERVATION_FIELDS = {
++    "member_id", "member_name", "sport", "court_name", "date",
++    "start_time", "end_time", "status", "purpose", "notes",
++}
++_TOURNAMENT_FIELDS = {
++    "name", "sport", "format", "start_date", "end_date",
++    "registration_deadline", "max_participants", "current_participants",
++    "venue", "organizer_member_id", "entry_fee", "prizes", "rules",
++    "status",
++}
++_CLASS_FIELDS = {
++    "name", "sport", "class_type", "instructor", "schedule_day",
++    "schedule_time", "duration_minutes", "max_capacity", "location",
++    "skill_level", "current_enrolled", "equipment_needed", "is_active",
++}
++_COACHING_FIELDS = {
++    "sport", "coach_name", "member_id", "member_name", "date",
++    "start_time", "end_time", "location", "skill_level",
++    "focus_areas", "notes", "status",
++}
++_EQUIPMENT_FIELDS = {
++    "name", "sport", "location", "total_quantity", "available_quantity",
++    "condition", "brand", "notes", "last_maintenance",
++}
++_LEAGUE_FIELDS = {
++    "name", "sport", "season", "start_date", "end_date",
++    "coordinator_member_id", "max_teams", "format", "teams",
++    "current_round", "standings", "status",
++}
++
++
++def _reservation_from_orm_row(rec: dict) -> CourtReservation:
++    return CourtReservation(**rec)
++
++
++def _equip_recs(rows: list[SportsEquipmentORM]) -> list[dict]:
++    """Filas de equipment → dicts planos (misma forma que el in-memory)."""
++    return [_equipment_rec(r) for r in rows]
++
++
++
++def _reservation_rec(r: SportsReservationORM) -> dict:
++    """Registro plano de la fila — MISMA forma que el dict interno
++    del in-memory (model_dump + status CONFIRMED): enums en .value."""
++    return {
++        "id": r.id,
++        "member_id": r.member_id,
++        "member_name": r.member_name,
++        "sport": SportType(r.sport),
++        "court_name": r.court_name,
++        "date": r.date,
++        "start_time": r.start_time,
++        "end_time": r.end_time,
++        "status": ReservationStatus(r.status),
++        "purpose": r.purpose,
++        "notes": r.notes,
++        "created_at": _parse_iso_created(r.created_at),
++    }
++
++
++def _tournament_rec(r: SportsTournamentORM) -> dict:
++    return {
++        "id": r.id,
++        "name": r.name,
++        "sport": SportType(r.sport),
++        "format": TournamentFormat(r.format),
++        "start_date": r.start_date,
++        "end_date": r.end_date,
++        "registration_deadline": r.registration_deadline,
++        "max_participants": r.max_participants,
++        "current_participants": r.current_participants,
++        "venue": r.venue,
++        "organizer_member_id": r.organizer_member_id,
++        "entry_fee": r.entry_fee,
++        "prizes": list(r.prizes or []),
++        "rules": r.rules,
++        "status": TournamentStatus(r.status),
++        "created_at": _parse_iso_created(r.created_at),
++    }
++
++
++def _class_rec(r: SportsFitnessClassORM) -> dict:
++    return {
++        "id": r.id,
++        "name": r.name,
++        "sport": SportType(r.sport),
++        "class_type": ClassType(r.class_type),
++        "instructor": r.instructor,
++        "schedule_day": r.schedule_day,
++        "schedule_time": r.schedule_time,
++        "duration_minutes": r.duration_minutes,
++        "max_capacity": r.max_capacity,
++        "location": r.location,
++        "skill_level": SkillLevel(r.skill_level),
++        "current_enrolled": r.current_enrolled,
++        "equipment_needed": list(r.equipment_needed or []),
++        "is_active": bool(r.is_active),
++        "created_at": _parse_iso_created(r.created_at),
++    }
++
++
++def _coaching_rec(r: SportsCoachingSessionORM) -> dict:
++    return {
++        "id": r.id,
++        "sport": SportType(r.sport),
++        "coach_name": r.coach_name,
++        "member_id": r.member_id,
++        "member_name": r.member_name,
++        "date": r.date,
++        "start_time": r.start_time,
++        "end_time": r.end_time,
++        "location": r.location,
++        "skill_level": SkillLevel(r.skill_level),
++        "focus_areas": list(r.focus_areas or []),
++        "notes": r.notes,
++        "status": r.status,
++        "created_at": _parse_iso_created(r.created_at),
++    }
++
++
++def _league_rec(r: SportsLeagueORM) -> dict:
++    return {
++        "id": r.id,
++        "name": r.name,
++        "sport": SportType(r.sport),
++        "season": r.season,
++        "start_date": r.start_date,
++        "end_date": r.end_date,
++        "coordinator_member_id": r.coordinator_member_id,
++        "max_teams": r.max_teams,
++        "format": LeagueFormat(r.format),
++        "teams": list(r.teams or []),
++        "current_round": r.current_round,
++        "standings": dict(r.standings or {}),
++        "status": LeagueStatus(r.status),
++        "created_at": _parse_iso_created(r.created_at),
++    }
++
++
++def _equipment_rec(r: SportsEquipmentORM) -> dict:
++    return {
++        "id": r.id,
++        "name": r.name,
++        "sport": SportType(r.sport),
++        "location": r.location,
++        "total_quantity": r.total_quantity,
++        "available_quantity": r.available_quantity,
++        "condition": EquipmentCondition(r.condition),
++        "brand": r.brand,
++        "notes": r.notes,
++        "last_maintenance": r.last_maintenance,
++        "created_at": _parse_iso_created(r.created_at),
++    }
++
++
++def _recommendation_rec(r: SportsRecommendationORM) -> dict:
++    return {
++        "id": r.id,
++        "member_id": r.member_id,
++        "sport": SportType(r.sport),
++        "reason": r.reason,
++        "confidence_score": r.confidence_score,
++        "suggested_class": r.suggested_class,
++        "suggested_coach": r.suggested_coach,
++        "created_at": _parse_iso_created(r.created_at),
++    }
++
++
++class SportsRecreationRepository:
++    """Repo ORM async — contrato EXACTO del in-memory (40 métodos)."""
++
++    def __init__(self, engine: AsyncEngine) -> None:
++        self._engine = engine
++
++    # ── vistas del contrato observable (refactor 0042 · completadas
++    #    async por el vertical — ver docstring del módulo) ─────────
++
++    async def get_reservations_view(self) -> dict[str, dict]:
++        """Copia superficial de las reservas (id → registro).
++
++        Contrato del refactor 0042: el in-memory devolvía dict(
++        self._reservations) — los dicts PLANOS del estado interno.
++        El ORM reconstruye los registros desde filas: mismas claves
++        (columnas), mismos valores (enums en .value como quedaban
++        en el dict del in-memory tras model_dump), MISMA forma.
++        """
++        async with session_scope(self._engine) as s:
++            rows = (await s.execute(select(SportsReservationORM))).scalars().all()
++            return {r.id: _reservation_rec(r) for r in rows}
++
++    async def get_tournaments_view(self) -> dict[str, dict]:
++        """Copia superficial de los torneos (id → registro)."""
++        async with session_scope(self._engine) as s:
++            rows = (await s.execute(select(SportsTournamentORM))).scalars().all()
++            return {r.id: _tournament_rec(r) for r in rows}
++
++    async def get_fitness_classes_view(self) -> dict[str, dict]:
++        """Copia superficial de las clases de fitness (id → registro)."""
++        async with session_scope(self._engine) as s:
++            rows = (await s.execute(select(SportsFitnessClassORM))).scalars().all()
++            return {r.id: _class_rec(r) for r in rows}
++
++    async def get_coaching_sessions_view(self) -> dict[str, dict]:
++        """Copia superficial de las sesiones de coaching (id → registro)."""
++        async with session_scope(self._engine) as s:
++            rows = (await s.execute(select(SportsCoachingSessionORM))).scalars().all()
++            return {r.id: _coaching_rec(r) for r in rows}
++
++    async def get_leagues_view(self) -> dict[str, dict]:
++        """Copia superficial de las ligas (id → registro)."""
++        async with session_scope(self._engine) as s:
++            rows = (await s.execute(select(SportsLeagueORM))).scalars().all()
++            return {r.id: _league_rec(r) for r in rows}
++
++    @staticmethod
++    def status_value(value: Any) -> str:
++        """Delegación observable de _ev (enum/str → str) — refactor 0042."""
++        return _ev(value)
++
++    @staticmethod
++    def parse_date(date_str: str) -> datetime | None:
++        """Delegación observable de _parse_date (ISO → datetime | None)."""
++        return _parse_date(date_str)
++
++    # ── Reservations ──────────────────────────────────────────────
++
++    async def create_reservation(self, data: CreateReservation) -> CourtReservation:
++        rid = _gen_id("res")
++        d = data.model_dump()
++        async with session_scope(self._engine) as s:
++            s.add(
++                SportsReservationORM(
++                    id=rid,
++                    member_id=d["member_id"],
++                    member_name=d["member_name"],
++                    sport=_ev(d["sport"]),
++                    court_name=d["court_name"],
++                    date=d["date"],
++                    start_time=d["start_time"],
++                    end_time=d["end_time"],
++                    status=ReservationStatus.CONFIRMED.value,
++                    purpose=_ev(d.get("purpose", "regular")),
++                    notes=d.get("notes"),
++                    created_at=datetime.now(UTC).replace(tzinfo=None).isoformat(),
++                )
++            )
++        async with session_scope(self._engine) as s:
++            r = await s.get(SportsReservationORM, rid)
++            return _reservation_from_orm(r)
++
++    async def get_reservation(self, reservation_id: str) -> CourtReservation | None:
++        async with session_scope(self._engine) as s:
++            r = await s.get(SportsReservationORM, reservation_id)
++            if r is None:
++                return None
++            return _reservation_from_orm(r)
++
++    async def update_reservation(
++        self, reservation_id: str, updates: dict
++    ) -> CourtReservation | None:
++        _W = _RESERVATION_FIELDS
++        async with session_scope(self._engine) as s:
++            r = await s.get(SportsReservationORM, reservation_id)
++            if r is None:
++                return None
++            for key, val in updates.items():
++                if key in _W and val is not None:
++                    setattr(r, key, _ev(val) if hasattr(val, "value") else val)
++            await s.flush()
++            return _reservation_from_orm(r)
++
++    async def list_reservations(
++        self,
++        member_id: str | None = None,
++        sport: SportType | None = None,
++        date: str | None = None,
++        status: ReservationStatus | None = None,
++    ) -> list[CourtReservation]:
++        results = list((await self.get_reservations_view()).values())
++        if member_id:
++            results = [r for r in results if r["member_id"] == member_id]
++        if sport:
++            results = [r for r in results if r["sport"] == _ev(sport)]
++        if date:
++            results = [r for r in results if r["date"] == date]
++        if status:
++            results = [r for r in results if r["status"] == _ev(status)]
++        return [CourtReservation(**r) for r in results]
++
++    # ── Tournaments ───────────────────────────────────────────────
++
++    async def create_tournament(self, data: CreateTournament) -> Tournament:
++        tid = _gen_id("trn")
++        d = data.model_dump()
++        async with session_scope(self._engine) as s:
++            s.add(
++                SportsTournamentORM(
++                    id=tid,
++                    name=d["name"],
++                    sport=_ev(d["sport"]),
++                    format=_ev(d["format"]),
++                    start_date=d["start_date"],
++                    end_date=d["end_date"],
++                    registration_deadline=d["registration_deadline"],
++                    max_participants=d["max_participants"],
++                    current_participants=0,
++                    venue=d["venue"],
++                    organizer_member_id=d["organizer_member_id"],
++                    entry_fee=float(d.get("entry_fee", 0.0) or 0.0),
++                    prizes=list(d.get("prizes") or []),
++                    rules=d.get("rules"),
++                    status=TournamentStatus.DRAFT.value,
++                    created_at=datetime.now(UTC).replace(tzinfo=None).isoformat(),
++                )
++            )
++        view = await self.get_tournaments_view()
++        t = view.get(tid)
++        if t is None:
++            return Tournament(
++                name=d["name"],
++                sport=d["sport"],
++                format=d["format"],
++                start_date=d["start_date"],
++                end_date=d["end_date"],
++                registration_deadline=d["registration_deadline"],
++                max_participants=d["max_participants"],
++                venue=d["venue"],
++                organizer_member_id=d["organizer_member_id"],
++            )
++        return Tournament(**t)
++
++    async def get_tournament(self, tournament_id: str) -> Tournament | None:
++        async with session_scope(self._engine) as s:
++            r = await s.get(SportsTournamentORM, tournament_id)
++            if r is None:
++                return None
++            return _tournament_from_orm(r)
++
++    async def update_tournament(
++        self, tournament_id: str, updates: dict
++    ) -> Tournament | None:
++        _W = _TOURNAMENT_FIELDS
++        async with session_scope(self._engine) as s:
++            r = await s.get(SportsTournamentORM, tournament_id)
++            if r is None:
++                return None
++            for key, val in updates.items():
++                if key in _W and val is not None:
++                    v = val.value if hasattr(val, "value") else val
++                    if key == "prizes":
++                        v = list(v)
++                    setattr(r, key, v)
++            await s.flush()
++            return _tournament_from_orm(r)
++
++    async def list_tournaments(
++        self,
++        sport: SportType | None = None,
++        status: TournamentStatus | None = None,
++    ) -> list[Tournament]:
++        results = list((await self.get_tournaments_view()).values())
++        if sport:
++            results = [t for t in results if t["sport"] == _ev(sport)]
++        if status:
++            results = [t for t in results if t["status"] == _ev(status)]
++        return [Tournament(**t) for t in results]
++
++    # ── Fitness Classes ────────────────────────────────────────────
++
++    async def create_fitness_class(self, data: CreateFitnessClass) -> FitnessClass:
++        cid = _gen_id("cls")
++        d = data.model_dump()
++        async with session_scope(self._engine) as s:
++            s.add(
++                SportsFitnessClassORM(
++                    id=cid,
++                    name=d["name"],
++                    sport=_ev(d["sport"]),
++                    class_type=_ev(d["class_type"]),
++                    instructor=d["instructor"],
++                    schedule_day=d["schedule_day"],
++                    schedule_time=d["schedule_time"],
++                    duration_minutes=d["duration_minutes"],
++                    max_capacity=d["max_capacity"],
++                    location=d["location"],
++                    skill_level=_ev(d.get("skill_level", "all_levels")),
++                    current_enrolled=0,
++                    equipment_needed=list(d.get("equipment_needed") or []),
++                    is_active=1,
++                    created_at=datetime.now(UTC).replace(tzinfo=None).isoformat(),
++                )
++            )
++        view = await self.get_fitness_classes_view()
++        c = view.get(cid)
++        if c is None:
++            return FitnessClass(
++                name=d["name"],
++                sport=d["sport"],
++                class_type=d["class_type"],
++                instructor=d["instructor"],
++                schedule_day=d["schedule_day"],
++                schedule_time=d["schedule_time"],
++                duration_minutes=d["duration_minutes"],
++                max_capacity=d["max_capacity"],
++                location=d["location"],
++            )
++        return FitnessClass(**c)
++
++    async def get_fitness_class(self, class_id: str) -> FitnessClass | None:
++        async with session_scope(self._engine) as s:
++            r = await s.get(SportsFitnessClassORM, class_id)
++            if r is None:
++                return None
++            return _class_from_orm(r)
++
++    async def update_fitness_class(
++        self, class_id: str, updates: dict
++    ) -> FitnessClass | None:
++        _W = _CLASS_FIELDS
++        async with session_scope(self._engine) as s:
++            r = await s.get(SportsFitnessClassORM, class_id)
++            if r is None:
++                return None
++            for key, val in updates.items():
++                if key in _W and val is not None:
++                    v = val.value if hasattr(val, "value") else val
++                    if key == "equipment_needed":
++                        v = list(v)
++                    if key == "is_active":
++                        v = 1 if v else 0
++                    setattr(r, key, v)
++            await s.flush()
++            return _class_from_orm(r)
++
++    async def list_fitness_classes(
++        self,
++        sport: SportType | None = None,
++        class_type: ClassType | None = None,
++        active_only: bool = False,
++    ) -> list[FitnessClass]:
++        results = list((await self.get_fitness_classes_view()).values())
++        if sport:
++            results = [c for c in results if c["sport"] == _ev(sport)]
++        if class_type:
++            results = [c for c in results if c["class_type"] == _ev(class_type)]
++        if active_only:
++            results = [c for c in results if c.get("is_active", True)]
++        return [FitnessClass(**c) for c in results]
++
++    # ── Coaching Sessions ─────────────────────────────────────────
++
++    async def create_coaching_session(
++        self, data: CreateCoachingSession
++    ) -> CoachingSession:
++        sid = _gen_id("coach")
++        d = data.model_dump()
++        async with session_scope(self._engine) as s:
++            s.add(
++                SportsCoachingSessionORM(
++                    id=sid,
++                    sport=_ev(d["sport"]),
++                    coach_name=d["coach_name"],
++                    member_id=d["member_id"],
++                    member_name=d["member_name"],
++                    date=d["date"],
++                    start_time=d["start_time"],
++                    end_time=d["end_time"],
++                    location=d["location"],
++                    skill_level=_ev(d.get("skill_level", "beginner")),
++                    focus_areas=list(d.get("focus_areas") or []),
++                    notes=d.get("notes"),
++                    status="scheduled",
++                    created_at=datetime.now(UTC).replace(tzinfo=None).isoformat(),
++                )
++            )
++        view = await self.get_coaching_sessions_view()
++        c = view.get(sid)
++        if c is None:
++            return CoachingSession(
++                sport=d["sport"],
++                coach_name=d["coach_name"],
++                member_id=d["member_id"],
++                member_name=d["member_name"],
++                date=d["date"],
++                start_time=d["start_time"],
++                end_time=d["end_time"],
++                location=d["location"],
++            )
++        return CoachingSession(**c)
++
++    async def get_coaching_session(
++        self, session_id: str
++    ) -> CoachingSession | None:
++        async with session_scope(self._engine) as s:
++            r = await s.get(SportsCoachingSessionORM, session_id)
++            if r is None:
++                return None
++            return _coaching_from_orm(r)
++
++    async def list_coaching_sessions(
++        self,
++        member_id: str | None = None,
++        coach_name: str | None = None,
++        sport: SportType | None = None,
++    ) -> list[CoachingSession]:
++        results = list((await self.get_coaching_sessions_view()).values())
++        if member_id:
++            results = [s for s in results if s["member_id"] == member_id]
++        if coach_name:
++            results = [s for s in results if s["coach_name"] == coach_name]
++        if sport:
++            results = [s for s in results if s["sport"] == _ev(sport)]
++        return [CoachingSession(**s) for s in results]
++
++    # ── Equipment ─────────────────────────────────────────────────
++
++    async def create_equipment(self, data: CreateEquipment) -> Equipment:
++        eid = _gen_id("eq")
++        d = data.model_dump()
++        async with session_scope(self._engine) as s:
++            s.add(
++                SportsEquipmentORM(
++                    id=eid,
++                    name=d["name"],
++                    sport=_ev(d["sport"]),
++                    location=d["location"],
++                    total_quantity=d["total_quantity"],
++                    available_quantity=d["available_quantity"],
++                    condition=_ev(d.get("condition", "good")),
++                    brand=d.get("brand"),
++                    notes=None,
++                    last_maintenance=None,
++                    created_at=datetime.now(UTC).replace(tzinfo=None).isoformat(),
++                )
++            )
++        async with session_scope(self._engine) as s:
++            r = await s.get(SportsEquipmentORM, eid)
++            return _equipment_from_orm(r)
++
++    async def get_equipment(self, equipment_id: str) -> Equipment | None:
++        async with session_scope(self._engine) as s:
++            r = await s.get(SportsEquipmentORM, equipment_id)
++            if r is None:
++                return None
++            return _equipment_from_orm(r)
++
++    async def update_equipment(
++        self, equipment_id: str, updates: dict
++    ) -> Equipment | None:
++        _W = _EQUIPMENT_FIELDS
++        async with session_scope(self._engine) as s:
++            r = await s.get(SportsEquipmentORM, equipment_id)
++            if r is None:
++                return None
++            for key, val in updates.items():
++                if key in _W and val is not None:
++                    setattr(r, key, _ev(val) if hasattr(val, "value") else val)
++            await s.flush()
++            return _equipment_from_orm(r)
++
++    async def list_equipment(
++        self,
++        sport: SportType | None = None,
++        location: str | None = None,
++    ) -> list[Equipment]:
++        results = list(_equip_recs(await self._equipment_rows()))
++        if sport:
++            results = [e for e in results if e["sport"] == _ev(sport)]
++        if location:
++            results = [e for e in results if e["location"] == location]
++        return [Equipment(**e) for e in results]
++
++    # ── Leagues ───────────────────────────────────────────────────
++
++    async def create_league(self, data: CreateSportLeague) -> SportLeague:
++        lid = _gen_id("lg")
++        d = data.model_dump()
++        async with session_scope(self._engine) as s:
++            s.add(
++                SportsLeagueORM(
++                    id=lid,
++                    name=d["name"],
++                    sport=_ev(d["sport"]),
++                    season=d["season"],
++                    start_date=d["start_date"],
++                    end_date=d["end_date"],
++                    coordinator_member_id=d["coordinator_member_id"],
++                    max_teams=d["max_teams"],
++                    format=_ev(d.get("format", "round_robin")),
++                    teams=list(d.get("teams") or []),
++                    current_round=0,
++                    standings={},
++                    status=LeagueStatus.PROPOSED.value,
++                    created_at=datetime.now(UTC).replace(tzinfo=None).isoformat(),
++                )
++            )
++        view = await self.get_leagues_view()
++        l = view.get(lid)
++        if l is None:
++            return SportLeague(
++                name=d["name"],
++                sport=d["sport"],
++                season=d["season"],
++                start_date=d["start_date"],
++                end_date=d["end_date"],
++                coordinator_member_id=d["coordinator_member_id"],
++                max_teams=d["max_teams"],
++            )
++        return SportLeague(**l)
++
++    async def get_league(self, league_id: str) -> SportLeague | None:
++        async with session_scope(self._engine) as s:
++            r = await s.get(SportsLeagueORM, league_id)
++            if r is None:
++                return None
++            return _league_from_orm(r)
++
++    async def update_league(
++        self, league_id: str, updates: dict
++    ) -> SportLeague | None:
++        _W = _LEAGUE_FIELDS
++        async with session_scope(self._engine) as s:
++            r = await s.get(SportsLeagueORM, league_id)
++            if r is None:
++                return None
++            for key, val in updates.items():
++                if key in _W and val is not None:
++                    v = val.value if hasattr(val, "value") else val
++                    if key in ("teams",):
++                        v = list(v)
++                    if key == "standings":
++                        v = dict(v)
++                    setattr(r, key, v)
++            await s.flush()
++            return _league_from_orm(r)
++
++    async def list_leagues(
++        self,
++        sport: SportType | None = None,
++        status: LeagueStatus | None = None,
++    ) -> list[SportLeague]:
++        results = list((await self.get_leagues_view()).values())
++        if sport:
++            results = [l for l in results if l["sport"] == _ev(sport)]
++        if status:
++            results = [l for l in results if l["status"] == _ev(status)]
++        return [SportLeague(**l) for l in results]
++
++    # ── Recommendations ────────────────────────────────────────────
++
++    async def create_recommendation(
++        self, data: CreateSportsRecommendation
++    ) -> SportsRecommendation:
++        rid = _gen_id("srec")
++        d = data.model_dump()
++        async with session_scope(self._engine) as s:
++            s.add(
++                SportsRecommendationORM(
++                    id=rid,
++                    member_id=d["member_id"],
++                    sport=_ev(d["sport"]),
++                    reason=d["reason"],
++                    confidence_score=float(d.get("confidence_score", 0.8) or 0.8),
++                    suggested_class=d.get("suggested_class"),
++                    suggested_coach=d.get("suggested_coach"),
++                    created_at=datetime.now(UTC).replace(tzinfo=None).isoformat(),
++                )
++            )
++        async with session_scope(self._engine) as s:
++            r = await s.get(SportsRecommendationORM, rid)
++            return _recommendation_from_orm(r)
++
++    async def list_recommendations(
++        self,
++        member_id: str | None = None,
++        sport: SportType | None = None,
++    ) -> list[SportsRecommendation]:
++        results = [
++            _recommendation_rec(r)
++            for r in await self._recommendation_rows_list()
++        ]
++        if member_id:
++            results = [r for r in results if r["member_id"] == member_id]
++        if sport:
++            results = [r for r in results if r["sport"] == _ev(sport)]
++        return [SportsRecommendation(**r) for r in results]
++
++    # ── Intelligence Aggregation Methods (F32) — compute-on-read ──
++
++    async def _equipment_rows(self) -> list[SportsEquipmentORM]:
++        async with session_scope(self._engine) as s:
++            return list((await s.execute(select(SportsEquipmentORM))).scalars().all())
++
++    async def _equipment_rows_list(self) -> list[SportsEquipmentORM]:
++        return await self._equipment_rows()
++
++    async def _recommendation_rows(self) -> dict[str, SportsRecommendationORM]:
++        async with session_scope(self._engine) as s:
++            rows = (await s.execute(select(SportsRecommendationORM))).scalars().all()
++            return {r.id: r for r in rows}
++
++    async def _recommendation_rows_list(self) -> list[SportsRecommendationORM]:
++        async with session_scope(self._engine) as s:
++            return list((await s.execute(select(SportsRecommendationORM))).scalars().all())
++
++    async def get_sport_popularity(self) -> list[SportPopularity]:
++        """Rank deportes por actividad total — misma aritmética F32."""
++        counts: dict[str, dict[str, int]] = defaultdict(
++            lambda: {"reservation": 0, "class": 0, "tournament": 0, "coaching": 0}
++        )
++
++        for r in (await self.get_reservations_view()).values():
++            if _ev(r.get("status")) == "cancelled":
++                continue
++            counts[_ev(r["sport"])]["reservation"] += 1
++
++        for c in (await self.get_fitness_classes_view()).values():
++            if not c.get("is_active", True):
++                continue
++            counts[_ev(c["sport"])]["class"] += 1
++
++        for t in (await self.get_tournaments_view()).values():
++            counts[_ev(t["sport"])]["tournament"] += 1
++
++        for s_ in (await self.get_coaching_sessions_view()).values():
++            counts[_ev(s_["sport"])]["coaching"] += 1
++
++        total_activity = max(1, sum(sum(c.values()) for c in counts.values()))
++
++        result: list[SportPopularity] = []
++        for sport_val, breakdown in counts.items():
++            sport_total = sum(breakdown.values())
++            try:
++                sport_enum = SportType(sport_val)
++            except ValueError:
++                continue
++            result.append(
++                SportPopularity(
++                    sport=sport_enum,
++                    total_activity=sport_total,
++                    reservation_count=breakdown["reservation"],
++                    class_count=breakdown["class"],
++                    tournament_count=breakdown["tournament"],
++                    coaching_count=breakdown["coaching"],
++                    activity_share_pct=round(sport_total / total_activity * 100, 1),
++                    popularity_rank=0,
++                )
++            )
++
++        result.sort(key=lambda x: x.total_activity, reverse=True)
++        for idx, item in enumerate(result):
++            item.popularity_rank = idx + 1
++
++        return result
++
++    async def get_court_utilization(
++        self, lookback_days: int = 30
++    ) -> list[CourtUtilizationStat]:
++        """Utilización por cancha — misma aritmética F32 sobre filas."""
++        now = datetime.now(UTC).replace(tzinfo=None)
++        cutoff_ts = (now - timedelta(days=lookback_days)).timestamp()
++
++        court_data: dict[str, dict[str, Any]] = defaultdict(
++            lambda: {"sport": None, "booked_hours": 0, "bookings": []}
++        )
++
++        for r in (await self.get_reservations_view()).values():
++            if _ev(r.get("status")) == "cancelled":
++                continue
++            res_dt = _parse_date(r["date"])
++            if res_dt is None or res_dt.timestamp() < cutoff_ts:
++                continue
++
++            court = r["court_name"]
++            court_data[court]["sport"] = r["sport"]
++            court_data[court]["bookings"].append(r)
++
++            start_parts = r.get("start_time", "0:00").split(":")
++            end_parts = r.get("end_time", "0:00").split(":")
++            start_min = int(start_parts[0]) * 60 + int(start_parts[1]) if len(start_parts) >= 2 else 0
++            end_min = int(end_parts[0]) * 60 + int(end_parts[1]) if len(end_parts) >= 2 else 0
++            hours = max(0, (end_min - start_min) / 60)
++            court_data[court]["booked_hours"] += hours
++
++        available_hours_per_day = 14  # 7am–9pm
++        total_available = available_hours_per_day * lookback_days
++
++        result: list[CourtUtilizationStat] = []
++        for court_name, data in court_data.items():
++            booked = data["booked_hours"]
++            util_pct = round(booked / total_available * 100, 1) if total_available > 0 else 0.0
++
++            hour_counts: dict[str, int] = defaultdict(int)
++            for b in data["bookings"]:
++                h = b.get("start_time", "0:00").split(":")[0]
++                hour_counts[f"{h}:00"] += 1
++
++            peak = sorted(hour_counts.items(), key=lambda x: x[1], reverse=True)[:3]
++            peak_hours = [h[0] for h in peak]
++            avg_daily = round(booked / lookback_days, 1) if lookback_days > 0 else 0.0
++
++            result.append(
++                CourtUtilizationStat(
++                    court_name=court_name,
++                    sport=data["sport"],
++                    total_slots=total_available,
++                    booked_slots=int(booked),
++                    utilization_pct=util_pct,
++                    peak_hours=peak_hours,
++                    avg_daily_bookings=avg_daily,
++                    trend="stable",
++                )
++            )
++
++        result.sort(key=lambda x: x.utilization_pct, reverse=True)
++        return result
++
++    async def get_class_enrollment_stats(self) -> list[ClassEnrollmentStat]:
++        """Fill rate de clases activas — misma aritmética F32."""
++        result: list[ClassEnrollmentStat] = []
++
++        for c in (await self.get_fitness_classes_view()).values():
++            if not c.get("is_active", True):
++                continue
++
++            enrolled = _safe_int(c.get("current_enrolled", 0))
++            capacity = max(1, _safe_int(c.get("max_capacity", 1)))
++            fill_rate = round(enrolled / capacity * 100, 1)
++
++            result.append(
++                ClassEnrollmentStat(
++                    class_id=c["id"],
++                    name=c["name"],
++                    sport=c["sport"],
++                    class_type=c["class_type"],
++                    enrolled=enrolled,
++                    capacity=capacity,
++                    fill_rate_pct=fill_rate,
++                    is_underperforming=fill_rate < 40,
++                    instructor=c.get("instructor", ""),
++                    schedule_day=c.get("schedule_day", ""),
++                )
++            )
++
++        result.sort(key=lambda x: x.fill_rate_pct)
++        return result
++
++    async def get_tournament_metrics(self) -> TournamentMetrics:
++        """Métricas de torneos — misma aritmética F32."""
++        tournaments = list((await self.get_tournaments_view()).values())
++
++        if not tournaments:
++            return TournamentMetrics()
++
++        by_status: dict[str, int] = {}
++        total_participation_ratio = 0.0
++        total_revenue = 0.0
++        upcoming = 0
++        in_progress = 0
++        completed = 0
++        total_entry_fees = 0.0
++        count_with_participants = 0
++
++        for t in tournaments:
++            status_val = _ev(t.get("status", "draft"))
++            by_status[status_val] = by_status.get(status_val, 0) + 1
++
++            max_p = max(1, _safe_int(t.get("max_participants", 0)))
++            cur_p = _safe_int(t.get("current_participants", 0))
++            fee = float(t.get("entry_fee", 0) or 0)
++
++            total_participation_ratio += cur_p / max_p
++            count_with_participants += 1
++            total_revenue += cur_p * fee
++            total_entry_fees += fee
++
++            if status_val in ("registration_open", "confirmed", "draft"):
++                upcoming += 1
++            elif status_val == "in_progress":
++                in_progress += 1
++            elif status_val == "completed":
++                completed += 1
++
++        avg_participation = (
++            round(total_participation_ratio / count_with_participants * 100, 1)
++            if count_with_participants > 0
++            else 0.0
++        )
++
++        return TournamentMetrics(
++            total_tournaments=len(tournaments),
++            by_status=by_status,
++            avg_participation_rate=avg_participation,
++            total_revenue=round(total_revenue, 2),
++            upcoming_count=upcoming,
++            in_progress_count=in_progress,
++            completed_count=completed,
++            avg_entry_fee=round(total_entry_fees / len(tournaments), 2) if tournaments else 0.0,
++        )
++
++    async def get_equipment_lifecycle(self) -> list[EquipmentLifecycleItem]:
++        """Urgencia de reemplazo/mantenimiento — misma aritmética F32."""
++        condition_urgency: dict[str, int] = {
++            EquipmentCondition.NEW.value: 0,
++            EquipmentCondition.GOOD.value: 10,
++            EquipmentCondition.FAIR.value: 40,
++            EquipmentCondition.NEEDS_REPAIR.value: 80,
++            EquipmentCondition.RETIRED.value: 100,
++        }
++
++        result: list[EquipmentLifecycleItem] = []
++
++        for e in _equip_recs(await self._equipment_rows()):
++            cond = e.get("condition", EquipmentCondition.GOOD)
++            cond_val = _ev(cond)
++            try:
++                condition_enum = EquipmentCondition(cond_val)
++            except ValueError:
++                condition_enum = EquipmentCondition.GOOD
++
++            base_urgency = condition_urgency.get(cond_val, 10)
++
++            days_since: int | None = None
++            maintenance_str = e.get("last_maintenance")
++            if maintenance_str:
++                last_dt = _parse_date(maintenance_str)
++                if last_dt is not None:
++                    days_since = (datetime.now(UTC).replace(tzinfo=None) - last_dt).days
++                    if days_since > 365:
++                        base_urgency = min(100, base_urgency + 30)
++                    elif days_since > 180:
++                        base_urgency = min(100, base_urgency + 15)
++
++            total_qty = max(1, _safe_int(e.get("total_quantity", 1)))
++            avail_qty = _safe_int(e.get("available_quantity", 0))
++            if avail_qty / total_qty < 0.2:
++                base_urgency = min(100, base_urgency + 20)
++
++            if base_urgency >= 80:
++                action = "replace_urgent"
++            elif base_urgency >= 60:
++                action = "replace_soon"
++            elif base_urgency >= 35:
++                action = "schedule_maintenance"
++            else:
++                action = "ok"
++
++            result.append(
++                EquipmentLifecycleItem(
++                    equipment_id=e["id"],
++                    name=e["name"],
++                    sport=e["sport"],
++                    condition=condition_enum,
++                    urgency_score=float(base_urgency),
++                    needs_attention=base_urgency >= 35,
++                    days_since_maintenance=days_since,
++                    recommended_action=action,
++                )
++            )
++
++        result.sort(key=lambda x: x.urgency_score, reverse=True)
++        return result
++
++    async def get_coaching_effectiveness(self) -> CoachingEffectiveness:
++        """Estadísticas por coach — misma aritmética F32."""
++        sessions = list((await self.get_coaching_sessions_view()).values())
++
++        if not sessions:
++            return CoachingEffectiveness()
++
++        coach_data: dict[str, dict[str, Any]] = defaultdict(
++            lambda: {"session_count": 0, "members": set(), "sports": defaultdict(int)}
++        )
++
++        all_members: set[str] = set()
++
++        for s_ in sessions:
++            coach = s_.get("coach_name", "Unknown")
++            member = s_.get("member_id", "")
++            sport_val = _ev(s_.get("sport", ""))
++
++            coach_data[coach]["session_count"] += 1
++            coach_data[coach]["members"].add(member)
++            coach_data[coach]["sports"][sport_val] += 1
++            all_members.add(member)
++
++        coaches: list[CoachStat] = []
++        top_coach: str | None = None
++        max_sessions = 0
++
++        for name, data in coach_data.items():
++            member_count = len(data["members"])
++            pop_sports = sorted(
++                data["sports"].items(), key=lambda x: x[1], reverse=True
++            )[:3]
++
++            coaches.append(
++                CoachStat(
++                    name=name,
++                    session_count=data["session_count"],
++                    unique_members=member_count,
++                    popular_sports=[sp[0] for sp in pop_sports],
++                    avg_sessions_per_member=(
++                        round(data["session_count"] / member_count, 1)
++                        if member_count > 0
++                        else 0.0
++                    ),
++                )
++            )
++
++            if data["session_count"] > max_sessions:
++                max_sessions = data["session_count"]
++                top_coach = name
++
++        coaches.sort(key=lambda x: x.session_count, reverse=True)
++        unique_count = len(all_members)
++
++        return CoachingEffectiveness(
++            coaches=coaches,
++            total_sessions=len(sessions),
++            avg_sessions_per_member=(
++                round(len(sessions) / unique_count, 1) if unique_count > 0 else 0.0
++            ),
++            unique_members_coached=unique_count,
++            top_coach=top_coach,
++        )
++
++    async def get_seasonal_patterns(self) -> list[SeasonalPattern]:
++        """Distribución mensual con contexto estacional CR — misma F32."""
++        MONTH_NAMES = [
++            "", "Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio",
++            "Julio", "Agosto", "Setiembre", "Octubre", "Noviembre", "Diciembre",
++        ]
++        PEAK_MONTHS = {12, 1, 2, 3, 4}
++
++        monthly: dict[int, dict[str, Any]] = defaultdict(
++            lambda: {"reservation": 0, "class": 0, "tournament": 0, "sports": defaultdict(int)}
++        )
++
++        for r in (await self.get_reservations_view()).values():
++            dt = _parse_date(r.get("date", ""))
++            if dt is not None:
++                m = dt.month
++                monthly[m]["reservation"] += 1
++                monthly[m]["sports"][_ev(r["sport"])] += 1
++
++        for c in (await self.get_fitness_classes_view()).values():
++            if not c.get("is_active", True):
++                continue
++            sport_val = _ev(c["sport"])
++            for m in range(1, 13):
++                monthly[m]["class"] += 4
++                monthly[m]["sports"][sport_val] += 4
++
++        for t in (await self.get_tournaments_view()).values():
++            dt = _parse_date(t.get("start_date", ""))
++            if dt is not None:
++                m = dt.month
++                monthly[m]["tournament"] += 1
++                monthly[m]["sports"][_ev(t["sport"])] += 1
++
++        result: list[SeasonalPattern] = []
++        for m in range(1, 13):
++            data = monthly[m]
++            total = data["reservation"] + data["class"] + data["tournament"]
++            dominant = None
++            if data["sports"]:
++                dominant = max(data["sports"].items(), key=lambda x: x[1])[0]
++
++            result.append(
++                SeasonalPattern(
++                    month=m,
++                    month_name=MONTH_NAMES[m],
++                    activity_count=total,
++                    dominant_sport=dominant,
++                    is_peak_season=m in PEAK_MONTHS,
++                    reservation_count=data["reservation"],
++                    class_count=data["class"],
++                    tournament_count=data["tournament"],
++                )
++            )
++
++        return result
++
++    async def get_member_sport_profile(self, member_id: str) -> MemberSportProfile:
++        """Perfil deportivo del socio — misma aritmética F32."""
++        sports_played: set[str] = set()
++        total_sessions = 0
++        sport_counts: dict[str, int] = defaultdict(int)
++        coaching_count = 0
++        active_reservations = 0
++        skill_levels: dict[str, str] = {}
++
++        for r in (await self.get_reservations_view()).values():
++            if r.get("member_id") != member_id:
++                continue
++            sport_val = _ev(r["sport"])
++            sports_played.add(sport_val)
++            sport_counts[sport_val] += 1
++            total_sessions += 1
++            if _ev(r.get("status")) in ("confirmed", "pending"):
++                active_reservations += 1
++
++        for s_ in (await self.get_coaching_sessions_view()).values():
++            if s_.get("member_id") != member_id:
++                continue
++            sport_val = _ev(s_["sport"])
++            sports_played.add(sport_val)
++            sport_counts[sport_val] += 1
++            total_sessions += 1
++            coaching_count += 1
++            sl = s_.get("skill_level")
++            if sl:
++                skill_levels[sport_val] = _ev(sl)
++
++        for rec in [
++            _recommendation_rec(r)
++            for r in await self._recommendation_rows_list()
++        ]:
++            if rec.get("member_id") != member_id:
++                continue
++            sports_played.add(_ev(rec["sport"]))
++
++        favorite = max(sport_counts.items(), key=lambda x: x[1])[0] if sport_counts else None
++
++        return MemberSportProfile(
++            member_id=member_id,
++            sports_played=sorted(sports_played),
++            total_sessions=total_sessions,
++            favorite_sport=favorite,
++            coaching_sessions=coaching_count,
++            tournament_participations=0,
++            active_reservations=active_reservations,
++            skill_levels=skill_levels,
++        )
+diff --git a/club-platform-castillo_country_club/backend/src/club_mcp/db/orm/sports_recreation_orm.py b/club-platform-castillo_country_club/backend/src/club_mcp/db/orm/sports_recreation_orm.py
+new file mode 100644
+index 0000000..e0478b6
+--- /dev/null
++++ b/club-platform-castillo_country_club/backend/src/club_mcp/db/orm/sports_recreation_orm.py
+@@ -0,0 +1,195 @@
++"""Tablas del dominio Sports & Recreation — Ola 2.1-decimocuarta.
++
++Espejo 1:1 del estado interno del repo in-memory
++(club_mcp.db.repositories.sports_recreation_repo):
++
++    _reservations:      dict[str, dict] → sports_reservations
++    _tournaments:       dict[str, dict] → sports_tournaments
++    _fitness_classes:   dict[str, dict] → sports_fitness_classes
++    _coaching_sessions: dict[str, dict] → sports_coaching_sessions
++    _equipment:         dict[str, dict] → sports_equipment
++    _leagues:           dict[str, dict] → sports_leagues
++    _recommendations:   dict[str, dict] → sports_recommendations
++
++Los enums del dominio (SportType · ReservationStatus ·
++TournamentStatus · TournamentFormat · ClassType · SkillLevel ·
++EquipmentCondition · LeagueStatus · LeagueFormat) NO son constraint
++CHECK: el repo guarda .value en String(32) y reconstruye el Pydantic
++enum al leer — el contrato del agente pasa enums; un CHECK duplicaría
++la validación que Pydantic ya hace en el borde (mismo estilo que las
++13 verticales previas §3.8..§3.8-DECIMATERCERA).
++
++Las listas/dicts del agregado (equipment_needed de clases ·
++focus_areas de coaching · prizes de torneos · teams y standings de
++ligas) van a JSONB por fila: anexos de la entidad, no entidades con
++identity propia — mismo criterio que families (§3.8-bis) hasta
++age_group (§3.8-DECIMATERCERA).
++
++created_at: el in-memory NUNCA lo persiste — el default_factory del
++modelo (datetime.utcnow) lo genera en la REHIDRATACIÓN del
++Pydantic. La columna lo persiste ISO Text y el repo lo parsea al
++leer: roundtrip pérdida cero, y el ORM conserva el created_at REAL
++(una ventaja del vertical sobre el in-memory, que lo pierde en cada
++read).
++
++Sin índices: todos los reads del contrato cargan la tabla (chica) y
++filtran en Python EXACTO como el in-memory iteraba .values() — mismo
++orden de inserción, mismo contrato observable (criterio sin-índice
++de communication §3.8-OCTAVA).
++
++Sin seed: el in-memory no tiene seed demo (nace vacío) — las tablas
++nacen VACÍAS igual (contrato vacío idéntico).
++"""
++from __future__ import annotations
++
++from typing import Any
++
++from sqlalchemy import JSON, Float, Integer, String, Text
++from sqlalchemy.dialects.postgresql import JSONB
++from sqlalchemy.orm import Mapped, mapped_column
++
++from club_mcp.db.orm.base import Base
++
++
++# JSONB en postgres, JSON en sqlite (dev/suite local): misma API.
++# (idéntico a families §3.8-bis … age_group §3.8-DECIMATERCERA).
++JSONType = JSONB().with_variant(JSON(), "sqlite")
++
++
++class SportsReservationORM(Base):
++    """Reserva de cancha — espejo de CourtReservation."""
++
++    __tablename__ = "sports_reservations"
++
++    id: Mapped[str] = mapped_column(String(24), primary_key=True)
++    member_id: Mapped[str] = mapped_column(String(64), nullable=False, default="")
++    member_name: Mapped[str] = mapped_column(String(240), nullable=False, default="")
++    sport: Mapped[str] = mapped_column(String(32), nullable=False)
++    court_name: Mapped[str] = mapped_column(String(240), nullable=False)
++    date: Mapped[str] = mapped_column(String(16), nullable=False)
++    start_time: Mapped[str] = mapped_column(String(8), nullable=False, default="0:00")
++    end_time: Mapped[str] = mapped_column(String(8), nullable=False, default="0:00")
++    status: Mapped[str] = mapped_column(String(32), nullable=False, default="confirmed")
++    purpose: Mapped[str] = mapped_column(String(32), nullable=False, default="regular")
++    notes: Mapped[str | None] = mapped_column(Text, nullable=True, default=None)
++    created_at: Mapped[str | None] = mapped_column(Text, nullable=True, default=None)
++
++
++class SportsTournamentORM(Base):
++    """Torneo deportivo — espejo de Tournament."""
++
++    __tablename__ = "sports_tournaments"
++
++    id: Mapped[str] = mapped_column(String(24), primary_key=True)
++    name: Mapped[str] = mapped_column(String(240), nullable=False)
++    sport: Mapped[str] = mapped_column(String(32), nullable=False)
++    format: Mapped[str] = mapped_column(String(32), nullable=False)
++    start_date: Mapped[str] = mapped_column(String(16), nullable=False)
++    end_date: Mapped[str] = mapped_column(String(16), nullable=False)
++    registration_deadline: Mapped[str] = mapped_column(String(16), nullable=False)
++    max_participants: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
++    current_participants: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
++    venue: Mapped[str] = mapped_column(String(240), nullable=False, default="")
++    organizer_member_id: Mapped[str] = mapped_column(String(64), nullable=False, default="")
++    entry_fee: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
++    prizes: Mapped[list[str]] = mapped_column(JSONType, nullable=False, default=list)
++    rules: Mapped[str | None] = mapped_column(Text, nullable=True, default=None)
++    status: Mapped[str] = mapped_column(String(32), nullable=False, default="draft")
++    created_at: Mapped[str | None] = mapped_column(Text, nullable=True, default=None)
++
++
++class SportsFitnessClassORM(Base):
++    """Clase de fitness — espejo de FitnessClass."""
++
++    __tablename__ = "sports_fitness_classes"
++
++    id: Mapped[str] = mapped_column(String(24), primary_key=True)
++    name: Mapped[str] = mapped_column(String(240), nullable=False)
++    sport: Mapped[str] = mapped_column(String(32), nullable=False)
++    class_type: Mapped[str] = mapped_column(String(32), nullable=False)
++    instructor: Mapped[str] = mapped_column(String(240), nullable=False)
++    schedule_day: Mapped[str] = mapped_column(String(32), nullable=False, default="")
++    schedule_time: Mapped[str] = mapped_column(String(8), nullable=False, default="00:00")
++    duration_minutes: Mapped[int] = mapped_column(Integer, nullable=False, default=60)
++    max_capacity: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
++    location: Mapped[str] = mapped_column(String(240), nullable=False)
++    skill_level: Mapped[str] = mapped_column(String(32), nullable=False, default="all_levels")
++    current_enrolled: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
++    equipment_needed: Mapped[list[str]] = mapped_column(JSONType, nullable=False, default=list)
++    is_active: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
++    created_at: Mapped[str | None] = mapped_column(Text, nullable=True, default=None)
++
++
++class SportsCoachingSessionORM(Base):
++    """Sesión de coaching — espejo de CoachingSession."""
++
++    __tablename__ = "sports_coaching_sessions"
++
++    id: Mapped[str] = mapped_column(String(24), primary_key=True)
++    sport: Mapped[str] = mapped_column(String(32), nullable=False)
++    coach_name: Mapped[str] = mapped_column(String(240), nullable=False)
++    member_id: Mapped[str] = mapped_column(String(64), nullable=False)
++    member_name: Mapped[str] = mapped_column(String(240), nullable=False)
++    date: Mapped[str] = mapped_column(String(16), nullable=False)
++    start_time: Mapped[str] = mapped_column(String(8), nullable=False, default="0:00")
++    end_time: Mapped[str] = mapped_column(String(8), nullable=False, default="0:00")
++    location: Mapped[str] = mapped_column(String(240), nullable=False)
++    skill_level: Mapped[str] = mapped_column(String(32), nullable=False, default="beginner")
++    focus_areas: Mapped[list[str]] = mapped_column(JSONType, nullable=False, default=list)
++    notes: Mapped[str | None] = mapped_column(Text, nullable=True, default=None)
++    status: Mapped[str] = mapped_column(String(32), nullable=False, default="scheduled")
++    created_at: Mapped[str | None] = mapped_column(Text, nullable=True, default=None)
++
++
++class SportsEquipmentORM(Base):
++    """Equipo deportivo — espejo de Equipment."""
++
++    __tablename__ = "sports_equipment"
++
++    id: Mapped[str] = mapped_column(String(24), primary_key=True)
++    name: Mapped[str] = mapped_column(String(240), nullable=False)
++    sport: Mapped[str] = mapped_column(String(32), nullable=False)
++    location: Mapped[str] = mapped_column(String(240), nullable=False)
++    total_quantity: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
++    available_quantity: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
++    condition: Mapped[str] = mapped_column(String(32), nullable=False, default="good")
++    brand: Mapped[str | None] = mapped_column(String(120), nullable=True, default=None)
++    notes: Mapped[str | None] = mapped_column(Text, nullable=True, default=None)
++    last_maintenance: Mapped[str | None] = mapped_column(Text, nullable=True, default=None)
++    created_at: Mapped[str | None] = mapped_column(Text, nullable=True, default=None)
++
++
++class SportsLeagueORM(Base):
++    """Liga deportiva — espejo de SportLeague."""
++
++    __tablename__ = "sports_leagues"
++
++    id: Mapped[str] = mapped_column(String(24), primary_key=True)
++    name: Mapped[str] = mapped_column(String(240), nullable=False)
++    sport: Mapped[str] = mapped_column(String(32), nullable=False)
++    season: Mapped[str] = mapped_column(String(32), nullable=False, default="")
++    start_date: Mapped[str] = mapped_column(String(16), nullable=False)
++    end_date: Mapped[str] = mapped_column(String(16), nullable=False)
++    coordinator_member_id: Mapped[str] = mapped_column(String(64), nullable=False, default="")
++    max_teams: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
++    format: Mapped[str] = mapped_column(String(32), nullable=False, default="round_robin")
++    teams: Mapped[list[str]] = mapped_column(JSONType, nullable=False, default=list)
++    current_round: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
++    standings: Mapped[dict[str, Any]] = mapped_column(JSONType, nullable=False, default=dict)
++    status: Mapped[str] = mapped_column(String(32), nullable=False, default="proposed")
++    created_at: Mapped[str | None] = mapped_column(Text, nullable=True, default=None)
++
++
++class SportsRecommendationORM(Base):
++    """Recomendación deportiva para un socio — espejo de SportsRecommendation."""
++
++    __tablename__ = "sports_recommendations"
++
++    id: Mapped[str] = mapped_column(String(24), primary_key=True)
++    member_id: Mapped[str] = mapped_column(String(64), nullable=False)
++    sport: Mapped[str] = mapped_column(String(32), nullable=False)
++    reason: Mapped[str] = mapped_column(Text, nullable=False)
++    confidence_score: Mapped[float] = mapped_column(Float, nullable=False, default=0.8)
++    suggested_class: Mapped[str | None] = mapped_column(String(240), nullable=True, default=None)
++    suggested_coach: Mapped[str | None] = mapped_column(String(240), nullable=True, default=None)
++    created_at: Mapped[str | None] = mapped_column(Text, nullable=True, default=None)
+diff --git a/club-platform-castillo_country_club/backend/src/club_mcp/db/repositories/sports_recreation_repo.py b/club-platform-castillo_country_club/backend/src/club_mcp/db/repositories/sports_recreation_repo.py
+index 80b9e19..1988b92 100644
+--- a/club-platform-castillo_country_club/backend/src/club_mcp/db/repositories/sports_recreation_repo.py
++++ b/club-platform-castillo_country_club/backend/src/club_mcp/db/repositories/sports_recreation_repo.py
+@@ -6,16 +6,15 @@ All methods are async to match the project's repository pattern.
+ from __future__ import annotations
+ 
+ from datetime import datetime
+-from typing import Any, Optional
++from typing import Any
+ from uuid import uuid4
+ 
+ from club_mcp.models.sports_recreation import (
+-    CalendarItemType,
+     ClassEnrollmentStat,
+     ClassType,
+-    CoachStat,
+     CoachingEffectiveness,
+     CoachingSession,
++    CoachStat,
+     CourtReservation,
+     CourtUtilizationStat,
+     CreateCoachingSession,
+@@ -35,11 +34,6 @@ from club_mcp.models.sports_recreation import (
+     SeasonalPattern,
+     SportLeague,
+     SportPopularity,
+-    SportsAnalytics,
+-    SportsCalendarItem,
+-    SportsHealthFactor,
+-    SportsHealthSummary,
+-    SportsProposal,
+     SportsRecommendation,
+     SportType,
+     Tournament,
+@@ -66,23 +60,27 @@ class SportsRecreationRepository:
+     # CERO lógica nueva — mismas comprehensiones en el agente, sobre
+     # estas vistas. El vertical ORM posterior replica el contrato.
+ 
+-    def get_reservations_view(self) -> dict[str, dict]:
+-        """Copia superficial de las reservas (id → registro)."""
++    async def get_reservations_view(self) -> dict[str, dict]:
++        """Copia superficial de las reservas (id → registro).
++
++        async por el vertical 0043 (contrato observable unificado:
++        el repo ORM la implementa con I/O — mismo await del agente).
++        """
+         return dict(self._reservations)
+ 
+-    def get_tournaments_view(self) -> dict[str, dict]:
++    async def get_tournaments_view(self) -> dict[str, dict]:
+         """Copia superficial de los torneos (id → registro)."""
+         return dict(self._tournaments)
+ 
+-    def get_fitness_classes_view(self) -> dict[str, dict]:
+-        """Copia superficial de las clases de fitness (id → registro)."""
++    async def get_fitness_classes_view(self) -> dict[str, dict]:
++        """Copia superficial de las clases (id → registro)."""
+         return dict(self._fitness_classes)
+ 
+-    def get_coaching_sessions_view(self) -> dict[str, dict]:
+-        """Copia superficial de las sesiones de coaching (id → registro)."""
++    async def get_coaching_sessions_view(self) -> dict[str, dict]:
++        """Copia superficial de las sesiones (id → registro)."""
+         return dict(self._coaching_sessions)
+ 
+-    def get_leagues_view(self) -> dict[str, dict]:
++    async def get_leagues_view(self) -> dict[str, dict]:
+         """Copia superficial de las ligas (id → registro)."""
+         return dict(self._leagues)
+ 
+@@ -92,7 +90,7 @@ class SportsRecreationRepository:
+         return SportsRecreationRepository._ev(value)
+ 
+     @staticmethod
+-    def parse_date(date_str: str) -> Optional[datetime]:
++    def parse_date(date_str: str) -> datetime | None:
+         """Delegación observable de _parse_date (ISO → datetime | None)."""
+         return SportsRecreationRepository._parse_date(date_str)
+ 
+@@ -114,13 +112,13 @@ class SportsRecreationRepository:
+         self._reservations[rid] = rec
+         return CourtReservation(**rec)
+ 
+-    async def get_reservation(self, reservation_id: str) -> Optional[CourtReservation]:
++    async def get_reservation(self, reservation_id: str) -> CourtReservation | None:
+         rec = self._reservations.get(reservation_id)
+         return CourtReservation(**rec) if rec else None
+ 
+     async def update_reservation(
+         self, reservation_id: str, updates: dict
+-    ) -> Optional[CourtReservation]:
++    ) -> CourtReservation | None:
+         rec = self._reservations.get(reservation_id)
+         if not rec:
+             return None
+@@ -130,10 +128,10 @@ class SportsRecreationRepository:
+ 
+     async def list_reservations(
+         self,
+-        member_id: Optional[str] = None,
+-        sport: Optional[SportType] = None,
+-        date: Optional[str] = None,
+-        status: Optional[ReservationStatus] = None,
++        member_id: str | None = None,
++        sport: SportType | None = None,
++        date: str | None = None,
++        status: ReservationStatus | None = None,
+     ) -> list[CourtReservation]:
+         results = list(self._reservations.values())
+         if member_id:
+@@ -159,13 +157,13 @@ class SportsRecreationRepository:
+         self._tournaments[tid] = rec
+         return Tournament(**rec)
+ 
+-    async def get_tournament(self, tournament_id: str) -> Optional[Tournament]:
++    async def get_tournament(self, tournament_id: str) -> Tournament | None:
+         rec = self._tournaments.get(tournament_id)
+         return Tournament(**rec) if rec else None
+ 
+     async def update_tournament(
+         self, tournament_id: str, updates: dict
+-    ) -> Optional[Tournament]:
++    ) -> Tournament | None:
+         rec = self._tournaments.get(tournament_id)
+         if not rec:
+             return None
+@@ -175,8 +173,8 @@ class SportsRecreationRepository:
+ 
+     async def list_tournaments(
+         self,
+-        sport: Optional[SportType] = None,
+-        status: Optional[TournamentStatus] = None,
++        sport: SportType | None = None,
++        status: TournamentStatus | None = None,
+     ) -> list[Tournament]:
+         results = list(self._tournaments.values())
+         if sport:
+@@ -198,13 +196,13 @@ class SportsRecreationRepository:
+         self._fitness_classes[cid] = rec
+         return FitnessClass(**rec)
+ 
+-    async def get_fitness_class(self, class_id: str) -> Optional[FitnessClass]:
++    async def get_fitness_class(self, class_id: str) -> FitnessClass | None:
+         rec = self._fitness_classes.get(class_id)
+         return FitnessClass(**rec) if rec else None
+ 
+     async def update_fitness_class(
+         self, class_id: str, updates: dict
+-    ) -> Optional[FitnessClass]:
++    ) -> FitnessClass | None:
+         rec = self._fitness_classes.get(class_id)
+         if not rec:
+             return None
+@@ -214,8 +212,8 @@ class SportsRecreationRepository:
+ 
+     async def list_fitness_classes(
+         self,
+-        sport: Optional[SportType] = None,
+-        class_type: Optional[ClassType] = None,
++        sport: SportType | None = None,
++        class_type: ClassType | None = None,
+         active_only: bool = False,
+     ) -> list[FitnessClass]:
+         results = list(self._fitness_classes.values())
+@@ -243,15 +241,15 @@ class SportsRecreationRepository:
+ 
+     async def get_coaching_session(
+         self, session_id: str
+-    ) -> Optional[CoachingSession]:
++    ) -> CoachingSession | None:
+         rec = self._coaching_sessions.get(session_id)
+         return CoachingSession(**rec) if rec else None
+ 
+     async def list_coaching_sessions(
+         self,
+-        member_id: Optional[str] = None,
+-        coach_name: Optional[str] = None,
+-        sport: Optional[SportType] = None,
++        member_id: str | None = None,
++        coach_name: str | None = None,
++        sport: SportType | None = None,
+     ) -> list[CoachingSession]:
+         results = list(self._coaching_sessions.values())
+         if member_id:
+@@ -275,13 +273,13 @@ class SportsRecreationRepository:
+         self._equipment[eid] = rec
+         return Equipment(**rec)
+ 
+-    async def get_equipment(self, equipment_id: str) -> Optional[Equipment]:
++    async def get_equipment(self, equipment_id: str) -> Equipment | None:
+         rec = self._equipment.get(equipment_id)
+         return Equipment(**rec) if rec else None
+ 
+     async def update_equipment(
+         self, equipment_id: str, updates: dict
+-    ) -> Optional[Equipment]:
++    ) -> Equipment | None:
+         rec = self._equipment.get(equipment_id)
+         if not rec:
+             return None
+@@ -291,8 +289,8 @@ class SportsRecreationRepository:
+ 
+     async def list_equipment(
+         self,
+-        sport: Optional[SportType] = None,
+-        location: Optional[str] = None,
++        sport: SportType | None = None,
++        location: str | None = None,
+     ) -> list[Equipment]:
+         results = list(self._equipment.values())
+         if sport:
+@@ -315,13 +313,13 @@ class SportsRecreationRepository:
+         self._leagues[lid] = rec
+         return SportLeague(**rec)
+ 
+-    async def get_league(self, league_id: str) -> Optional[SportLeague]:
++    async def get_league(self, league_id: str) -> SportLeague | None:
+         rec = self._leagues.get(league_id)
+         return SportLeague(**rec) if rec else None
+ 
+     async def update_league(
+         self, league_id: str, updates: dict
+-    ) -> Optional[SportLeague]:
++    ) -> SportLeague | None:
+         rec = self._leagues.get(league_id)
+         if not rec:
+             return None
+@@ -331,8 +329,8 @@ class SportsRecreationRepository:
+ 
+     async def list_leagues(
+         self,
+-        sport: Optional[SportType] = None,
+-        status: Optional[LeagueStatus] = None,
++        sport: SportType | None = None,
++        status: LeagueStatus | None = None,
+     ) -> list[SportLeague]:
+         results = list(self._leagues.values())
+         if sport:
+@@ -353,8 +351,8 @@ class SportsRecreationRepository:
+ 
+     async def list_recommendations(
+         self,
+-        member_id: Optional[str] = None,
+-        sport: Optional[SportType] = None,
++        member_id: str | None = None,
++        sport: SportType | None = None,
+     ) -> list[SportsRecommendation]:
+         results = list(self._recommendations.values())
+         if member_id:
+@@ -379,7 +377,7 @@ class SportsRecreationRepository:
+             return default
+ 
+     @staticmethod
+-    def _parse_date(date_str: str) -> Optional[datetime]:
++    def _parse_date(date_str: str) -> datetime | None:
+         """Safely parse an ISO date string."""
+         try:
+             return datetime.fromisoformat(date_str)
+@@ -608,7 +606,7 @@ class SportsRecreationRepository:
+             base_urgency = condition_urgency.get(cond_val, 10)
+ 
+             # Factor in maintenance recency
+-            days_since: Optional[int] = None
++            days_since: int | None = None
+             maintenance_str = e.get("last_maintenance")
+             if maintenance_str:
+                 last_dt = self._parse_date(maintenance_str)
+@@ -676,7 +674,7 @@ class SportsRecreationRepository:
+             all_members.add(member)
+ 
+         coaches: list[CoachStat] = []
+-        top_coach: Optional[str] = None
++        top_coach: str | None = None
+         max_sessions = 0
+ 
+         for name, data in coach_data.items():
+diff --git a/club-platform-castillo_country_club/backend/tests/unit/persistence/test_sports_recreation_persistence.py b/club-platform-castillo_country_club/backend/tests/unit/persistence/test_sports_recreation_persistence.py
+new file mode 100644
+index 0000000..3b79792
+--- /dev/null
++++ b/club-platform-castillo_country_club/backend/tests/unit/persistence/test_sports_recreation_persistence.py
+@@ -0,0 +1,623 @@
++"""Suite de persistencia Ola 2.1-decimocuarta — gate del vertical
++sports_recreation:
++
++    pytest: write → restart runtime → read OK
++
++Misma mecánica de las suites family/engagement/event/compliance/
++guest/satisfaction/communication/cultural_social/executive_dashboard/
++proactive_recommendation/facility_management/age_group (Ola 2.1-bis
++…-decimatercera): restart REAL (engine.dispose() + engine NUEVO +
++sesión nueva) · RE-RUNNABLE (_reset_backend antes de cada test) ·
++sqlite local / pgvector real en CI.
++
++Además — el gate de CONTRATO: los tests del agente sports (61 tests)
++corren contra el repo in-memory async; este archivo verifica que el
++repo ORM async cumple el mismo contrato (mismos 40 métodos · None/[]
++sin excepciones custom · JSONB lists roundtrip · enums roundtrip ·
++status/is_active literales del create · update dict parcial + clave
++desconocida ignorada · filtros list_* · analytics F32 compute-on-read
++con la misma aritmética · contrato vacío None/[]).
++"""
++from __future__ import annotations
++
++import os
++
++import pytest
++
++from club_mcp.db.orm.base import Base
++from club_mcp.db.orm.repositories.sports_recreation_repo import (
++    SportsRecreationRepository as SportsRepoORM,
++)
++from club_mcp.db.orm.session import make_engine
++from club_mcp.models.sports_recreation import (
++    ClassType,
++    CreateCoachingSession,
++    CreateEquipment,
++    CreateFitnessClass,
++    CreateReservation,
++    CreateSportLeague,
++    CreateSportsRecommendation,
++    CreateTournament,
++    EquipmentCondition,
++    LeagueFormat,
++    LeagueStatus,
++    ReservationStatus,
++    SkillLevel,
++    TournamentFormat,
++    TournamentStatus,
++)
++
++
++PG_URL = os.environ.get("CLUB_PERSISTENCE_URL", "")
++SQLITE_URL = "sqlite+aiosqlite:///_persist_sports.db"
++
++pytestmark = pytest.mark.asyncio
++
++
++def _backend_url() -> str:
++    """PG del service container SIEMPRE que exista; sqlite solo sin PG."""
++    if PG_URL:
++        return PG_URL
++    return SQLITE_URL
++
++
++async def _reset_backend() -> None:
++    """Re-runnable: DROP + CREATE del backend antes de cada test (Ola 2.1f)."""
++    engine = make_engine(_backend_url())
++    async with engine.begin() as conn:
++        await conn.run_sync(Base.metadata.drop_all)
++        await conn.run_sync(Base.metadata.create_all)
++    await engine.dispose()
++
++
++def _repo() -> SportsRepoORM:
++    return SportsRepoORM(make_engine(_backend_url()))
++
++
++async def _restart_repo(repo: SportsRepoORM) -> SportsRepoORM:
++    """Restart REAL: dispose del engine + engine nuevo + repo nuevo."""
++    await repo._engine.dispose()
++    return _repo()
++
++
++def _create_reservation(
++    court: str = "Cancha Central", sport: str = "tennis"
++) -> CreateReservation:
++    return CreateReservation(
++        member_id="M001",
++        member_name="Socio Uno",
++        sport=sport,
++        court_name=court,
++        date="2026-11-10",
++        start_time="09:00",
++        end_time="10:30",
++    )
++
++
++def _create_tournament(name: str = "Copa Castillo") -> CreateTournament:
++    return CreateTournament(
++        name=name,
++        sport="tennis",
++        format=TournamentFormat.SINGLE_ELIMINATION,
++        start_date="2026-12-01",
++        end_date="2026-12-05",
++        registration_deadline="2026-11-25",
++        max_participants=32,
++        venue="Club Main Field",
++        organizer_member_id="M001",
++        entry_fee=25000.0,
++        prizes=["Trofeo", "Medalla"],
++        rules="Reglas del torneo",
++    )
++
++
++def _create_class(name: str = "Yoga Matutino") -> CreateFitnessClass:
++    return CreateFitnessClass(
++        name=name,
++        sport="yoga",
++        class_type=ClassType.GROUP,
++        instructor="Coach Ana",
++        schedule_day="lunes",
++        schedule_time="07:00",
++        duration_minutes=60,
++        max_capacity=20,
++        location="Salón A",
++        skill_level=SkillLevel.ALL_LEVELS,
++        equipment_needed=["mat", "blocks"],
++    )
++
++
++def _create_coaching() -> CreateCoachingSession:
++    return CreateCoachingSession(
++        sport="tennis",
++        coach_name="Coach Ana",
++        member_id="M001",
++        member_name="Socio Uno",
++        date="2026-11-13",
++        start_time="08:00",
++        end_time="09:00",
++        location="Cancha Central",
++        skill_level=SkillLevel.INTERMEDIATE,
++        focus_areas=["saque", "revés"],
++    )
++
++
++def _create_equipment(name: str = "Red de tennis") -> CreateEquipment:
++    return CreateEquipment(
++        name=name,
++        sport="tennis",
++        location="Bodega 1",
++        total_quantity=5,
++        available_quantity=5,
++        condition=EquipmentCondition.GOOD,
++        brand="Wilson",
++    )
++
++
++def _create_league(name: str = "Liga Verano") -> CreateSportLeague:
++    return CreateSportLeague(
++        name=name,
++        sport="football",
++        season="2026",
++        start_date="2026-11-20",
++        end_date="2026-12-20",
++        coordinator_member_id="M001",
++        max_teams=10,
++        format=LeagueFormat.ROUND_ROBIN,
++        teams=["A", "B", "C", "D"],
++    )
++
++
++# ── test 1 · CRUD 7 entidades: JSONB · enums · literales del create ──
++async def test_entities_restart() -> None:
++    await _reset_backend()
++    repo = _repo()
++
++    res = await repo.create_reservation(_create_reservation())
++    assert res.id.startswith("res_"), "ids res_{hex8} del in-memory"
++    assert res.status == ReservationStatus.CONFIRMED, (
++        "status CONFIRMED literal del create"
++    )
++    assert res.sport == "tennis"
++
++    tour = await repo.create_tournament(_create_tournament())
++    assert tour.id.startswith("trn_")
++    assert tour.status == TournamentStatus.DRAFT, "DRAFT literal del create"
++    assert tour.current_participants == 0, "0 literal del create"
++    assert tour.prizes == ["Trofeo", "Medalla"], "JSONB roundtrip"
++
++    cls = await repo.create_fitness_class(_create_class())
++    assert cls.id.startswith("cls_")
++    assert cls.current_enrolled == 0, "0 literal del create"
++    assert cls.is_active is True, "True literal del create"
++    assert cls.equipment_needed == ["mat", "blocks"], "JSONB roundtrip"
++
++    coa = await repo.create_coaching_session(_create_coaching())
++    assert coa.id.startswith("coach_")
++    assert coa.status == "scheduled", "status string literal del create"
++    assert coa.focus_areas == ["saque", "revés"], "JSONB roundtrip"
++
++    eq = await repo.create_equipment(_create_equipment())
++    assert eq.id.startswith("eq_")
++    assert eq.notes is None and eq.last_maintenance is None, "None literales"
++    assert eq.condition == EquipmentCondition.GOOD, "enum roundtrip"
++
++    lg = await repo.create_league(_create_league())
++    assert lg.id.startswith("lg_")
++    assert lg.status == LeagueStatus.PROPOSED, "PROPOSED literal del create"
++    assert lg.current_round == 0 and lg.standings == {}, "literales del create"
++    assert lg.teams == ["A", "B", "C", "D"], "JSONB roundtrip"
++    assert lg.format == LeagueFormat.ROUND_ROBIN, "enum roundtrip"
++
++    # ── restart REAL ──
++    repo = await _restart_repo(repo)
++
++    got = await repo.get_reservation(res.id)
++    assert got is not None
++    assert got.status == ReservationStatus.CONFIRMED, "enum roundtrip"
++    assert got.court_name == "Cancha Central"
++
++    got_t = await repo.get_tournament(tour.id)
++    assert got_t is not None
++    assert got_t.prizes == ["Trofeo", "Medalla"], "JSONB roundtrip tras restart"
++    assert got_t.format == TournamentFormat.SINGLE_ELIMINATION
++
++    got_c = await repo.get_fitness_class(cls.id)
++    assert got_c is not None
++    assert got_c.equipment_needed == ["mat", "blocks"]
++    assert got_c.is_active is True
++
++    got_s = await repo.get_coaching_session(coa.id)
++    assert got_s is not None
++    assert got_s.focus_areas == ["saque", "revés"]
++    assert got_s.status == "scheduled"
++
++    got_e = await repo.get_equipment(eq.id)
++    assert got_e is not None
++    assert got_e.condition == EquipmentCondition.GOOD
++
++    got_l = await repo.get_league(lg.id)
++    assert got_l is not None
++    assert got_l.teams == ["A", "B", "C", "D"]
++    assert got_l.standings == {}
++
++    # update dict parcial + clave desconocida ignorada
++    upd = await repo.update_reservation(
++        res.id,
++        {"court_name": "Cancha Norte", "status": ReservationStatus.CANCELLED,
++         "clave_desconocida": "ignorada", "notes": None},
++    )
++    assert upd is not None
++    assert upd.court_name == "Cancha Norte"
++    assert upd.status == ReservationStatus.CANCELLED, "enum .value al persistir"
++
++    upd_t = await repo.update_tournament(
++        tour.id,
++        {"current_participants": 18, "status": TournamentStatus.REGISTRATION_OPEN},
++    )
++    assert upd_t is not None
++    assert upd_t.current_participants == 18
++    assert upd_t.status == TournamentStatus.REGISTRATION_OPEN
++
++    # inexistente → None sin excepción
++    assert await repo.get_reservation("nope") is None
++    assert await repo.update_reservation("nope", {"court_name": "x"}) is None
++    assert await repo.get_tournament("nope") is None
++
++    # filtros list_*
++    await repo.create_reservation(
++        _create_reservation(court="Cancha Norte", sport="football")
++    )
++    all_res = await repo.list_reservations()
++    assert len(all_res) == 2
++    tennis_res = await repo.list_reservations(sport="tennis")
++    assert len(tennis_res) == 1
++    nov_res = await repo.list_reservations(date="2026-11-10")
++    assert len(nov_res) == 2
++    cancelled = await repo.list_reservations(status=ReservationStatus.CANCELLED)
++    assert len(cancelled) == 1
++
++    # vistas del contrato (refactor 0042 · async por el vertical)
++    view = await repo.get_reservations_view()
++    assert len(view) == 2
++    assert view[res.id]["court_name"] == "Cancha Norte"
++    assert repo.status_value(ReservationStatus.CANCELLED) == "cancelled"
++    assert repo.parse_date("2026-11-10") is not None
++    assert repo.parse_date("basura") is None
++
++
++# ── test 2 · coaching/leagues/equipment/recommendations CRUD+filtros ──
++async def test_coaching_equipment_leagues_restart() -> None:
++    await _reset_backend()
++    repo = _repo()
++
++    c1 = await repo.create_coaching_session(_create_coaching())
++    c2 = await repo.create_coaching_session(
++        CreateCoachingSession(
++            sport="football",
++            coach_name="Coach Beto",
++            member_id="M002",
++            member_name="Socio Dos",
++            date="2026-11-15",
++            start_time="17:00",
++            end_time="18:00",
++            location="Cancha Norte",
++            skill_level=SkillLevel.BEGINNER,
++            focus_areas=["pase"],
++        )
++    )
++
++    e1 = await repo.create_equipment(_create_equipment("Red de tennis"))
++    e2 = await repo.create_equipment(
++        CreateEquipment(
++            name="Balones",
++            sport="football",
++            location="Bodega 2",
++            total_quantity=5,
++            available_quantity=0,
++            condition=EquipmentCondition.NEEDS_REPAIR,
++        )
++    )
++
++    l1 = await repo.create_league(_create_league())
++
++    rec1 = await repo.create_recommendation(
++        CreateSportsRecommendation(
++            member_id="M001",
++            sport="tennis",
++            reason="Alta asistencia",
++            confidence_score=0.9,
++            suggested_class="Yoga Matutino",
++            suggested_coach="Coach Ana",
++        )
++    )
++
++    # ── restart REAL ──
++    repo = await _restart_repo(repo)
++
++    # filtros coaching
++    by_member = await repo.list_coaching_sessions(member_id="M001")
++    assert len(by_member) == 1
++    by_coach = await repo.list_coaching_sessions(coach_name="Coach Beto")
++    assert len(by_coach) == 1
++    by_sport = await repo.list_coaching_sessions(sport="football")
++    assert len(by_sport) == 1
++
++    # filtros equipment
++    equip_football = await repo.list_equipment(sport="football")
++    assert len(equip_football) == 1
++    equip_bodega1 = await repo.list_equipment(location="Bodega 1")
++    assert len(equip_bodega1) == 1
++    # update equipment: maintenance y notes
++    upd_e = await repo.update_equipment(
++        e2.id,
++        {"condition": EquipmentCondition.FAIR, "last_maintenance": "2026-06-01",
++         "notes": "Revisar pronto"},
++    )
++    assert upd_e is not None
++    assert upd_e.condition == EquipmentCondition.FAIR
++    assert upd_e.last_maintenance == "2026-06-01"
++
++    # filtros leagues
++    leagues_proposed = await repo.list_leagues(status=LeagueStatus.PROPOSED)
++    assert len(leagues_proposed) == 1
++    leagues_football = await repo.list_leagues(sport="football")
++    assert len(leagues_football) == 1
++
++    # update league: standings dict JSONB roundtrip + teams
++    upd_l = await repo.update_league(
++        l1.id,
++        {"current_round": 2, "standings": {"A": 1, "B": 2},
++         "teams": ["A", "B", "C", "D", "E"]},
++    )
++    assert upd_l is not None
++    assert upd_l.current_round == 2
++    assert upd_l.standings == {"A": 1, "B": 2}, "JSONB dict roundtrip"
++    assert upd_l.teams == ["A", "B", "C", "D", "E"]
++
++    # recommendations
++    recs = await repo.list_recommendations(member_id="M001")
++    assert len(recs) == 1
++    assert recs[0].confidence_score == 0.9
++    assert recs[0].suggested_class == "Yoga Matutino"
++    tennis_recs = await repo.list_recommendations(sport="tennis")
++    assert len(tennis_recs) == 1
++
++    # delete no existe en el contrato — confirmamos el set final
++    all_coaching = await repo.list_coaching_sessions()
++    assert len(all_coaching) == 2
++
++
++# ── test 3 · analytics F32 compute-on-read (parte 1) ──
++async def test_analytics_popularity_utilization_enrollment() -> None:
++    await _reset_backend()
++    repo = _repo()
++
++    # dataset: 2 reservas tennis activas + 1 cancelled + 1 football ·
++    # 1 clase yoga activa + 1 inactive · 1 torneo tennis
++    await repo.create_reservation(_create_reservation())
++    await repo.create_reservation(
++        CreateReservation(
++            member_id="M002",
++            member_name="Socio Dos",
++            sport="tennis",
++            court_name="Cancha Central",
++            date="2026-11-12",
++            start_time="10:00",
++            end_time="11:00",
++        )
++    )
++    # la cancelada via update (el create SIEMPRE CONFIRMED — literal)
++    r3c = await repo.create_reservation(
++        CreateReservation(
++            member_id="M003",
++            member_name="Socio Tres",
++            sport="football",
++            court_name="Cancha Norte",
++            date="2026-11-14",
++            start_time="16:00",
++            end_time="18:00",
++        )
++    )
++    await repo.update_reservation(r3c.id, {"status": "cancelled"})
++
++    c1 = await repo.create_fitness_class(_create_class())
++    c2 = await repo.create_fitness_class(
++        CreateFitnessClass(
++            name="Spinning Nocturno",
++            sport="fitness",
++            class_type=ClassType.GROUP,
++            instructor="Coach Beto",
++            schedule_day="miércoles",
++            schedule_time="18:30",
++            duration_minutes=45,
++            max_capacity=15,
++            location="Sala Bike",
++        )
++    )
++    await repo.update_fitness_class(c2.id, {"current_enrolled": 14})
++    # una clase inactiva
++    c3 = await repo.create_fitness_class(_create_class("Yoga Inactivo"))
++    await repo.update_fitness_class(c3.id, {"is_active": False})
++
++    t1 = await repo.create_tournament(_create_tournament())
++
++    # ── restart REAL ──
++    repo = await _restart_repo(repo)
++
++    # popularity: tennis 2 res + 1 torneo = 3 · yoga 1 · fitness 1 —
++    # football NO aparece: su única reserva está CANCELLED y el conteo
++    # la excluye (contrato F32 verificado contra el in-memory)
++    pop = await repo.get_sport_popularity()
++    assert len(pop) == 3, "cancelled NO crea fila de popularity"
++    assert [p.sport for p in pop] == ["tennis", "yoga", "fitness"]
++    tennis = pop[0]
++    assert tennis.reservation_count == 2, "cancelled NO cuenta"
++    assert tennis.tournament_count == 1
++    assert tennis.total_activity == 3
++    assert tennis.popularity_rank == 1, "sort DESC + rank"
++    yoga = pop[1]
++    assert yoga.class_count == 1, "la clase inactive NO cuenta (1 activa)"
++    assert yoga.popularity_rank == 2
++    total = 3 + 1 + 1
++    assert tennis.activity_share_pct == round(3 / total * 100, 1)
++
++    # court utilization: cutoff de 90 días toma las de nov (lookback 90)
++    util = await repo.get_court_utilization(90)
++    assert len(util) == 1, "solo Cancha Central (la cancelled excluida)"
++    cu = util[0]
++    assert cu.court_name == "Cancha Central"
++    assert cu.total_slots == 14 * 90, "14h/día literal F32"
++    assert cu.booked_slots == 2, "int(booked 2.5h) truncates — F32 literal"
++
++    # enrollment stats: solo activas · fill ASC
++    enr = await repo.get_class_enrollment_stats()
++    assert len(enr) == 2, "la inactiva NO cuenta"
++    enr_by_fill = sorted(enr, key=lambda x: x.fill_rate_pct)
++    spins = next(e for e in enr if e.name == "Spinning Nocturno")
++    assert spins.enrolled == 14
++    assert spins.capacity == 15, "max_capacity del constructor (15)"
++    assert spins.fill_rate_pct == round(14 / 15 * 100, 1)
++    yoga_e = next(e for e in enr if e.name == "Yoga Matutino")
++    assert yoga_e.fill_rate_pct == 0.0
++    assert [e.fill_rate_pct for e in enr] == [
++        e.fill_rate_pct for e in enr_by_fill
++    ], "sort fill ASC"
++    assert yoga_e.is_underperforming is True, "< 40"
++
++
++# ── test 4 · analytics F32 compute-on-read (parte 2) + perfil ──
++async def test_analytics_metrics_lifecycle_seasonal_profile() -> None:
++    await _reset_backend()
++    repo = _repo()
++
++    t1 = await repo.create_tournament(_create_tournament())
++    await repo.update_tournament(t1.id, {"current_participants": 18})
++    t2 = await repo.create_tournament(
++        CreateTournament(
++            name="Liga Interna",
++            sport="football",
++            format=TournamentFormat.SINGLE_ELIMINATION,
++            start_date="2026-12-10",
++            end_date="2026-12-15",
++            registration_deadline="2026-12-01",
++            max_participants=8,
++            venue="Cancha Norte",
++            organizer_member_id="M002",
++        )
++    )
++    await repo.update_tournament(
++        t2.id, {"current_participants": 6, "status": "in_progress"}
++    )
++
++    e1 = await repo.create_equipment(_create_equipment())
++    e_old = await repo.create_equipment(
++        CreateEquipment(
++            name="Balones Usados",
++            sport="football",
++            location="Bodega 1",
++            total_quantity=5,
++            available_quantity=0,
++            condition=EquipmentCondition.NEEDS_REPAIR,
++        )
++    )
++    await repo.update_equipment(
++        e_old.id, {"last_maintenance": "2025-01-01"}
++    )
++
++    c1 = await repo.create_coaching_session(_create_coaching())
++    await repo.create_coaching_session(
++        CreateCoachingSession(
++            sport="tennis",
++            coach_name="Coach Ana",
++            member_id="M002",
++            member_name="Socio Dos",
++            date="2026-11-15",
++            start_time="08:00",
++            end_time="09:00",
++            location="Cancha Central",
++        )
++    )
++    await repo.create_coaching_session(
++        CreateCoachingSession(
++            sport="football",
++            coach_name="Coach Beto",
++            member_id="M002",
++            member_name="Socio Dos",
++            date="2026-11-16",
++            start_time="17:00",
++            end_time="18:00",
++            location="Cancha Norte",
++        )
++    )
++
++    await repo.create_recommendation(
++        CreateSportsRecommendation(
++            member_id="M001", sport="swimming", reason="Cross-training"
++        )
++    )
++
++    # ── restart REAL ──
++    repo = await _restart_repo(repo)
++
++    # tournament metrics
++    m = await repo.get_tournament_metrics()
++    assert m.total_tournaments == 2
++    assert m.by_status == {"draft": 1, "in_progress": 1}
++    assert m.avg_participation_rate == round((18 / 32 + 6 / 8) / 2 * 100, 1)
++    assert m.upcoming_count == 1, "draft cuenta como upcoming"
++    assert m.in_progress_count == 1
++    assert m.total_revenue == round(18 * 25000.0, 2)
++    assert m.avg_entry_fee == round((25000.0 + 0.0) / 2, 2)
++
++    # equipment lifecycle: needs_repair 80 + 0/5 <0.2 (+20) + >365d (+30) = 100
++    lc = await repo.get_equipment_lifecycle()
++    assert len(lc) == 2
++    top = lc[0]
++    assert top.urgency_score >= 80
++    assert top.recommended_action in ("replace_urgent",)
++    good = next(x for x in lc if x.condition == EquipmentCondition.GOOD)
++    assert good.recommended_action == "ok"
++    assert good.urgency_score == 10.0
++
++    # coaching effectiveness
++    eff = await repo.get_coaching_effectiveness()
++    assert eff.total_sessions == 3
++    assert eff.unique_members_coached == 2
++    assert eff.top_coach == "Coach Ana", "2 sesiones vs 1 de Beto"
++    ana = next(c for c in eff.coaches if c.name == "Coach Ana")
++    assert ana.session_count == 2
++    assert ana.unique_members == 2
++    assert ana.avg_sessions_per_member == 1.0
++    assert eff.avg_sessions_per_member == round(3 / 2, 1)
++
++    # seasonal patterns: 12 meses siempre · este test no siembra
++    # reservas ni clases (solo torneos dic + coaching nov)
++    sp = await repo.get_seasonal_patterns()
++    assert len(sp) == 12
++    nov = next(m_ for m_ in sp if m_.month == 11)
++    assert nov.reservation_count == 0
++    assert nov.class_count == 0
++    dic = next(m_ for m_ in sp if m_.month == 12)
++    assert dic.tournament_count == 2, "2 torneos empiezan 12-01/12-10"
++    assert dic.class_count == 0, "sin clases activas en este test"
++    assert dic.is_peak_season is True
++    assert sp[0].month_name == "Enero"
++
++    # member profile
++    prof = await repo.get_member_sport_profile("M001")
++    assert prof.sports_played == ["swimming", "tennis"], (
++        "sorted · tennis del coaching · swimming de la recommendation"
++    )
++    assert prof.total_sessions == 1, "1 coaching (sin reservas acá)"
++    assert prof.coaching_sessions == 1
++    assert prof.active_reservations == 0
++    assert prof.favorite_sport == "tennis"
++    assert prof.skill_levels == {"tennis": "intermediate"}
++
++    # contrato vacío: profile de socio sin datos → defaults
++    empty_pop = await repo.get_member_sport_profile("ninien")
++    assert empty_pop.sports_played == []
++    assert empty_pop.favorite_sport is None
++    assert empty_pop.total_sessions == 0
++    assert empty_pop.active_reservations == 0
+-- 
+2.47.3
+

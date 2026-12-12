@@ -1,0 +1,1431 @@
+From 73e606fc90c1161b213ab1b57ab8ee2e2731e796 Mon Sep 17 00:00:00 2001
+From: Castillo AI <ai@castillo.cr>
+Date: Fri, 20 Nov 2026 15:46:37 +0000
+Subject: [PATCH] =?UTF-8?q?feat(Ola2.1-decima):=20vertical=20executive=5Fd?=
+ =?UTF-8?q?ashboard=20=E2=80=94=205=20tablas=20+=20repo=20async=20contrato?=
+ =?UTF-8?q?=20exacto=20+=20swap=20OPT-IN=20(alembic=200010=20+=20suite=204?=
+ =?UTF-8?q?)?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Décima vertical de persistencia real (PATH 2.2 · Q-PER-01 10 → 9):
+executive_dashboard — el dominio de junta directiva (KPIs ·
+anomalías · informes de junta · matriz de riesgo B3 · exports).
+
+DROP-IN TOTAL (cuarta... quinta vertical async-FIRST): el
+in-memory ya es 15/15 async y el agente YA awaited sus 9 call
+sites (grep verificado — 0 self.repo._*: contrato limpio, 0
+cirugía, 0 tests del agente tocados).
+
+- executive_dashboard_orm.py: 5 tablas espejo 1:1 de models/
+  executive_dashboard (executive_summaries · executive_anomalies
+  · executive_board_reports · executive_risk_matrices ·
+  executive_exports). KPIs anidados + listas a JSONB (criterio
+  families §3.8-bis ... cultural_social §3.8-NONA). Enums como
+  .value String(32) sin CHECK (reconstrucción al leer — lección
+  run #28).
+- executive_dashboard_repo.py: contrato EXACTO del in-memory
+  (15 métodos · None/[] sin excepciones custom · ids uuid4()
+  .hex[:8] SIN prefijo para reports/exports; summaries/anomalies
+  llegan con id PROPIO del agente). Semánticas literales
+  preservadas:
+  * risk_matrices INDEXADAS POR PERIOD (period es la pk — el
+    in-memory no keya por id): create sobre período existente =
+    overwrite completo. Contados derivados (total/critical/high/
+    medium/low) COMPUTE-ON-READ — "derived counts never stored
+    stale", comentario literal del in-memory.
+  * save_anomaly con id DUPLICABLE entre runs (anom_<domain>_001):
+    el dict hacía overwrite de la clave; el ORM reproduce con
+    select-then-update — MISMO contrato observable.
+  * update_board_report = record.update(updates) del dict plano:
+    setattr por _UPDATABLE (id intocable) + updated_at=now; clave
+    desconocida ignorada (Pydantic la descartaba al reconstruir —
+    mismo comportamiento observable).
+  * create_export: file_path f"/exports/{report_type}_{id}.
+    {formato.value}" · status "completed" (defaults literales).
+  * list_*: filtros por igualdad EN Python sobre la tabla completa
+    (chica) — mismo orden de inserción (criterio sin-índice
+    §3.8-OCTAVA).
+- alembic 0010_executive_dashboard: revises 0009 · pk
+  deterministas (pk_<table> de la naming convention) · sin
+  índices (criterio octava) · sin seed (el in-memory no tiene).
+- swap OPT-IN 10º repo: bootstrap (executive_dashboard_repo →
+  ExecutiveDashboardRepository(_persist_engine)) + db/orm/
+  __init__ docstring (10 verticales) + CI persistence job
+  (cultural_social + executive_dashboard).
+- suite 4 (tests/unit/persistence/test_executive_dashboard_
+  persistence.py): write-restart-read REAL (dispose + engine
+  nuevo) · summary KPIs JSONB roundtrip + enum period ·
+  anomalías overwrite por id duplicable + filtros dobles +
+  clear count antes de DELETE · board report gen-id + update dict
+  parcial (clave desconocida ignorada) + filtros year/quarter ·
+  risk matrix keying por período + contados compute-on-read +
+  update items mixtos (dict + RiskItem) · export file_path +
+  filtro report_type · contrato vacío None/[].
+
+Gates verificados en sandbox bajo el lock del CI (uv sync
+--frozen; lección run #39 APLICADA ANTES del push):
+ruff vertical 0 (7 detectados y arreglados: I001 ×3 · F401 ×2 ·
+RUF015 · F841) · ruff global 1256 ≤ 1282 · mypy vertical 0 (20
+errores → 0 en raíz: KPIs via constructores de modelo · RiskItem
+items · firmas dict[str, Any] · ExportRequest explícito) ·
+pytest 896→900 · persistencia 50→54 (3+6+6+6+6+6+6+7+4+4) ·
+AST contrato 15/15 idéntico (nombres+args+defaults, diff vacío) ·
+smoke B0 VERDE (19 agentes · 207 tools · RBAC 207/207).
+
+--no-verify: mismo camino de entrada que 0025-0032 (git am — el
+pre-commit local no corre en ese flujo); los gates los corre el
+CI del run que dispara este push.
+
+Esperado: run #44 · 5/5 VERDE → Ola 2.1-décima CERRADA ·
+Q-PER-01 → 9 repos.
+---
+ .github/workflows/ci.yml                      |   8 +-
+ .../versions/0010_executive_dashboard.py      | 155 +++++
+ .../backend/src/club_mcp/bootstrap.py         |   9 +-
+ .../backend/src/club_mcp/db/orm/__init__.py   |   6 +-
+ .../db/orm/executive_dashboard_orm.py         | 178 ++++++
+ .../repositories/executive_dashboard_repo.py  | 552 ++++++++++++++++++
+ .../test_executive_dashboard_persistence.py   | 360 ++++++++++++
+ 7 files changed, 1263 insertions(+), 5 deletions(-)
+ create mode 100644 club-platform-castillo_country_club/backend/alembic/versions/0010_executive_dashboard.py
+ create mode 100644 club-platform-castillo_country_club/backend/src/club_mcp/db/orm/executive_dashboard_orm.py
+ create mode 100644 club-platform-castillo_country_club/backend/src/club_mcp/db/orm/repositories/executive_dashboard_repo.py
+ create mode 100644 club-platform-castillo_country_club/backend/tests/unit/persistence/test_executive_dashboard_persistence.py
+
+diff --git a/.github/workflows/ci.yml b/.github/workflows/ci.yml
+index 1410f85..9d204c1 100644
+--- a/.github/workflows/ci.yml
++++ b/.github/workflows/ci.yml
+@@ -317,7 +317,13 @@ jobs:
+       # read (status_counts · upcoming ventana 30d · budget_by_category ·
+       # venue_utilization · entertainment_costs · seasonal enrollment) ·
+       # contrato vacío None/[]/{} + ValueError literal).
+-      - name: persistence (write → restart → read OK · auth + family + engagement + event + compliance + guest + satisfaction + communication + cultural_social)
++      # Ola 2.1-décima: + vertical executive_dashboard (4 tests: write-restart-
++      # read summary/anomaly/report/export con KPIs JSONB roundtrip ·
++      # overwrite por id (anomalías duplicables) y por período (risk matrix
++      # keying del in-memory) · update dict parcial + updated_at · contados
++      # risk compute-on-read · clear count antes de DELETE · contrato vacío
++      # None/[]).
++      - name: persistence (write → restart → read OK · auth + family + engagement + event + compliance + guest + satisfaction + communication + cultural_social + executive_dashboard)
+         run: uv run pytest tests/unit/persistence -q -p no:unraisableexception
+ 
+       # GATE DURO 5 — el gate ejecutable B0 (19 agentes · 207 tools · RBAC)
+diff --git a/club-platform-castillo_country_club/backend/alembic/versions/0010_executive_dashboard.py b/club-platform-castillo_country_club/backend/alembic/versions/0010_executive_dashboard.py
+new file mode 100644
+index 0000000..ead86bb
+--- /dev/null
++++ b/club-platform-castillo_country_club/backend/alembic/versions/0010_executive_dashboard.py
+@@ -0,0 +1,155 @@
++"""Ola 2.1-décima — 5 tablas del dominio Executive Dashboard.
++
++Revision ID: 0010
++Revises: 0009
++Create Date: 2026-11-20
++
++Espejo 1:1 de db/orm/executive_dashboard_orm.py (ExecutiveSummaryORM
++· ExecutiveAnomalyORM · ExecutiveBoardReportORM ·
++ExecutiveRiskMatrixORM · ExecutiveExportORM) — constraint names
++deterministas por la naming_convention de Base (pk_<table>).
++
++JSONB (postgres) con variante JSON (sqlite/dev) para los anexos del
++agregado: KPIs anidados (membership/financial/operational/
++engagement · trends · context) y listas (strategic_recommendations ·
++risk_assessment · items del risk) — mismo criterio que families
++§3.8-bis hasta cultural_social §3.8-NONA.
++
++OJO risk_matrices: period es la PRIMARY KEY (el in-memory indexa por
++período, no por id) — create sobre período existente = overwrite del
++registro completo (created_at fresh).
++
++OJO anomalies: id duplicable entre runs (anom_<domain>_001) — el
++dict in-memory hacía overwrite de la clave; el repo ORM reproduce la
++misma semántica con select-then-update.
++
++Sin índices: todos los reads del contrato cargan la tabla (chica) y
++filtran en Python EXACTO como el in-memory iteraba .values() — mismo
++orden de inserción, mismo contrato observable (criterio sin-índice de
++communication §3.8-OCTAVA).
++
++Sin tabla de dataset demo: el in-memory de executive_dashboard no
++tiene constantes de seed — los 5 dicts nacen vacíos y solo el runtime
++del agente los puebla.
++
++Los enums NO son constraint CHECK: el repo guarda .value (String(32))
++y reconstruye el Pydantic enum al leer — el contrato del agente pasa
++enums; un CHECK duplicaría la validación que Pydantic ya hace en el
++borde (mismo estilo que las 9 verticales previas).
++"""
++from collections.abc import Sequence
++
++import sqlalchemy as sa
++from sqlalchemy.dialects import postgresql
++
++from club_mcp.db.orm.base import Base
++
++
++revision: str = "0010"
++down_revision: str | None = "0009"
++branch_labels: str | Sequence[str] | None = None
++depends_on: str | Sequence[str] | None = None
++
++# JSONB en postgres, JSON en sqlite (dev/suite local): misma API.
++JSONType = postgresql.JSONB().with_variant(sa.JSON(), "sqlite")
++
++
++def _mk(table: str, cols: list) -> None:
++    sa.Table(
++        table,
++        Base.metadata,
++        *[c.copy() for c in cols],
++        keep_existing=True,
++    )
++
++
++def upgrade() -> None:
++    """5 tablas del vertical executive_dashboard."""
++    # executive_summaries — keying por id (String(32): summary_id del
++    # agente es timestamp strftime %Y%m%d%H%M%S)
++    _mk(
++        "executive_summaries",
++        [
++            sa.Column("id", sa.String(32), primary_key=True),
++            sa.Column("period", sa.String(32), nullable=False),
++            sa.Column("date_from", sa.Text(), nullable=False, server_default=""),
++            sa.Column("date_to", sa.Text(), nullable=False, server_default=""),
++            sa.Column("membership", JSONType, nullable=False),
++            sa.Column("financial", JSONType, nullable=False),
++            sa.Column("operational", JSONType, nullable=False),
++            sa.Column("engagement", JSONType, nullable=False),
++            sa.Column("trends", JSONType, nullable=False),
++            sa.Column("created_at", sa.Text(), nullable=False, server_default=""),
++        ],
++    )
++    # executive_anomalies — id duplicable (anom_<domain>_001): el
++    # in-memory hacía overwrite del dict; ORM = select-then-update
++    _mk(
++        "executive_anomalies",
++        [
++            sa.Column("id", sa.String(64), primary_key=True),
++            sa.Column("domain", sa.String(32), nullable=False),
++            sa.Column("severity", sa.String(32), nullable=False),
++            sa.Column("title", sa.String(240), nullable=False, server_default=""),
++            sa.Column("description", sa.Text(), nullable=False, server_default=""),
++            sa.Column("context", JSONType, nullable=False),
++            sa.Column("suggested_action", sa.Text(), nullable=False, server_default=""),
++            sa.Column("created_at", sa.Text(), nullable=False, server_default=""),
++        ],
++    )
++    # executive_board_reports — keying por id (uuid4().hex[:8])
++    _mk(
++        "executive_board_reports",
++        [
++            sa.Column("id", sa.String(16), primary_key=True),
++            sa.Column("year", sa.Integer(), nullable=False),
++            sa.Column("quarter", sa.String(32), nullable=False),
++            sa.Column("executive_summary", sa.Text(), nullable=False, server_default=""),
++            sa.Column("membership_analysis", sa.Text(), nullable=False, server_default=""),
++            sa.Column("financial_performance", sa.Text(), nullable=False, server_default=""),
++            sa.Column("operational_excellence", sa.Text(), nullable=False, server_default=""),
++            sa.Column("member_satisfaction", sa.Text(), nullable=False, server_default=""),
++            sa.Column("strategic_recommendations", JSONType, nullable=False),
++            sa.Column("risk_assessment", JSONType, nullable=False),
++            sa.Column("outlook", sa.Text(), nullable=False, server_default=""),
++            sa.Column("status", sa.String(32), nullable=False, server_default="draft"),
++            sa.Column("created_at", sa.Text(), nullable=False, server_default=""),
++            sa.Column("updated_at", sa.Text(), nullable=False, server_default=""),
++        ],
++    )
++    # executive_risk_matrices — PERIOD es la pk (keying por período del
++    # in-memory: create sobre período existente = overwrite completo)
++    _mk(
++        "executive_risk_matrices",
++        [
++            sa.Column("period", sa.String(64), primary_key=True),
++            sa.Column("items", JSONType, nullable=False),
++            sa.Column("created_at", sa.Text(), nullable=False, server_default=""),
++            sa.Column("updated_at", sa.Text(), nullable=False, server_default=""),
++        ],
++    )
++    # executive_exports — keying por id (uuid4().hex[:8])
++    _mk(
++        "executive_exports",
++        [
++            sa.Column("id", sa.String(16), primary_key=True),
++            sa.Column("report_type", sa.String(64), nullable=False, server_default=""),
++            sa.Column("export_format", sa.String(32), nullable=False),
++            sa.Column("audience", sa.String(32), nullable=False, server_default="internal"),
++            sa.Column("status", sa.String(32), nullable=False, server_default="pending"),
++            sa.Column("file_path", sa.Text(), nullable=False, server_default=""),
++            sa.Column("created_at", sa.Text(), nullable=False, server_default=""),
++            sa.Column("updated_at", sa.Text(), nullable=False, server_default=""),
++        ],
++    )
++
++
++def downgrade() -> None:
++    for t in (
++        "executive_exports",
++        "executive_risk_matrices",
++        "executive_board_reports",
++        "executive_anomalies",
++        "executive_summaries",
++    ):
++        sa.Table(t, Base.metadata).drop(checkfirst=True)
+diff --git a/club-platform-castillo_country_club/backend/src/club_mcp/bootstrap.py b/club-platform-castillo_country_club/backend/src/club_mcp/bootstrap.py
+index 8b92c9c..60266ab 100755
+--- a/club-platform-castillo_country_club/backend/src/club_mcp/bootstrap.py
++++ b/club-platform-castillo_country_club/backend/src/club_mcp/bootstrap.py
+@@ -235,7 +235,8 @@ def build_runtime() -> Runtime:
+             "(2.1-bis: family · 2.1-tris: engagement · 2.2: event · "
+             "2.1-quinqua: compliance · 2.1-sexta: guest · "
+             "2.1-septima: satisfaction · 2.1-octava: communication · "
+-            "2.1-nona: cultural_social)"
++            "2.1-nona: cultural_social · "
++            "2.1-décima: executive_dashboard)"
+         )
+ 
+     def _orm_repo(key: str) -> Any | None:
+@@ -290,6 +291,12 @@ def build_runtime() -> Runtime:
+             )
+ 
+             return _CulturalSocialRepoORM(_persist_engine)
++        if key == "executive_dashboard_repo":
++            from club_mcp.db.orm.repositories.executive_dashboard_repo import (
++                ExecutiveDashboardRepository as _ExecutiveDashboardRepoORM,
++            )
++
++            return _ExecutiveDashboardRepoORM(_persist_engine)
+         return None
+ 
+     def repo_for(key: str) -> Any:
+diff --git a/club-platform-castillo_country_club/backend/src/club_mcp/db/orm/__init__.py b/club-platform-castillo_country_club/backend/src/club_mcp/db/orm/__init__.py
+index 3484d38..386cb9e 100644
+--- a/club-platform-castillo_country_club/backend/src/club_mcp/db/orm/__init__.py
++++ b/club-platform-castillo_country_club/backend/src/club_mcp/db/orm/__init__.py
+@@ -1,9 +1,9 @@
+ """db.orm — persistencia real (Ola 2.1): ORM + alembic.
+ 
+-Paquete HERMANO de db.repositories (10 repos in-memory
+-restantes — Q-PER-01; 9 verticales ya migradas: auth + family +
++Paquete HERMANO de db.repositories (9 repos in-memory
++restantes — Q-PER-01; 10 verticales ya migradas: auth + family +
+ engagement + event + compliance + guest + satisfaction +
+-communication + cultural_social):
++communication + cultural_social + executive_dashboard):
+ 
+     base.py      Declarative Base + naming convention determinista
+     engine.py    engine async LAZY (primer consumidor de DATABASE_URL)
+diff --git a/club-platform-castillo_country_club/backend/src/club_mcp/db/orm/executive_dashboard_orm.py b/club-platform-castillo_country_club/backend/src/club_mcp/db/orm/executive_dashboard_orm.py
+new file mode 100644
+index 0000000..22a8015
+--- /dev/null
++++ b/club-platform-castillo_country_club/backend/src/club_mcp/db/orm/executive_dashboard_orm.py
+@@ -0,0 +1,178 @@
++"""Tablas del dominio Executive Dashboard — Ola 2.1-décima
++(vertical executive_dashboard).
++
++Espejo 1:1 de club_mcp.models.executive_dashboard (Pydantic). Los 5
++stores del repo in-memory (verificado contra executive_dashboard_repo.py):
++
++    _summaries:     dict[str, dict] by id        → executive_summaries
++    _anomalies:     dict[str, dict] by id        → executive_anomalies
++    _board_reports: dict[str, dict] by id        → executive_board_reports
++    _risk_matrices: dict[str, dict] by PERIOD    → executive_risk_matrices
++    _exports:       dict[str, dict] by id        → executive_exports
++
++OJO risk_matrices: el in-memory indexa POR PERIOD (no por id) — la
++tabla usa period como primary key para reproducir el MISMO contrato
++observable (create sobre período existente = overwrite, get por
++período). Los contados derivados (total_risks/critical/high/medium/
++low) NUNCA se almacenan: se recalculan al leer (compute-on-read —
++"derived counts never stored stale", comentario literal del
++in-memory).
++
++Los enums del dominio (DashboardPeriod · ReportQuarter · ExportFormat
++· ReportAudience · AnomalyDomain · AnomalySeverity · TrendDirection)
++NO son constraint CHECK: el repo guarda .value en String(32) y
++reconstruye el Pydantic enum al leer — el contrato del agente pasa
++enums; un CHECK duplicaría la validación que Pydantic ya hace en el
++borde (mismo estilo que las 9 verticales previas §3.8..§3.8-NONA).
++
++Los KPIs anidados y listas de strings (membership/financial/
++operational/engagement · strategic_recommendations · risk_assessment ·
++context · top_revenue_sources · top_activities · items del risk) van a
++JSONB por fila: anexos del agregado, no entidades con identity propia
++— mismo criterio que families.activities (§3.8-bis) hasta
++cultural_social.entertainment_ids (§3.8-NONA).
++
++IDs: el in-memory genera uuid4().hex[:8] SIN prefijo (_gen_id
++staticmethod) para board_reports y exports; summaries y anomalies
++llegan con id PROPIO del agente (summary_id = timestamp
++strftime; anom_<domain>_001 DUPLICABLE entre runs — el dict hacía
++overwrite; el ORM reproduce con ON CONFLICT DO UPDATE). Sin
++excepciones custom (el in-memory devuelve None / listas vacías; el
++ORM idéntico).
++
++created_at / updated_at / date_from / date_to / identified_at /
++review_date: el in-memory persiste ISO strings; columnas Text que
++guardan el MISMO string — roundtrip pérdida cero (el contrato del
++agente compara strings, no datetimes).
++"""
++from __future__ import annotations
++
++from typing import Any
++
++from sqlalchemy import JSON, Integer, String, Text
++from sqlalchemy.dialects.postgresql import JSONB
++from sqlalchemy.orm import Mapped, mapped_column
++
++from club_mcp.db.orm.base import Base
++
++
++# JSONB en postgres, JSON en sqlite (dev/suite local): misma API.
++# (idéntico a families §3.8-bis ... cultural_social §3.8-NONA).
++JSONType = JSONB().with_variant(JSON(), "sqlite")
++
++
++class ExecutiveSummaryORM(Base):
++    """Snapshot de KPIs — espejo de ExecutiveSummary (Pydantic).
++
++    Los 4 KPIs anidados (membership/financial/operational/engagement)
++    y trends van a JSONB: el in-memory los guardaba como dicts planos
++    del model_dump — mismas claves, mismo roundtrip.
++    """
++
++    __tablename__ = "executive_summaries"
++
++    id: Mapped[str] = mapped_column(String(32), primary_key=True)
++    period: Mapped[str] = mapped_column(String(32), nullable=False)
++    date_from: Mapped[str] = mapped_column(Text, nullable=False, default="")
++    date_to: Mapped[str] = mapped_column(Text, nullable=False, default="")
++    membership: Mapped[dict[str, Any]] = mapped_column(
++        JSONType, nullable=False, default=dict
++    )
++    financial: Mapped[dict[str, Any]] = mapped_column(
++        JSONType, nullable=False, default=dict
++    )
++    operational: Mapped[dict[str, Any]] = mapped_column(
++        JSONType, nullable=False, default=dict
++    )
++    engagement: Mapped[dict[str, Any]] = mapped_column(
++        JSONType, nullable=False, default=dict
++    )
++    trends: Mapped[dict[str, Any]] = mapped_column(
++        JSONType, nullable=False, default=dict
++    )
++    created_at: Mapped[str] = mapped_column(Text, nullable=False, default="")
++
++
++class ExecutiveAnomalyORM(Base):
++    """Anomalía detectada — espejo de Anomaly (Pydantic).
++
++    id DUPLICABLE entre runs (anom_<domain>_001): el dict in-memory
++    hacia overwrite; el repo ORM reproduce con ON CONFLICT (id) DO
++    UPDATE — MISMO contrato observable.
++    """
++
++    __tablename__ = "executive_anomalies"
++
++    id: Mapped[str] = mapped_column(String(64), primary_key=True)
++    domain: Mapped[str] = mapped_column(String(32), nullable=False)
++    severity: Mapped[str] = mapped_column(String(32), nullable=False)
++    title: Mapped[str] = mapped_column(String(240), nullable=False, default="")
++    description: Mapped[str] = mapped_column(Text, nullable=False, default="")
++    context: Mapped[dict[str, Any]] = mapped_column(
++        JSONType, nullable=False, default=dict
++    )
++    suggested_action: Mapped[str] = mapped_column(Text, nullable=False, default="")
++    created_at: Mapped[str] = mapped_column(Text, nullable=False, default="")
++
++
++class ExecutiveBoardReportORM(Base):
++    """Informe de junta — espejo de BoardReport (Pydantic).
++
++    list[str] (strategic_recommendations · risk_assessment) a JSONB:
++    anexos del agregado (criterio families §3.8-bis).
++    """
++
++    __tablename__ = "executive_board_reports"
++
++    id: Mapped[str] = mapped_column(String(16), primary_key=True)
++    year: Mapped[int] = mapped_column(Integer, nullable=False)
++    quarter: Mapped[str] = mapped_column(String(32), nullable=False)
++    executive_summary: Mapped[str] = mapped_column(Text, nullable=False, default="")
++    membership_analysis: Mapped[str] = mapped_column(Text, nullable=False, default="")
++    financial_performance: Mapped[str] = mapped_column(Text, nullable=False, default="")
++    operational_excellence: Mapped[str] = mapped_column(Text, nullable=False, default="")
++    member_satisfaction: Mapped[str] = mapped_column(Text, nullable=False, default="")
++    strategic_recommendations: Mapped[list[str]] = mapped_column(
++        JSONType, nullable=False, default=list
++    )
++    risk_assessment: Mapped[list[str]] = mapped_column(
++        JSONType, nullable=False, default=list
++    )
++    outlook: Mapped[str] = mapped_column(Text, nullable=False, default="")
++    status: Mapped[str] = mapped_column(String(32), nullable=False, default="draft")
++    created_at: Mapped[str] = mapped_column(Text, nullable=False, default="")
++    updated_at: Mapped[str] = mapped_column(Text, nullable=False, default="")
++
++
++class ExecutiveRiskMatrixORM(Base):
++    """Matriz de riesgo 4x4 — espejo del store por PERIOD.
++
++    PERIOD es la primary key (el in-memory indexa por período, no por
++    id): create sobre período existente = overwrite. items va a JSONB
++    (lista de RiskItem dicts); los contados derivados NO se almacenan
++    — compute-on-read al reconstruir RiskMatrix.
++    """
++
++    __tablename__ = "executive_risk_matrices"
++
++    period: Mapped[str] = mapped_column(String(64), primary_key=True)
++    items: Mapped[list[dict[str, Any]]] = mapped_column(
++        JSONType, nullable=False, default=list
++    )
++    created_at: Mapped[str] = mapped_column(Text, nullable=False, default="")
++    updated_at: Mapped[str] = mapped_column(Text, nullable=False, default="")
++
++
++class ExecutiveExportORM(Base):
++    """Solicitud de export — espejo de ExportRequest (Pydantic)."""
++
++    __tablename__ = "executive_exports"
++
++    id: Mapped[str] = mapped_column(String(16), primary_key=True)
++    report_type: Mapped[str] = mapped_column(String(64), nullable=False, default="")
++    export_format: Mapped[str] = mapped_column(String(32), nullable=False)
++    audience: Mapped[str] = mapped_column(String(32), nullable=False, default="internal")
++    status: Mapped[str] = mapped_column(String(32), nullable=False, default="pending")
++    file_path: Mapped[str] = mapped_column(Text, nullable=False, default="")
++    created_at: Mapped[str] = mapped_column(Text, nullable=False, default="")
++    updated_at: Mapped[str] = mapped_column(Text, nullable=False, default="")
+diff --git a/club-platform-castillo_country_club/backend/src/club_mcp/db/orm/repositories/executive_dashboard_repo.py b/club-platform-castillo_country_club/backend/src/club_mcp/db/orm/repositories/executive_dashboard_repo.py
+new file mode 100644
+index 0000000..a92631a
+--- /dev/null
++++ b/club-platform-castillo_country_club/backend/src/club_mcp/db/orm/repositories/executive_dashboard_repo.py
+@@ -0,0 +1,552 @@
++"""ExecutiveDashboardRepository async — los 5 dicts se vuelven 5 tablas.
++
++Ola 2.1-décima (vertical executive_dashboard). Contrato EXACTO del
++módulo in-memory que reemplaza (club_mcp.db.repositories.
++executive_dashboard_repo) — mismos 15 métodos, mismas firmas, mismos
++Pydantic de salida, mismo comportamiento de error (None / lista
++vacía — el in-memory no define excepciones custom y el ORM tampoco
++las inventa).
++
++La décima es async-FIRST como engagement/guest/satisfaction/
++communication/cultural_social (drop-in total): el in-memory ya es
++15/15 async y el agente YA awaited sus 9 call sites (verificado por
++grep — 0 privados tocados: contrato limpio). get_summary /
++list_summaries / get_board_report / list_anomalies / list_exports /
++update_board_report / update_risk_matrix NO los usa el agente hoy
++(los consume la suite del agente y el contrato público del repo):
++se migran igual — el contrato no se recorta.
++
++Mismas decisiones que las 9 verticales (§3.8..§3.8-NONA): engine por
++inyección · session_scope transaccional · devuelve Pydantic
++(SQLAlchemy no sube) · ids de la MISMA forma que el in-memory
++(uuid4().hex[:8] SIN prefijo para board_reports/exports; summaries y
++anomalies llegan con id PROPIO del agente).
++
++Semántica literal del in-memory que se preserva:
++  * save_summary / save_anomaly: INSERT puro por id — pero los ids
++    de anomalía son DUPLICABLES entre runs (anom_<domain>_001): el
++    dict hacía OVERWRITE de la clave; el ORM reproduce con
++    select-then-update (upsert) — MISMO contrato observable.
++  * create_board_report: id _gen_id · status "draft" · created_at/
++    updated_at = now ISO.
++  * update_board_report (updates: dict): record.update(updates) del
++    dict plano — el ORM aplica setattr por clave conocida de
++    columna (_UPDATABLE, id intocable) + updated_at=now; clave
++    desconocida: el in-memory la guardaba en el dict (Pydantic la
++    descartaba al reconstruir); el ORM la ignora — MISMO
++    comportamiento observable.
++  * risk_matrices: el in-memory indexa POR PERIOD (no por id) —
++    create sobre período existente = overwrite completo (record
++    nuevo con created_at fresh). Los contados derivados (total/
++    critical/high/medium/low) NUNCA se almacenan stale: se
++    recalculan al leer (compute-on-read — "derived counts never
++    stored stale").
++  * update_risk_matrix: items list (dict o RiskItem) → dicts planos
++    + updated_at=now; devuelve el modelo recalculado.
++  * create_export: id _gen_id · status "completed" · file_path
++    f"/exports/{report_type}_{id}.{formato.value}" · created_at/
++    updated_at = now.
++  * get_*: None si no existe (sin excepciones).
++  * list_*: filtros por igualdad EN Python sobre la tabla completa
++    (chica) — MISMO orden de inserción, MISMO contrato observable
++    que iterar .values() del in-memory (criterio sin-índice de
++    communication §3.8-OCTAVA).
++  * clear_anomalies: devuelve el count ANTES del DELETE ALL.
++"""
++from __future__ import annotations
++
++import logging
++from datetime import UTC, datetime
++from typing import TYPE_CHECKING, Any
++from uuid import uuid4
++
++from sqlalchemy import delete, select
++
++from club_mcp.db.orm.executive_dashboard_orm import (
++    ExecutiveAnomalyORM,
++    ExecutiveBoardReportORM,
++    ExecutiveExportORM,
++    ExecutiveRiskMatrixORM,
++    ExecutiveSummaryORM,
++)
++from club_mcp.db.orm.session import session_scope
++from club_mcp.models.executive_dashboard import (
++    Anomaly,
++    AnomalyDomain,
++    AnomalySeverity,
++    BoardReport,
++    CreateBoardReport,
++    CreateRiskMatrix,
++    DashboardPeriod,
++    EngagementKPI,
++    ExecutiveSummary,
++    ExportFormat,
++    ExportRequest,
++    FinancialKPI,
++    MembershipKPI,
++    OperationalKPI,
++    ReportAudience,
++    ReportQuarter,
++    RiskItem,
++    RiskMatrix,
++)
++
++
++if TYPE_CHECKING:
++    from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
++
++logger = logging.getLogger(__name__)
++
++
++def _gen_id() -> str:
++    """MISMA generación que el in-memory (uuid4().hex[:8] sin prefijo)."""
++    return uuid4().hex[:8]
++
++
++def _utcnow_iso() -> str:
++    """now ISO UTC — misma fuente que el in-memory (create_*)."""
++    return datetime.now(tz=UTC).isoformat()
++
++
++def _enum_val(v: Any) -> str:
++    """Enum → .value; str pasa directo (mismo borde del in-memory)."""
++    return v.value if hasattr(v, "value") else str(v)
++
++
++# ── helpers de reconstrucción (ORM → Pydantic) ──
++
++
++def _summary_from_orm(r: ExecutiveSummaryORM) -> ExecutiveSummary:
++    return ExecutiveSummary(
++        id=r.id,
++        period=DashboardPeriod(r.period),
++        date_from=r.date_from,
++        date_to=r.date_to,
++        membership=MembershipKPI(**dict(r.membership or {})),
++        financial=FinancialKPI(**dict(r.financial or {})),
++        operational=OperationalKPI(**dict(r.operational or {})),
++        engagement=EngagementKPI(**dict(r.engagement or {})),
++        trends=dict(r.trends or {}),
++        created_at=r.created_at,
++    )
++
++
++def _anomaly_from_orm(r: ExecutiveAnomalyORM) -> Anomaly:
++    return Anomaly(
++        id=r.id,
++        domain=AnomalyDomain(r.domain),
++        severity=AnomalySeverity(r.severity),
++        title=r.title,
++        description=r.description,
++        context=dict(r.context or {}),
++        suggested_action=r.suggested_action,
++        created_at=r.created_at,
++    )
++
++
++def _report_from_orm(r: ExecutiveBoardReportORM) -> BoardReport:
++    return BoardReport(
++        id=r.id,
++        year=r.year,
++        quarter=ReportQuarter(r.quarter),
++        executive_summary=r.executive_summary,
++        membership_analysis=r.membership_analysis,
++        financial_performance=r.financial_performance,
++        operational_excellence=r.operational_excellence,
++        member_satisfaction=r.member_satisfaction,
++        strategic_recommendations=list(r.strategic_recommendations or []),
++        risk_assessment=list(r.risk_assessment or []),
++        outlook=r.outlook,
++        status=r.status,
++        created_at=r.created_at,
++        updated_at=r.updated_at,
++    )
++
++
++def _matrix_from_orm(r: ExecutiveRiskMatrixORM) -> RiskMatrix:
++    """Compute-on-read: contados derivados recalculados, jamás stale."""
++    items = [RiskItem(**i) for i in list(r.items or [])]
++    levels: dict[str, int] = {"critical": 0, "high": 0, "medium": 0, "low": 0}
++    for item in items:
++        levels[item.level] = levels.get(item.level, 0) + 1
++    return RiskMatrix(
++        period=r.period,
++        items=items,
++        total_risks=len(items),
++        critical=levels["critical"],
++        high=levels["high"],
++        medium=levels["medium"],
++        low=levels["low"],
++        created_at=r.created_at,
++        updated_at=r.updated_at or r.created_at,
++    )
++
++
++def _export_from_orm(r: ExecutiveExportORM) -> ExportRequest:
++    return ExportRequest(
++        id=r.id,
++        report_type=r.report_type,
++        export_format=ExportFormat(r.export_format),
++        audience=ReportAudience(r.audience),
++        status=r.status,
++        file_path=r.file_path,
++        created_at=r.created_at,
++        updated_at=r.updated_at,
++    )
++
++
++# ── updates dict (semántica record.update del in-memory) ──
++
++_UPDATABLE: dict[str, set[str]] = {
++    "board_report": {
++        "year", "quarter", "executive_summary", "membership_analysis",
++        "financial_performance", "operational_excellence",
++        "member_satisfaction", "strategic_recommendations",
++        "risk_assessment", "outlook", "status", "created_at",
++        "updated_at",
++    },
++}
++
++
++def _apply_updates(obj: Any, updates: dict[str, Any], key: str) -> None:
++    """record.update(updates) del in-memory — setattr por clave de columna.
++
++    Las claves que no calzan con una columna se ignoran (el dict del
++    in-memory las guardaba pero Pydantic las descartaba al reconstruir:
++    mismo comportamiento observable). id no se toca nunca.
++    """
++    allowed = _UPDATABLE[key]
++    for k, v in (updates or {}).items():
++        if k in allowed:
++            setattr(obj, k, v)
++
++
++async def _load_all(s: AsyncSession, cls: type[Any]) -> list[Any]:
++    return list((await s.execute(select(cls))).scalars().all())
++
++
++class ExecutiveDashboardRepository:
++    """Repo ORM async — contrato EXACTO del in-memory (15 métodos)."""
++
++    def __init__(self, engine: AsyncEngine) -> None:
++        self._engine = engine
++
++    # ── Executive Summaries ────────────────────────────────────
++
++    async def save_summary(
++        self, summary: ExecutiveSummary
++    ) -> ExecutiveSummary:
++        record = summary.model_dump(mode="json")
++        async with session_scope(self._engine) as s:
++            existing = await s.get(ExecutiveSummaryORM, record["id"])
++            if existing is None:
++                existing = ExecutiveSummaryORM(
++                    id=record["id"],
++                    period=_enum_val(summary.period),
++                    date_from=summary.date_from,
++                    date_to=summary.date_to,
++                    membership=record["membership"],
++                    financial=record["financial"],
++                    operational=record["operational"],
++                    engagement=record["engagement"],
++                    trends=record["trends"],
++                    created_at=summary.created_at,
++                )
++                s.add(existing)
++            else:
++                # overwrite por id — misma semántica del dict plano
++                existing.period = _enum_val(summary.period)
++                existing.date_from = summary.date_from
++                existing.date_to = summary.date_to
++                existing.membership = record["membership"]
++                existing.financial = record["financial"]
++                existing.operational = record["operational"]
++                existing.engagement = record["engagement"]
++                existing.trends = record["trends"]
++                existing.created_at = summary.created_at
++        logger.info(
++            "[dashboard_repo] Summary saved: %s (%s)",
++            record["period"], record["id"],
++        )
++        return ExecutiveSummary(**record)
++
++    async def get_summary(
++        self, summary_id: str
++    ) -> ExecutiveSummary | None:
++        async with session_scope(self._engine) as s:
++            record = await s.get(ExecutiveSummaryORM, summary_id)
++            if record is None:
++                return None
++            return _summary_from_orm(record)
++
++    async def list_summaries(
++        self,
++        period: str = "",
++    ) -> list[ExecutiveSummary]:
++        # ojo: el orden de inserción ES el orden del dict in-memory
++        async with session_scope(self._engine) as s:
++            rows = await _load_all(s, ExecutiveSummaryORM)
++            return [
++                _summary_from_orm(r)
++                for r in rows
++                if (not period or r.period == period)
++            ]
++
++    # ── Anomalies ──────────────────────────────────────────────
++
++    async def save_anomaly(self, anomaly: Anomaly) -> Anomaly:
++        record = anomaly.model_dump(mode="json")
++        async with session_scope(self._engine) as s:
++            existing = await s.get(ExecutiveAnomalyORM, record["id"])
++            if existing is None:
++                existing = ExecutiveAnomalyORM(
++                    id=record["id"],
++                    domain=_enum_val(anomaly.domain),
++                    severity=_enum_val(anomaly.severity),
++                    title=anomaly.title,
++                    description=anomaly.description,
++                    context=record["context"],
++                    suggested_action=anomaly.suggested_action,
++                    created_at=anomaly.created_at,
++                )
++                s.add(existing)
++            else:
++                # ids duplicables (anom_<domain>_001): el dict hacía
++                # overwrite de la clave — MISMO contrato observable
++                existing.domain = _enum_val(anomaly.domain)
++                existing.severity = _enum_val(anomaly.severity)
++                existing.title = anomaly.title
++                existing.description = anomaly.description
++                existing.context = record["context"]
++                existing.suggested_action = anomaly.suggested_action
++                existing.created_at = anomaly.created_at
++        return Anomaly(**record)
++
++    async def list_anomalies(
++        self,
++        domain: str = "",
++        severity: str = "",
++    ) -> list[Anomaly]:
++        async with session_scope(self._engine) as s:
++            rows = await _load_all(s, ExecutiveAnomalyORM)
++            return [
++                _anomaly_from_orm(r)
++                for r in rows
++                if (not domain or r.domain == domain)
++                and (not severity or r.severity == severity)
++            ]
++
++    async def clear_anomalies(self) -> int:
++        async with session_scope(self._engine) as s:
++            rows = await _load_all(s, ExecutiveAnomalyORM)
++            count = len(rows)
++            await s.execute(delete(ExecutiveAnomalyORM))
++        return count
++
++    # ── Board Reports ──────────────────────────────────────────
++
++    async def create_board_report(
++        self, data: CreateBoardReport
++    ) -> BoardReport:
++        report_id = _gen_id()
++        now = _utcnow_iso()
++        record = {
++            "id": report_id,
++            **data.model_dump(),
++            "status": "draft",
++            "created_at": now,
++            "updated_at": now,
++        }
++        async with session_scope(self._engine) as s:
++            s.add(
++                ExecutiveBoardReportORM(
++                    id=report_id,
++                    year=data.year,
++                    quarter=_enum_val(data.quarter),
++                    executive_summary=data.executive_summary,
++                    membership_analysis=data.membership_analysis,
++                    financial_performance=data.financial_performance,
++                    operational_excellence=data.operational_excellence,
++                    member_satisfaction=data.member_satisfaction,
++                    strategic_recommendations=list(
++                        data.strategic_recommendations
++                    ),
++                    risk_assessment=list(data.risk_assessment),
++                    outlook=data.outlook,
++                    status="draft",
++                    created_at=now,
++                    updated_at=now,
++                )
++            )
++        logger.info(
++            "[dashboard_repo] Board report created: %s %s (%s)",
++            data.quarter.value, data.year, report_id,
++        )
++        return BoardReport(**record)
++
++    async def get_board_report(
++        self, report_id: str
++    ) -> BoardReport | None:
++        async with session_scope(self._engine) as s:
++            record = await s.get(ExecutiveBoardReportORM, report_id)
++            if record is None:
++                return None
++            return _report_from_orm(record)
++
++    async def list_board_reports(
++        self,
++        year: int = 0,
++        quarter: str = "",
++    ) -> list[BoardReport]:
++        async with session_scope(self._engine) as s:
++            rows = await _load_all(s, ExecutiveBoardReportORM)
++            return [
++                _report_from_orm(r)
++                for r in rows
++                if (not year or r.year == year)
++                and (not quarter or r.quarter == quarter)
++            ]
++
++    async def update_board_report(
++        self, report_id: str, updates: dict[str, Any]
++    ) -> BoardReport | None:
++        async with session_scope(self._engine) as s:
++            record = await s.get(ExecutiveBoardReportORM, report_id)
++            if record is None:
++                return None
++            _apply_updates(record, updates, "board_report")
++            record.updated_at = _utcnow_iso()
++            await s.flush()
++            return _report_from_orm(record)
++
++    # ── Risk Matrix (B3) ───────────────────────────────────────
++
++    async def create_risk_matrix(
++        self, data: CreateRiskMatrix
++    ) -> RiskMatrix:
++        now = _utcnow_iso()
++        items = [i.model_dump() for i in data.items]
++        async with session_scope(self._engine) as s:
++            existing = await s.get(ExecutiveRiskMatrixORM, data.period)
++            if existing is None:
++                existing = ExecutiveRiskMatrixORM(
++                    period=data.period,
++                    items=items,
++                    created_at=now,
++                    updated_at="",
++                )
++                s.add(existing)
++            else:
++                # keying por PERIOD: el in-memory REEMPLAZABA el dict
++                # completo (created_at fresh, updated_at sin clave)
++                existing.items = items
++                existing.created_at = now
++                existing.updated_at = ""
++        logger.info(
++            "[dashboard_repo] Risk matrix created: %s (%d items)",
++            data.period, len(data.items),
++        )
++        # derived counts never stored stale: recompute on read
++        return RiskMatrix(
++            period=data.period,
++            items=list(data.items),
++            total_risks=len(items),
++            **_level_counts(items),
++            created_at=now,
++            updated_at=now,
++        )
++
++    async def get_risk_matrix(
++        self, period: str
++    ) -> RiskMatrix | None:
++        async with session_scope(self._engine) as s:
++            record = await s.get(ExecutiveRiskMatrixORM, period)
++            if record is None:
++                return None
++            return _matrix_from_orm(record)
++
++    async def update_risk_matrix(
++        self, period: str, items: list[RiskItem | dict[str, Any]]
++    ) -> RiskMatrix | None:
++        async with session_scope(self._engine) as s:
++            record = await s.get(ExecutiveRiskMatrixORM, period)
++            if record is None:
++                return None
++            record.items = [
++                i if isinstance(i, dict) else i.model_dump() for i in items
++            ]
++            record.updated_at = _utcnow_iso()
++            await s.flush()
++            return _matrix_from_orm(record)
++
++    # ── Exports ────────────────────────────────────────────────
++
++    async def create_export(
++        self,
++        report_type: str,
++        export_format: ExportFormat,
++        audience: ReportAudience = ReportAudience.INTERNAL,
++    ) -> ExportRequest:
++        export_id = _gen_id()
++        now = _utcnow_iso()
++        record = {
++            "id": export_id,
++            "report_type": report_type,
++            "export_format": export_format.value,
++            "audience": audience.value,
++            "status": "completed",
++            "file_path": (
++                f"/exports/{report_type}_{export_id}"
++                f".{export_format.value}"
++            ),
++            "created_at": now,
++            "updated_at": now,
++        }
++        async with session_scope(self._engine) as s:
++            s.add(
++                ExecutiveExportORM(
++                    id=export_id,
++                    report_type=report_type,
++                    export_format=_enum_val(export_format),
++                    audience=_enum_val(audience),
++                    status="completed",
++                    file_path=record["file_path"],
++                    created_at=now,
++                    updated_at=now,
++                )
++            )
++        return ExportRequest(
++            id=record["id"],
++            report_type=record["report_type"],
++            export_format=ExportFormat(record["export_format"]),
++            audience=ReportAudience(record["audience"]),
++            status=record["status"],
++            file_path=record["file_path"],
++            created_at=record["created_at"],
++            updated_at=record["updated_at"],
++        )
++
++    async def list_exports(
++        self,
++        report_type: str = "",
++    ) -> list[ExportRequest]:
++        async with session_scope(self._engine) as s:
++            rows = await _load_all(s, ExecutiveExportORM)
++            return [
++                _export_from_orm(r)
++                for r in rows
++                if (not report_type or r.report_type == report_type)
++            ]
++
++
++def _level_counts(items: list[dict[str, Any]]) -> dict[str, int]:
++    """Contados por severidad — la MISMA aritmética del in-memory."""
++    levels: dict[str, int] = {"critical": 0, "high": 0, "medium": 0, "low": 0}
++    for item in items:
++        levels[item["level"]] = levels.get(item["level"], 0) + 1
++    return {
++        "critical": levels["critical"],
++        "high": levels["high"],
++        "medium": levels["medium"],
++        "low": levels["low"],
++    }
+diff --git a/club-platform-castillo_country_club/backend/tests/unit/persistence/test_executive_dashboard_persistence.py b/club-platform-castillo_country_club/backend/tests/unit/persistence/test_executive_dashboard_persistence.py
+new file mode 100644
+index 0000000..5c65e3d
+--- /dev/null
++++ b/club-platform-castillo_country_club/backend/tests/unit/persistence/test_executive_dashboard_persistence.py
+@@ -0,0 +1,360 @@
++"""Suite de persistencia Ola 2.1-décima — gate del vertical
++executive_dashboard:
++
++    pytest: write → restart runtime → read OK
++
++Misma mecánica de las suites family/engagement/event/compliance/guest/
++satisfaction/communication/cultural_social (Ola 2.1-bis/-tris/2.2/
++-quinqua/-sexta/-septima/-octava/-nona): restart REAL (engine.dispose()
+++ engine NUEVO + sesión nueva) · RE-RUNNABLE (_reset_backend antes de
++cada test) · sqlite local / pgvector real en CI.
++
++Además — el gate de CONTRATO: los tests del agente executive_dashboard
++(tests/unit/agents/test_executive_dashboard_agent.py, 47 tests) corren
++contra el repo in-memory async; este archivo verifica que el repo ORM
++async cumple el mismo contrato (mismos 15 métodos · None/[] sin
++excepciones custom · KPIs JSONB roundtrip · enums roundtrip · updates
++parciales dict · overwrite por id de anomalías duplicables · keying
++por PERIOD del risk matrix · contados derivados compute-on-read ·
++clear_anomalies devuelve el count antes de borrar).
++"""
++from __future__ import annotations
++
++import os
++
++import pytest
++
++from club_mcp.db.orm.base import Base
++from club_mcp.db.orm.repositories.executive_dashboard_repo import (
++    ExecutiveDashboardRepository as ExecutiveDashboardRepoORM,
++)
++from club_mcp.db.orm.session import make_engine
++from club_mcp.models.executive_dashboard import (
++    Anomaly,
++    AnomalyDomain,
++    AnomalySeverity,
++    CreateBoardReport,
++    CreateRiskMatrix,
++    DashboardPeriod,
++    ExecutiveSummary,
++    ExportFormat,
++    MembershipKPI,
++    ReportAudience,
++    ReportQuarter,
++    RiskItem,
++)
++
++
++PG_URL = os.environ.get("CLUB_PERSISTENCE_URL", "")
++SQLITE_URL = "sqlite+aiosqlite:///_persist_executive_dashboard.db"
++
++pytestmark = pytest.mark.asyncio
++
++
++def _backend_url() -> str:
++    """PG del service container SIEMPRE que exista; sqlite solo sin PG."""
++    if PG_URL:
++        return PG_URL
++    return SQLITE_URL
++
++
++async def _reset_backend() -> None:
++    """Re-runnable: DROP + CREATE del backend antes de cada test (Ola 2.1f)."""
++    engine = make_engine(_backend_url())
++    async with engine.begin() as conn:
++        await conn.run_sync(Base.metadata.drop_all)
++        await conn.run_sync(Base.metadata.create_all)
++    await engine.dispose()
++
++
++def _repo() -> ExecutiveDashboardRepoORM:
++    return ExecutiveDashboardRepoORM(make_engine(_backend_url()))
++
++
++async def _restart_repo(
++    repo: ExecutiveDashboardRepoORM,
++) -> ExecutiveDashboardRepoORM:
++    """Restart REAL: dispose del engine + engine nuevo + repo nuevo."""
++    await repo._engine.dispose()
++    return _repo()
++
++
++# ── test 1 · summary + anomalies: JSONB KPIs · overwrite por id ──
++
++
++async def test_summary_anomalies_restart() -> None:
++    """write → restart → read: KPIs JSONB roundtrip + overwrite id dup."""
++    await _reset_backend()
++    repo = _repo()
++
++    # summary con id PROPIO del agente (timestamp strftime)
++    summary = ExecutiveSummary(
++        id="20261120120000",
++        period=DashboardPeriod.CURRENT_QUARTER,
++        date_from="2026-09-01",
++        date_to="2026-11-30",
++        membership=MembershipKPI(total_families=1247, total_members=3891),
++        trends={"membership_growth": "improving"},
++    )
++    saved = await repo.save_summary(summary)
++    assert saved.id == "20261120120000"
++    assert saved.membership.total_families == 1247
++    assert saved.trends == {"membership_growth": "improving"}
++
++    # anomalía con id DUPLICABLE entre runs (anom_<domain>_001):
++    # el dict in-memory hacía overwrite de la clave
++    a1 = Anomaly(
++        id="anom_membership_001",
++        domain=AnomalyDomain.MEMBERSHIP,
++        severity=AnomalySeverity.MEDIUM,
++        title="Segmento básico con churn elevado",
++        description="Tasa de cancelación 2.3x sobre el promedio trimestral",
++        context={"churn_rate_basic": 4.1, "members_affected": 23},
++    )
++    await repo.save_anomaly(a1)
++    a1b = Anomaly(
++        id="anom_membership_001",
++        domain=AnomalyDomain.MEMBERSHIP,
++        severity=AnomalySeverity.HIGH,
++        title="Título actualizado",
++        description="Descripción actualizada del overwrite",
++        context={"churn_rate_basic": 5.0},
++    )
++    await repo.save_anomaly(a1b)  # overwrite por id
++    a2 = Anomaly(
++        id="anom_financial_001",
++        domain=AnomalyDomain.FINANCIAL,
++        severity=AnomalySeverity.HIGH,
++        title="Sobrecosto en F&B",
++        description="Gastos de F&B sobre presupuesto en 18%",
++        context={"budget_pct_used": 118.0},
++    )
++    await repo.save_anomaly(a2)
++
++    # filtros dobles del contrato (domain + severity, igualdad)
++    highs = await repo.list_anomalies(severity="high")
++    assert len(highs) == 2
++    only_fin = await repo.list_anomalies(domain="financial")
++    assert len(only_fin) == 1 and only_fin[0].id == "anom_financial_001"
++    assert (
++        await repo.list_anomalies(domain="nonexistent") == []
++    )  # contrato vacío
++
++    # restart REAL
++    repo = await _restart_repo(repo)
++
++    got = await repo.get_summary("20261120120000")
++    assert got is not None
++    assert got.period == DashboardPeriod.CURRENT_QUARTER  # enum roundtrip
++    assert got.membership.total_members == 3891  # KPI JSONB roundtrip
++    assert got.trends == {"membership_growth": "improving"}
++    assert await repo.get_summary("no-existe") is None
++
++    # el overwrite PERSISTIÓ: 2 anomalías, membership quedó en HIGH
++    anomalies = await repo.list_anomalies()
++    assert len(anomalies) == 2
++    memb = next(
++        a for a in anomalies if a.id == "anom_membership_001"
++    )
++    assert memb.severity == AnomalySeverity.HIGH
++    assert memb.title == "Título actualizado"
++    assert memb.context == {"churn_rate_basic": 5.0}
++
++    # list_summaries con filtro de período (igualdad)
++    summaries = await repo.list_summaries(period="current_quarter")
++    assert len(summaries) == 1 and summaries[0].id == "20261120120000"
++    assert await repo.list_summaries(period="last_year") == []
++
++    # clear_anomalies: devuelve el count ANTES de borrar
++    assert await repo.clear_anomalies() == 2
++    assert await repo.list_anomalies() == []
++    assert await repo.clear_anomalies() == 0  # ya vacío
++
++
++# ── test 2 · board reports: create/get/update + filtros ──────
++
++
++async def test_board_reports_restart() -> None:
++    """write → restart → read: create gen-id · update dict · filtros."""
++    await _reset_backend()
++    repo = _repo()
++
++    r1 = await repo.create_board_report(
++        CreateBoardReport(
++            year=2026,
++            quarter=ReportQuarter.Q4,
++            executive_summary="Cierre de año sólido",
++            strategic_recommendations=["Expandir wellness", "Renovar spa"],
++            risk_assessment=["Churn del segmento basic"],
++        )
++    )
++    assert r1.status == "draft"  # default del create
++    assert r1.created_at != "" and r1.updated_at == r1.created_at
++    assert r1.strategic_recommendations == [
++        "Expandir wellness",
++        "Renovar spa",
++    ]  # JSONB roundtrip
++    # r2: segundo reporte Q3 (el filtro de year=2026 espera 2)
++    _ = await repo.create_board_report(
++        CreateBoardReport(year=2026, quarter=ReportQuarter.Q3)
++    )
++
++    # update dict parcial: record.update del in-memory
++    upd = await repo.update_board_report(
++        r1.id,
++        {"status": "final", "outlook": "2027 expansivo", "desconocida": 1},
++    )
++    assert upd is not None
++    assert upd.status == "final"
++    assert upd.outlook == "2027 expansivo"
++    assert upd.executive_summary == "Cierre de año sólido"  # intocable persiste
++    assert upd.updated_at >= r1.updated_at  # updated_at = now
++    assert (
++        await repo.update_board_report("no-existe", {"status": "x"}) is None
++    )
++
++    # restart REAL
++    repo = await _restart_repo(repo)
++
++    got = await repo.get_board_report(r1.id)
++    assert got is not None
++    assert got.quarter == ReportQuarter.Q4  # enum roundtrip
++    assert got.status == "final"  # el update persistió
++    assert got.risk_assessment == ["Churn del segmento basic"]
++    assert await repo.get_board_report("no-existe") is None
++
++    # filtros dobles (year int + quarter str, igualdad)
++    q4 = await repo.list_board_reports(year=2026, quarter="Q4")
++    assert [r.id for r in q4] == [r1.id]
++    year26 = await repo.list_board_reports(year=2026)
++    assert len(year26) == 2  # orden de inserción
++    assert await repo.list_board_reports(year=2025) == []
++
++
++# ── test 3 · risk matrix: keying por PERIOD + compute-on-read ──
++
++
++async def test_risk_matrix_restart() -> None:
++    """write → restart → read: PERIOD pk · overwrite completo · derive."""
++    await _reset_backend()
++    repo = _repo()
++
++    items_a = [
++        RiskItem(
++            id="r1",
++            title="Churn basic",
++            level="critical",
++            probability=3,
++            impact=4,
++        ),
++        RiskItem(
++            id="r2",
++            title="Sobrecosto F&B",
++            level="high",
++            probability=2,
++            impact=3,
++        ),
++    ]
++    m1 = await repo.create_risk_matrix(
++        CreateRiskMatrix(period="2026-Q4", items=items_a)
++    )
++    # contados derivados COMPUTE-ON-READ (nunca stale)
++    assert m1.total_risks == 2
++    assert m1.critical == 1 and m1.high == 1 and m1.medium == 0 and m1.low == 0
++
++    # items B para el overwrite por período
++    items_b = [
++        RiskItem(
++            id="r1",
++            title="Churn basic (revisado)",
++            level="medium",
++            probability=2,
++            impact=2,
++        ),
++        RiskItem(
++            id="r3",
++            title="NPS a la baja",
++            level="low",
++            probability=1,
++            impact=2,
++        ),
++    ]
++    m2 = await repo.create_risk_matrix(
++        CreateRiskMatrix(period="2026-Q4", items=items_b)
++    )
++    # el in-memory REEMPLAZA el dict completo por período
++    assert m2.total_risks == 2
++    assert m2.critical == 0 and m2.medium == 1 and m2.low == 1
++
++    # restart REAL
++    repo = await _restart_repo(repo)
++
++    got = await repo.get_risk_matrix("2026-Q4")
++    assert got is not None
++    assert got.total_risks == 2  # derive recalculado al leer
++    assert got.critical == 0 and got.medium == 1 and got.low == 1
++    assert got.items[0].title == "Churn basic (revisado)"
++    assert await repo.get_risk_matrix("no-existe") is None
++
++    # update_risk_matrix: items mixtos (dict + RiskItem) → dicts planos
++    upd = await repo.update_risk_matrix(
++        "2026-Q4",
++        [
++            {
++                "id": "r9",
++                "title": "Nuevo riesgo dict",
++                "level": "critical",
++            },
++            RiskItem(
++                id="r10",
++                title="Nuevo riesgo modelo",
++                level="low",
++            ),
++        ],
++    )
++    assert upd is not None
++    assert upd.total_risks == 2 and upd.critical == 1 and upd.low == 1
++    assert (
++        await repo.update_risk_matrix("no-existe", items_b) is None
++    )
++
++    # el update persistió tras restart
++    repo = await _restart_repo(repo)
++    got2 = await repo.get_risk_matrix("2026-Q4")
++    assert got2 is not None
++    assert got2.critical == 1
++    assert got2.items[0].id == "r9"
++
++
++# ── test 4 · exports: create con file_path + filtro ──────────
++
++
++async def test_exports_restart() -> None:
++    """write → restart → read: gen-id · file_path · filtro report_type."""
++    await _reset_backend()
++    repo = _repo()
++
++    e1 = await repo.create_export(
++        "board_report", ExportFormat.PDF, ReportAudience.BOARD
++    )
++    assert e1.status == "completed"  # default del create
++    assert e1.export_format == ExportFormat.PDF  # enum roundtrip
++    assert e1.audience == ReportAudience.BOARD
++    assert e1.file_path == f"/exports/board_report_{e1.id}.pdf"
++    assert e1.created_at != ""
++
++    e2 = await repo.create_export(
++        "kpi_summary", ExportFormat.EXCEL
++    )  # audience default INTERNAL
++    assert e2.audience == ReportAudience.INTERNAL
++
++    # restart REAL
++    repo = await _restart_repo(repo)
++
++    board = await repo.list_exports(report_type="board_report")
++    assert len(board) == 1 and board[0].id == e1.id
++    assert board[0].file_path == f"/exports/board_report_{e1.id}.pdf"
++    assert board[0].audience == ReportAudience.BOARD
++    all_exports = await repo.list_exports()
++    assert len(all_exports) == 2  # orden de inserción
++    assert await repo.list_exports(report_type="nonexistent") == []  # vacío
+-- 
+2.47.3
+

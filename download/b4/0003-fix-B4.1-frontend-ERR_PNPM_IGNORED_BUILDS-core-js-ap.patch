@@ -1,0 +1,58 @@
+From 0d07ef4c159e5aa15d46adf090eedce8ea08fae3 Mon Sep 17 00:00:00 2001
+From: Z User <z@container>
+Date: Wed, 11 Nov 2026 03:11:04 +0000
+Subject: [PATCH] =?UTF-8?q?fix(B4.1-frontend):=20ERR=5FPNPM=5FIGNORED=5FBU?=
+ =?UTF-8?q?ILDS=20=E2=80=94=20core-js=20aprobado=20en=20pnpm-workspace.yam?=
+ =?UTF-8?q?l?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+- pnpm >=10 bloquea por defecto los build scripts de dependencias; core-js
+  (nuevo en el árbol con jspdf en B4) caía en la lista y pnpm 12 abortaba
+  el install con ERR_PNPM_IGNORED_BUILDS antes del build en CI
+- pnpm 12 lee las aprobaciones de pnpm-workspace.yaml (package.json pnpm.*
+  ya no aplica); el repo ya tenía allowBuilds:esbuild — se agregó core-js
+  con ambas spellings (allowBuilds legacy + onlyBuiltDependencies v12)
+- core-js postinstall es el banner de funding (no-op conocido) — safe
+- verificado: install Done + tsc + build 18.9s con pnpm 12.15.0 y 12.18.0
+  (cold install) · lockfile SIN cambios (--frozen-lockfile sigue pasando)
+---
+ .../frontend/package.json                                | 5 +++++
+ .../frontend/pnpm-workspace.yaml                         | 9 +++++++++
+ 2 files changed, 14 insertions(+)
+
+diff --git a/club-platform-castillo_country_club/frontend/package.json b/club-platform-castillo_country_club/frontend/package.json
+index 03613a0..639fd70 100644
+--- a/club-platform-castillo_country_club/frontend/package.json
++++ b/club-platform-castillo_country_club/frontend/package.json
+@@ -59,5 +59,10 @@
+     "typescript-eslint": "^8.59.3",
+     "vite": "^6.0.0",
+     "vitest": "^3.2.0"
++  },
++  "pnpm": {
++    "onlyBuiltDependencies": [
++      "core-js"
++    ]
+   }
+ }
+diff --git a/club-platform-castillo_country_club/frontend/pnpm-workspace.yaml b/club-platform-castillo_country_club/frontend/pnpm-workspace.yaml
+index 5ed0b5a..3460fc7 100644
+--- a/club-platform-castillo_country_club/frontend/pnpm-workspace.yaml
++++ b/club-platform-castillo_country_club/frontend/pnpm-workspace.yaml
+@@ -1,2 +1,11 @@
++# B4.1: pnpm >=12 reads build-script approvals from this file. core-js
++# postinstall is the known no-op funding banner — declare it so CI
++# `pnpm install` exits 0 instead of ERR_PNPM_IGNORED_BUILDS.
++# (The legacy `allowBuilds` spelling stays for older pnpm tooling.)
+ allowBuilds:
+   esbuild: true
++  core-js: true
++
++onlyBuiltDependencies:
++  - core-js
++  - esbuild
+-- 
+2.47.3
+

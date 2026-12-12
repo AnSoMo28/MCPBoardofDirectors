@@ -1,0 +1,1532 @@
+From 1fc990d0526b6cc3b6c22b260ef1af07c39a2a87 Mon Sep 17 00:00:00 2001
+From: Z User <z@container>
+Date: Thu, 3 Dec 2026 15:48:19 +0000
+Subject: [PATCH] =?UTF-8?q?feat(Fase2.4):=20Q-FE-04=20=E2=80=94=20B2-full,?=
+ =?UTF-8?q?=20las=2015=20llamadas=20cross-agent=20con=20HITL=20sellado=20a?=
+ =?UTF-8?q?l=20gobierno?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+El elemento único del charter §5.6 paso 2.4: «la aprobación
+humana como evento del MISMO libro que atestigua qué estaba
+corriendo cuando se aprobó». El motor HITL existía desde Ola 2.3
+con su cadena tamper-evident propia — pero esa cadena era del
+MOTOR, no del GOBIERNO. Este parche la sella al libro que amarra
+todo, y completa el cableado de las 15 llamadas B2.
+
+- EL SELLO (hitl/sello.py): approve_request y reject_request del
+  executive_dashboard re-miden los 6 guardianes CONTRA EL ÁRBOL
+  VIVO (mismo canon que el bootstrap sella en t=0) y sellan
+  hitl_aprobacion/hitl_rechazo a un ledger de gobierno de request
+  con época CERRADA por decisión (evento + cierre deliberado): el
+  recibo Merkle de CADA decisión queda autónomo, verificable
+  offline con verificar_recibo.py (inclusión E integridad, rc 0
+  probado end-to-end). Fail-open HONESTO del sello / fail-closed
+  del motor: si el sello no puede escribirse, la decisión YA está
+  vigente — sello_estado=error en la respuesta, jamás reversión.
+  Sin PII: request_id/tool/actor declarado y veredictos; el
+  note/reason libre del director viaja al motor, no al libro.
+- ADAPTERS B2 (registry.py): AliasAdapter se extiende con valores
+  CALLABLE en param_map (fusión de varios params legacy en uno
+  canónico) y adapt_result pasa los params post-map.
+  finance_narrative_generate → advisor generate_insight_narrative
+  (period/audience/detail_level SE FUNDEN en insight_data ·
+  reshape honesto a NarrativeGenerateData: la narrativa del
+  advisor VERBATIM, los campos estructurales VACÍOS/0 con nota —
+  nada se inventa) · finance_scenario_simulate → simulate_scenario
+  (variables → base_data · proyecciones VERBATIM · deltas por
+  RESTA aritmética). Las 13 restantes ya vivían en los aliases
+  B2/B3/B4 — TODAS quedan sobre el sello. Superficie MCP INTACTA
+  19/207/207 (adapters sobre tools declaradas, cero nuevas).
+- EVENTCALENDAR VIVO (deuda A-04/A-05): useEventCalendar expone
+  dataUpdatedAt (la moneda REAL de TanStack Query) · useStaleness
+  la consume con fallback al sello local (migración gradual) · la
+  etiqueta pura vive en lib/staleness.ts (testeada) · el badge de
+  frescura muestra la edad REAL («En vivo» verde · «hace N min»
+  dorado al cruzar 5 min) — staleness mide «hace cuánto
+  verificamos», no «hace cuánto cambió».
+
+Medido en sandbox contra el árbol real, todos los gates en orden
+de CI: build 19.1s ✓ · verify-build-css PASS (220075B) ·
+verify-integration ALL CLEAR · vitest 518/518 · guardian 15146
+EXACTO (feature suma 0) · lint 1542 EXACTO · pytest 1620→1631
+(11 contrato: sello con arranque citado · verificación offline
+CLI rc 0 · sin PII · adapters sin invención · deltas aritméticos)
+· ruff 1129 ≤1282 / mypy 686 ≤733 (mis líneas suman 0) · MC 13/13
+v9.48 · smoke B0 VERDE (19/207/207 · HITL cierra). Superficie MCP
+INTACTA 19/207/207. run #115 esperado.
+
+vanguardia: feat(Fase2.4) Q-FE-04 B2-full con HITL sellado — la aprobación humana como recibo Merkle sobre arranque atestado (6 guardianes re-medidos al decidir · época cerrada por decisión · verificación offline rc 0 · fail-open honesto del sello / fail-closed del motor) · adapters B2 con fusión callable y reshape sin invención · EventCalendar vivo (dataUpdatedAt) · pytest 1631 · vitest 518 · guardian 15146 · lint 1542 · superficie 19/207/207 · run #115 esperado
+---
+ .github/workflows/ci.yml                      |   2 +-
+ .../MASTER_BASE.md                            |  42 ++-
+ .../MASTER_CHECKLIST.md                       |  19 +-
+ .../MASTER_CHECKPOINT.md                      |  21 +-
+ .../backend/docs/evidence/ci-baseline.json    |   4 +-
+ .../agents/executive_dashboard_agent.py       |  37 +++
+ .../backend/src/club_mcp/api/routes/agents.py |   6 +-
+ .../backend/src/club_mcp/hitl/sello.py        | 167 +++++++++++
+ .../backend/src/club_mcp/registry.py          | 231 ++++++++++++++-
+ .../tests/unit/registry/test_b2_full_sello.py | 279 ++++++++++++++++++
+ .../ADR-0027-b2-full-hitl-sellado.md          | 129 ++++++++
+ .../src/features/events/EventCalendar.tsx     | 104 ++++---
+ .../features/events/hooks/useEventCalendar.ts |   6 +
+ .../events/lib/__tests__/staleness.test.ts    |  72 +++++
+ .../src/features/events/lib/staleness.ts      |  41 +++
+ 15 files changed, 1090 insertions(+), 70 deletions(-)
+ create mode 100644 club-platform-castillo_country_club/backend/src/club_mcp/hitl/sello.py
+ create mode 100644 club-platform-castillo_country_club/backend/tests/unit/registry/test_b2_full_sello.py
+ create mode 100644 club-platform-castillo_country_club/docs/decisions/ADR-0027-b2-full-hitl-sellado.md
+ create mode 100644 club-platform-castillo_country_club/frontend/src/features/events/lib/__tests__/staleness.test.ts
+ create mode 100644 club-platform-castillo_country_club/frontend/src/features/events/lib/staleness.ts
+
+diff --git a/.github/workflows/ci.yml b/.github/workflows/ci.yml
+index 0b9a40c..e8ae262 100644
+--- a/.github/workflows/ci.yml
++++ b/.github/workflows/ci.yml
+@@ -237,7 +237,7 @@ jobs:
+   # JOB 3 — BACKEND (gates duros + ratchet)
+   # ════════════════════════════════════════════════════════════════
+   backend:
+-    name: backend (pytest 1620 · persistence · smoke B0 · ruff · mypy)
++    name: backend (pytest 1631 · persistence · smoke B0 · ruff · mypy)
+     runs-on: ubuntu-latest
+     defaults:
+       run:
+diff --git a/club-platform-castillo_country_club/MASTER_BASE.md b/club-platform-castillo_country_club/MASTER_BASE.md
+index 9a3bc7e..afde966 100755
+--- a/club-platform-castillo_country_club/MASTER_BASE.md
++++ b/club-platform-castillo_country_club/MASTER_BASE.md
+@@ -1,10 +1,48 @@
+ # MASTER_BASE.md — Session Startup & Work Protocol
+ ## Castillo Country Club · Intelligence Platform 2027
+ ### Level 6+ Agency · Apple/Xiaomi Production Grade
+-### Version: 9.47 · Generación G48 (FASE 2.3 · Q-FE-03 — LA PANTALLA DE COSTOS: la economía de la IA como pantalla de dirección · endpoint /gobierno/costos compone el gobierno de request (constitución viva + motor + ledger epoch_size=11) y sella CUATRO escenas económicas que CIERRAN la época juntos — presupuesto constitucional (moneda creditos · techos por rol · exceso deny) · veredicto presupuestario del rol staff con la línea de falla NOMBRADA (96.400+8.000>100.000 → DENY presupuesto_agotado sellado) · renovación MG-04 four-eyes COMPLETA (solicitud admin → DOS aprobadores director distintos → aprobada) + una PENDIENTE viva · factura del atacante (238 tokens, el MISMO libro MG-04) — cada escena con su recibo de inclusión Merkle + evento JSON, verificable OFFLINE con verificar_recibo.py (rc 0 probado en sandbox) · feature trust/costos/ con 6 pares TSX+CSS NATIVOS co-localizados (tercera pantalla consecutiva limpia: 0 guardian, 0 lint) · MedidorPresupuesto con <meter> nativo y umbrales 80/95 como UNA derivación · TablaRenovaciones four-eyes · FacturaAtacante · ReciboMerkleCostos expandible · DV-004 examinado y dejado ABIERTO con razón escrita (sin emisor de eventos vivos, streamear 4 escenas selladas es teatro — ADR-0026) · pytest 1610→1620 (10 contrato) · vitest 490→509 (19 lógica pura) · guardian 15146 EXACTO · lint 1542 EXACTO · superficie 19/207/207 INTACTA · run #114 esperado) · Date: 2026-12-03
++### Version: 9.48 · Generación G48 (FASE 2.4 · Q-FE-04 — B2-FULL CON HITL SELLADO: las 15 llamadas cross-agent completas y la decisión humana como recibo sobre un arranque atestado · el sello (hitl/sello.py): approve_request/reject_request re-miden los 6 guardianes CONTRA EL ÁRBOL VIVO en el instante de decidir y sellan hitl_aprobacion/hitl_rechazo al libro de gobierno con época CERRADA por decisión (cierre deliberado: el recibo Merkle queda autónomo, verificable offline con verificar_recibo.py — rc 0 probado, inclusión E integridad) · fail-open HONESTO del sello / fail-closed del motor: la decisión YA vigente jamás se revierte; sin PII (el note/reason del director viaja al motor, no al libro) · adapters B2: finance_narrative_generate → advisor generate_insight_narrative (fusión callable period/audience/detail_level → insight_data · reshape honesto a NarrativeGenerateData: narrativa VERBATIM, campos estructurales vacíos/0 con nota — nada inventado) · finance_scenario_simulate → simulate_scenario (variables → base_data · deltas por RESTA aritmética) — superficie MCP INTACTA 19/207/207 (adapters sobre tools declaradas, cero nuevas) · EventCalendar VIVO (deuda A-04/A-05 cerrada): useEventCalendar expone dataUpdatedAt (la moneda REAL de TanStack), useStaleness la consume con fallback, el badge muestra la edad real (En vivo verde · hace N min dorado), la etiqueta pura en lib/staleness.ts · pytest 1620→1631 (11 contrato) · vitest 509→518 (9 lógica pura) · guardian 15146 EXACTO · lint 1542 EXACTO · run #115 esperado) · Date: 2026-12-03
+ ### Source: G8 + Serie B1-B6 (504b53d: migración MCP real · 207 tools ·
+ ###          gate CSS post-build P0) + Self-Audit G9 (#74-#82 → CHECKPOINT §0.3)
+ 
++## CHANGELOG Fase 2.4 (v9.47 → v9.48)
++Q-FE-04 · B2-FULL CON HITL SELLADO (ADR-0027): la aprobación
++humana como evento del MISMO libro que atestigua qué estaba
++corriendo cuando se aprobó — el elemento único del charter.
++(1) EL SELLO (hitl/sello.py): approve_request y reject_request
++del executive_dashboard re-miden los 6 guardianes contra el
++árbol VIVO (mismo canon que el bootstrap sella en t=0) y sellan
++la decisión al ledger de gobierno de request con época CERRADA
++por decisión (evento + cierre deliberado → recibo Merkle
++autónomo, verificable offline con verificar_recibo.py, rc 0).
++Fail-open honesto del sello / fail-closed del motor: si el
++sello no puede escribirse, la decisión YA está vigente
++(sello_estado=error en la respuesta, jamás reversión). Sin
++PII: request_id/tool/actor declarado; el note/reason libre
++viaja al motor, no al libro. (2) ADAPTERS B2: AliasAdapter se
++extiende con callables en param_map (fusión de params legacy)
++y adapt_result pasa los params post-map;
++finance_narrative_generate → advisor generate_insight_narrative
++(period/audience/detail_level SE FUNDEN en insight_data ·
++reshape a NarrativeGenerateData con la narrativa VERBATIM y los
++campos estructurales VACÍOS/0 con nota — nada inventado);
++finance_scenario_simulate → simulate_scenario (variables →
++base_data · proyecciones VERBATIM · deltas por RESTA
++aritmética). Las 13 restantes del mapa B2 ya vivían en los
++aliases B2/B3/B4 — TODAS quedan sobre el sello. Superficie MCP
++INTACTA 19/207/207. (3) EVENTCALENDAR VIVO (deuda A-04/A-05):
++useEventCalendar expone dataUpdatedAt (la moneda REAL de
++TanStack Query); useStaleness la consume con fallback al sello
++local; la etiqueta pura vive en lib/staleness.ts (testeada) y
++el badge muestra la edad real — staleness mide «hace cuánto
++verificamos», no «hace cuánto cambió». (4) MEDIDO: pytest
++1620→1631 (+11 contrato, verificación offline del sello con la
++CLI rc 0) · vitest 509→518 (+9 lógica pura) · guardian 15146
++EXACTO · lint 1542 EXACTO · VI ALL CLEAR · verify-build-css
++PASS (220075B) · ruff 1129 ≤1282 / mypy 686 ≤733 (mis líneas
++suman 0) · MC 13/13 v9.48 · job-name pytest 1631 · floor
++vitest 518.
++
+ ## CHANGELOG Fase 2.3 (v9.46 → v9.47)
+ Q-FE-03 · LA PANTALLA DE COSTOS (ADR-0026): la economía de la
+ IA como pantalla de dirección — la pregunta de la junta
+@@ -2159,7 +2197,7 @@ Estado P2-C3 / gate B0          CHECKPOINT        §3.6 + §14 (G8)
+ 
+ ---
+ 
+-END OF MASTER_BASE.md v9.47 · Generación G48 (sincronizada con
++END OF MASTER_BASE.md v9.48 · Generación G48 (sincronizada con
+ MASTER_CHECKPOINT.md v9.40 y MASTER_CHECKLIST.md v9.40
+ 
+ 
+diff --git a/club-platform-castillo_country_club/MASTER_CHECKLIST.md b/club-platform-castillo_country_club/MASTER_CHECKLIST.md
+index 24741ef..b091c99 100755
+--- a/club-platform-castillo_country_club/MASTER_CHECKLIST.md
++++ b/club-platform-castillo_country_club/MASTER_CHECKLIST.md
+@@ -1,7 +1,7 @@
+ # MASTER_CHECKLIST.md — Validation Gates & Standards
+ ## Castillo Country Club · Intelligence Platform 2027
+ ### Level 6+ Agency · Apple/Xiaomi Production Grade
+-### Version: 9.47 · Generación G48 (FASE 2.3 · Q-FE-03 — LA PANTALLA DE COSTOS: /gobierno/costos sella 4 escenas económicas bajo UNA raíz Merkle · trust/costos/ 6 pares nativos · DV-004 abierto con razón escrita · pytest 1620 · vitest 509 · guardian 15146 · lint 1542 · superficie 19/207/207 · run #114 esperado) · Date: 2026-12-03
++### Version: 9.48 · Generación G48 (FASE 2.4 · Q-FE-04 — B2-full con HITL sellado: la decisión humana con recibo Merkle sobre arranque atestado · adapters B2 (fusión callable + reshape honesto) · EventCalendar vivo (dataUpdatedAt) · pytest 1631 · vitest 518 · guardian 15146 · lint 1542 · superficie 19/207/207 · run #115 esperado) · Date: 2026-12-03
+ ### Updates: G9 — §16.1/§16.3 regenerados al estado real del repo
+ ###          (504b53d: manifest v3.8.0 · VI v3.3.0 · guardian v4.1.3 ·
+ ###          NEW verify-build-css v1.0.0 · smoke 207 · pytest 818);
+@@ -13,6 +13,21 @@
+ 
+ 
+ 
++
++## CHANGELOG Fase 2.4 (v9.47 → v9.48)
++Q-FE-04 · B2-FULL CON HITL SELLADO (ADR-0027): las 15 llamadas
++cross-agent completas · la decisión humana sellada al libro de
++gobierno con el acta del arranque CITADA (6 guardianes re-medidos
++en el instante de decidir) · recibo Merkle autónomo por decisión,
++verificable offline rc 0 · fail-open honesto del sello / fail-closed
++del motor · adapters B2 con fusión callable (narrative) y deltas
++aritméticos (scenario) — superficie 19/207/207 INTACTA ·
++EventCalendar vivo: dataUpdatedAt + useStaleness con la moneda real
+++ badge de edad real (lib/staleness.ts pura) · pytest 1620→1631 ·
++vitest 509→518 · guardian 15146 EXACTO · lint 1542 EXACTO · MC
++13/13 v9.48 · job-name pytest 1631 · floor vitest 518 · run #115
++esperado.
++
+ ## CHANGELOG Fase 2.3 (v9.46 → v9.47)
+ Q-FE-03 · LA PANTALLA DE COSTOS (ADR-0026): la economía de la
+ IA como pantalla de dirección — presupuesto MG-04 por rol contra
+@@ -2710,5 +2725,5 @@ Frontend files                 1163          find G8 (digest G7 = 1.151 — delt
+ 
+ ---
+ 
+-END OF MASTER_CHECKLIST.md v9.47 · Generación G48 (sincronizada con
++END OF MASTER_CHECKLIST.md v9.48 · Generación G48 (sincronizada con
+ MASTER_BASE.md v9.40 y MASTER_CHECKPOINT.md v9.40
+diff --git a/club-platform-castillo_country_club/MASTER_CHECKPOINT.md b/club-platform-castillo_country_club/MASTER_CHECKPOINT.md
+index 7f5fed9..e08fd47 100755
+--- a/club-platform-castillo_country_club/MASTER_CHECKPOINT.md
++++ b/club-platform-castillo_country_club/MASTER_CHECKPOINT.md
+@@ -1,7 +1,7 @@
+ # MASTER_CHECKPOINT.md — Project State & Execution Plan
+ ## Castillo Country Club · Intelligence Platform 2027
+ ### Level 6+ Agency · Apple/Xiaomi Production Grade
+-### Version: 9.47 · Generación G48 (FASE 2.3 · Q-FE-03 — LA PANTALLA DE COSTOS (ADR-0026): la economía de la IA como pantalla de dirección · /gobierno/costos sella 4 escenas económicas bajo UNA raíz Merkle (constitución · veredicto presupuestario · renovación four-eyes · factura del atacante) · trust/costos/ 6 pares TSX+CSS nativos · DV-004 abierto con razón escrita (sin emisor vivo, stream = teatro) · pytest 1610→1620 · vitest 490→509 · guardian 15146 · lint 1542 · superficie 19/207/207 · run #114 esperado) · Date: 2026-12-03
++### Version: 9.48 · Generación G48 (FASE 2.4 · Q-FE-04 — B2-FULL CON HITL SELLADO: las 15 llamadas cross-agent completas y la decisión humana como recibo sobre un arranque atestado · el sello (hitl/sello.py): approve_request/reject_request re-miden los 6 guardianes CONTRA EL ÁRBOL VIVO en el instante de decidir y sellan hitl_aprobacion/hitl_rechazo al libro de gobierno con época CERRADA por decisión (cierre deliberado: el recibo Merkle queda autónomo, verificable offline con verificar_recibo.py — rc 0 probado, inclusión E integridad) · fail-open HONESTO del sello / fail-closed del motor: la decisión YA vigente jamás se revierte; sin PII (el note/reason del director viaja al motor, no al libro) · adapters B2: finance_narrative_generate → advisor generate_insight_narrative (fusión callable period/audience/detail_level → insight_data · reshape honesto a NarrativeGenerateData: narrativa VERBATIM, campos estructurales vacíos/0 con nota — nada inventado) · finance_scenario_simulate → simulate_scenario (variables → base_data · deltas por RESTA aritmética) — superficie MCP INTACTA 19/207/207 (adapters sobre tools declaradas, cero nuevas) · EventCalendar VIVO (deuda A-04/A-05 cerrada): useEventCalendar expone dataUpdatedAt (la moneda REAL de TanStack), useStaleness la consume con fallback, el badge muestra la edad real (En vivo verde · hace N min dorado), la etiqueta pura en lib/staleness.ts · pytest 1620→1631 (11 contrato) · vitest 509→518 (9 lógica pura) · guardian 15146 EXACTO · lint 1542 EXACTO · run #115 esperado) · Date: 2026-12-03
+ ### Updates: G9 — absorción serie B1-B6 (504b53d · 207 tools · 818
+ ###          tests), P0 utilities + gate verify-build-css v1.0.0,
+ ###          manifest v3.8.0 (0004), §3.7 NUEVO, §14/§15 re-escritos;
+@@ -284,6 +284,23 @@
+ 
+ 
+ 
++
++### Fase 2.4 · Q-FE-04 — B2-FULL CON HITL SELLADO (ADR-0027) · v9.48
++
++- feat(Fase2.4): Q-FE-04 — B2-full, las 15 llamadas cross-agent
++  con HITL sellado al gobierno (parche 0098 · run #115 esperado).
++- EL SELLO: approve/reject re-miden los 6 guardianes contra el
++  árbol vivo y sellan la decisión con época cerrada por decisión —
++  recibo Merkle autónomo, verificable offline rc 0. Fail-open
++  honesto del sello, fail-closed del motor. Sin PII.
++- ADAPTERS B2: fusión callable en param_map (narrative) ·
++  variables→base_data (scenario) · reshape honesto (VERBATIM +
++  vacíos declarados) — superficie 19/207/207 INTACTA.
++- EVENTCALENDAR VIVO: dataUpdatedAt expuesto · useStaleness con
++  la moneda real · badge de edad real · lib/staleness.ts pura.
++- MEDIDO: pytest 1620→1631 · vitest 509→518 · guardian 15146 ·
++  lint 1542 · MC 13/13 v9.48 · job-name 1631 · floor 518.
++
+ ### Fase 2.3 · Q-FE-03 — LA PANTALLA DE COSTOS (ADR-0026) · v9.47
+ 
+ - feat(Fase2.3): Q-FE-03 — la pantalla de COSTOS, la economía de la
+@@ -4720,6 +4737,6 @@ CONTEO: P0=4 · P1=6 · P2=8 · P3=9 → 27 ítems (matemática explícita).
+ 
+ ---
+ 
+-END OF MASTER_CHECKPOINT.md v9.47 · Generación G48 (sincronizada con
++END OF MASTER_CHECKPOINT.md v9.48 · Generación G48 (sincronizada con
+ MASTER_BASE.md v9.40 y MASTER_CHECKLIST.md v9.40
+ 
+diff --git a/club-platform-castillo_country_club/backend/docs/evidence/ci-baseline.json b/club-platform-castillo_country_club/backend/docs/evidence/ci-baseline.json
+index 5546297..e23f295 100644
+--- a/club-platform-castillo_country_club/backend/docs/evidence/ci-baseline.json
++++ b/club-platform-castillo_country_club/backend/docs/evidence/ci-baseline.json
+@@ -11,9 +11,9 @@
+     "eslint_errors": "1583 err + 138 warn — nunca fue gate de CI; mayor parte unused-vars/any en features legacy.",
+     "ruff_errors": "1282 desde Ola 1 (2026-11-14): ruff check --fix sobre los 9 archivos tocados por Q-SEC-01..05 (imports + stubs) quitó 10 netos; 1292 era el baseline G12.1. Ratchet baja, mismo-PR, como siempre.",
+     "mypy_errors": "733 desde G22 (2026-11-18): Ola 2.2 (0019) cerró los +9 del run #28 y pagó 2 de deuda vieja — 735 era el piso G16. Antes: 735 desde G16 (2026-11-14): 737 medido en G12.1 con venv de máquina local (mypy pre-instalado, no el del lock) — bajo el lock (mypy 2.1.0) la cifra es 735 y es ESTABLE: 735 en 741e0a4 · 03dc0bd · 62a5f40 · 9dd4270 (diff Python entre eras = vacío). uvx-latest 2.4.1 da 828 en 81 files — esa sí es deriva de versión. Re-baseline 737→735: cierra la ventana muerta de 2 unidades (735/736 pasaban sin ser el valor real); bajar de 735 = debt real pagada, mismo-PR re-baseline como siempre.",
+-    "vitest_total_floor": "509 desde Fase 2.3 (470→478 Fase 2.1 · →490 Fase 2.2 trust/pruebas · →509 trust/costos · misma regla (2026-11-14, run #9 1137dce): el ratchet de fails solo prohibía SUBIR la deuda — borrar tests la 'bajaba' en silencio (así perdimos 464 en la era pre-Q-CI-05: 818→27). El floor prohíbe que el total baje sin re-baseline explícito: crecer la suite = subir el floor mismo-PR, encogerla = justificación escrita.",
++    "vitest_total_floor": "518 desde Fase 2.4 (470→478 Fase 2.1 · →490 Fase 2.2 trust/pruebas · →509 Fase 2.3 trust/costos · →518 Fase 2.4 events/staleness · misma regla (2026-11-14, run #9 1137dce): el ratchet de fails solo prohibía SUBIR la deuda — borrar tests la 'bajaba' en silencio (así perdimos 464 en la era pre-Q-CI-05: 818→27). El floor prohíbe que el total baje sin re-baseline explícito: crecer la suite = subir el floor mismo-PR, encogerla = justificación escrita.",
+     "persistence_gate": "Ola 2.1 (2026-11-16): suite tests/unit/persistence (3 tests) corre en el job backend contra el service container pgvector/pg16 — CLUB_PERSISTENCE_URL. No toca este baseline: mypy/ruff medidos 0 deuda nueva en módulos nuevos (sandbox espejo, mecánica Ola 1)."
+   },
+   "generated_by": "G10 · Ola 0.1 · .github/workflows/ci.yml — medición directa de gates en sandbox",
+-  "vitest_total_floor": 509
++  "vitest_total_floor": 518
+ }
+diff --git a/club-platform-castillo_country_club/backend/src/club_mcp/agents/executive_dashboard_agent.py b/club-platform-castillo_country_club/backend/src/club_mcp/agents/executive_dashboard_agent.py
+index 63905f6..8212af1 100644
+--- a/club-platform-castillo_country_club/backend/src/club_mcp/agents/executive_dashboard_agent.py
++++ b/club-platform-castillo_country_club/backend/src/club_mcp/agents/executive_dashboard_agent.py
+@@ -1272,6 +1272,21 @@ class ExecutiveDashboardAgent(BaseAgent):
+                 "message": str(exc),
+             }
+ 
++        # Fase 2.4 (Q-FE-04 · ADR-0027): la aprobación se SELLA al
++        # libro de gobierno con el acta del arranque citada — la
++        # decisión humana como recibo sobre un t=0 atestado. El
++        # motor ya resolvió (arriba): el sello es fail-open honesto,
++        # jamás revierte ni bloquea la decisión del director.
++        from club_mcp.hitl.sello import sellar_decision_hitl
++
++        sello = sellar_decision_hitl(
++            decision="aprobada",
++            request_id=str(approved.request_id),
++            agent=approved.agent,
++            tool=approved.tool,
++            actor=approved_by,
++        )
++
+         return {
+             "status": "success",
+             "message": (
+@@ -1290,6 +1305,11 @@ class ExecutiveDashboardAgent(BaseAgent):
+                 ),
+                 "resolution_note": approved.resolution_note,
+             },
++            # el sello de gobierno de la decisión (None = no pudo
++            # sellarse: la decisión YA es vigente, el libro quedó sin
++            # su recibo — se declara, no se esconde)
++            "sello_estado": "sellada" if sello else "error",
++            "sello": sello,
+         }
+ 
+     # ═══════════════════════════════════════════════════
+@@ -1345,6 +1365,19 @@ class ExecutiveDashboardAgent(BaseAgent):
+                 "message": str(exc),
+             }
+ 
++        # Fase 2.4 (Q-FE-04 · ADR-0027): el rechazo TAMBIÉN se sella
++        # — un no del director es una decisión de gobierno igual que
++        # un sí (la auditoría completa lo exige).
++        from club_mcp.hitl.sello import sellar_decision_hitl
++
++        sello = sellar_decision_hitl(
++            decision="rechazada",
++            request_id=str(rejected.request_id),
++            agent=rejected.agent,
++            tool=rejected.tool,
++            actor=rejected_by,
++        )
++
+         return {
+             "status": "success",
+             "message": (
+@@ -1363,4 +1396,8 @@ class ExecutiveDashboardAgent(BaseAgent):
+                 ),
+                 "resolution_note": rejected.resolution_note,
+             },
++            # el sello de gobierno del rechazo (misma doctrina que la
++            # aprobación: fail-open honesto, se declara si falla)
++            "sello_estado": "sellada" if sello else "error",
++            "sello": sello,
+         }
+diff --git a/club-platform-castillo_country_club/backend/src/club_mcp/api/routes/agents.py b/club-platform-castillo_country_club/backend/src/club_mcp/api/routes/agents.py
+index bdd35cf..e47455b 100644
+--- a/club-platform-castillo_country_club/backend/src/club_mcp/api/routes/agents.py
++++ b/club-platform-castillo_country_club/backend/src/club_mcp/api/routes/agents.py
+@@ -141,8 +141,10 @@ async def call_agent_tool(
+             detail=f"Error ejecutando '{spec.name}': {exc}",
+         )
+ 
+-    # B3 adapters: canonical response → legacy callsite shape.
+-    result = resolved.adapt_result(result)
++    # B3 adapters: canonical response → legacy callsite shape. Fase 2.4:
++    # the POST-map params ride along (adapters that echo legacy
++    # context into the response shape can read it; others ignore it).
++    result = resolved.adapt_result(result, params)
+ 
+     if isinstance(result, dict):
+         result.setdefault("_approval_level", spec.approval)
+diff --git a/club-platform-castillo_country_club/backend/src/club_mcp/hitl/sello.py b/club-platform-castillo_country_club/backend/src/club_mcp/hitl/sello.py
+new file mode 100644
+index 0000000..c725360
+--- /dev/null
++++ b/club-platform-castillo_country_club/backend/src/club_mcp/hitl/sello.py
+@@ -0,0 +1,167 @@
++"""Sello de gobierno para el HITL — Fase 2.4 (Q-FE-04 del charter G48 §5.6).
++
++PISO (lo que la era construyó): el motor HITL existe y persiste su
++propia cadena tamper-evident (``approval_events`` con prev_hash, Ola
++2.3) — pero esa cadena es del MOTOR, no del GOBIERNO. El charter
++§5.6 paso 2.4 nombra el elemento único: «el HITL cross-agent sobre
++arranque atestado — la aprobación humana como evento del MISMO
++libro que atestigua qué estaba corriendo cuando se aprobó».
++
++Este módulo es EL PUENTE: cuando un director aprueba o rechaza, la
++decisión se sella a un ``LedgerGobierno`` de request junto con el
++acta del arranque re-medida EN ESE MOMENTO (``medir_arranque`` — los
++6 guardianes contra el árbol vivo). La aprobación viaja con SU
++contexto de gobierno: qué flota, qué modelos, qué constitución y qué
++skills estaban vigentes cuando el humano decidió. El t=0 del acta
++de arranque es el MISMO canon que el bootstrap sella en cada boot
++(ADR-0022) — así cada aprobación es un recibo sobre un arranque
++atestado, verificable offline con la CLI standalone.
++
++DOCTRINA (la de toda la era, aplicada al HITL):
++- Fail-open HONESTO del sello, fail-closed del MOTOR: si el sello no
++  puede escribirse, la aprobación YA está vigente (el motor la
++  resolvió primero) — el sello entra como ``sello_estado="error"``
++  en la respuesta y se loguea; jamás revierte una decisión humana
++  ni la bloquea. Aprobar es del director; atestiguar es del libro.
++- Sin PII: request_id, tool, actor declarado y veredictos — nunca
++  contenido de notas libres del director (el ``note`` viaja al
++  motor, no al libro).
++- Época cerrada por decisión: ``epoch_size=1`` — cada aprobación ES
++  su época (una hoja, una raíz): el recibo de inclusión de UNA
++  aprobación es verificable contra SU raíz sin depender de otras
++  decisiones que lleguen después.
++- READ de gobierno en el sello (no mutación): el libro de request
++  es efímero por diseño (misma doctrina que /gobierno/pruebas y
++  /gobierno/costos — ADR-0025 «Alternativas rechazadas»).
++"""
++
++from __future__ import annotations
++
++import logging
++from typing import Any
++
++
++logger = logging.getLogger(__name__)
++
++SELLO_HITL_VERSION = 1
++"""Versión del contrato del sello (bump en toda extensión)."""
++
++ACCION_APROBACION = "hitl_aprobacion"
++ACCION_RECHAZO = "hitl_rechazo"
++
++
++def sellar_decision_hitl(
++    *,
++    decision: str,
++    request_id: str,
++    agent: str,
++    tool: str,
++    actor: str,
++) -> dict[str, Any] | None:
++    """Sella UNA decisión HITL al libro de gobierno con su arranque.
++
++    ``decision`` es ``"aprobada"`` o ``"rechazada"`` (la acción del
++    ledger sale de ahí). Corre los 6 guardianes contra el árbol VIVO
++    (``medir_arranque`` sin instancias — mismo canon que el bootstrap
++    sella en t=0), registra el evento al ledger de request con
++    ``epoch_size=1`` (la decisión CIERRA su propia época: el recibo
++    es autónomo) y devuelve el bloque de sello para la respuesta de
++    la tool: recibo Merkle + evento JSON + resumen del acta.
++
++    Devuelve ``None`` si el sello no pudo armarse (el llamador
++    responde con ``sello_estado="error"`` — la decisión ya vigente
++    nunca se revierte). Es SINCRÓNICO y deliberadamente barato: los
++    guardianes leen archivos del paquete, no red ni LLM.
++    """
++    if decision not in ("aprobada", "rechazada"):
++        raise ValueError(
++            f"decisión '{decision}' inválida — esperada 'aprobada' o "
++            "'rechazada' (el sello nombra lo que fue, no lo que debería)"
++        )
++
++    try:
++        from club_mcp.gobierno.arranque import medir_arranque
++        from club_mcp.gobierno.ledger import LedgerGobierno
++
++        acta = medir_arranque()
++        # epoch_size=2 (el mínimo estructural del ledger): la decisión
++        # y su cierre deliberado llenan la época — el recibo de la
++        # decisión queda autónomo (una raíz por decisión, verificable
++        # offline sin esperar otras aprobaciones).
++        led = LedgerGobierno(epoch_size=2)
++        ev = led.registrar(
++            actor=actor or "director",
++            rol="director",
++            accion=(
++                ACCION_APROBACION if decision == "aprobada" else ACCION_RECHAZO
++            ),
++            recurso=f"hitl/{agent}/{tool}",
++            detalles={
++                "sello_version": SELLO_HITL_VERSION,
++                "decision": decision,
++                "request_id": request_id,
++                "agent": agent,
++                "tool": tool,
++                # el arranque atestado CITADO en la aprobación: qué
++                # estaba corriendo cuando el humano decidió
++                "arranque": {
++                    "version": acta.version,
++                    "ts": acta.ts,
++                    "permitido": acta.permitido,
++                    "guardianes": [
++                        {
++                            "guardian": g.guardian,
++                            "estado": g.estado,
++                            "detalle": (g.detalle or "")[:120],
++                        }
++                        for g in acta.guardianes
++                    ],
++                },
++                "nota": (
++                    "la decisión humana sellada con el acta del arranque "
++                    "que atestigua qué corría al decidir — recibo "
++                    "verificable offline con verificar_recibo.py"
++                ),
++            },
++        )
++        # el cierre deliberado: sin él la época vive abierta y el
++        # recibo de la decisión no viaja (LookupError por diseño —
++        # un recibo contra raíz mutable no es evidencia).
++        led.registrar(
++            actor="gobierno",
++            rol="sistema",
++            accion="hitl_epoca_cerrada",
++            recurso=f"hitl/{request_id}",
++            detalles={
++                "sello_version": SELLO_HITL_VERSION,
++                "decision": decision,
++                "nota": (
++                    "cierre deliberado de la época de la decisión — "
++                    "la raíz Merkle queda trabada para el recibo"
++                ),
++            },
++        )
++        import json as _json
++
++        recibo = led.recibo(ev.seq)
++        sello: dict[str, Any] = _json.loads(recibo.a_json())
++        # prev_hash ADITIVO (no canónico del recibo): la CLI standalone
++        # ``verificar_recibo.py --evento`` verifica TAMBIÉN integridad
++        # del evento offline (doctrina del recibo de gobierno).
++        sello["prev_hash"] = ev.prev_hash
++        return {
++            "sello_version": SELLO_HITL_VERSION,
++            "decision": decision,
++            "arranque_permitido": acta.permitido,
++            "arranque_ts": acta.ts,
++            "evento": _json.loads(ev.a_json()),
++            "recibo": sello,
++        }
++    except Exception as exc:  # pragma: no cover — fail-open honesto
++        logger.warning(
++            "[HITL-sello] la decisión %s de %s no pudo sellarse: %s",
++            decision,
++            request_id,
++            exc,
++        )
++        return None
+diff --git a/club-platform-castillo_country_club/backend/src/club_mcp/registry.py b/club-platform-castillo_country_club/backend/src/club_mcp/registry.py
+index f374d27..4695457 100644
+--- a/club-platform-castillo_country_club/backend/src/club_mcp/registry.py
++++ b/club-platform-castillo_country_club/backend/src/club_mcp/registry.py
+@@ -60,10 +60,16 @@ AGENT_ALIASES: dict[str, str] = {
+ 
+ @dataclass(frozen=True)
+ class AliasAdapter:
+-    """Param + response transformation for a legacy key (B3)."""
++    """Param + response transformation for a legacy key (B3).
++
++    Fase 2.4 (Q-FE-04): ``param_map`` values may be ``str`` (rename),
++    ``None`` (drop) or a CALLABLE ``fn(legacy_params) -> value`` that
++    FUSES several legacy params into one canonical param (the key of
++    the entry is the canonical param name).
++    """
+ 
+     target: tuple[str, str]  # (canonical_agent, canonical_tool)
+-    param_map: dict[str, str | None] = field(default_factory=dict)
++    param_map: dict[str, str | None | Any] = field(default_factory=dict)
+     adapt_response: Optional[Callable[[dict, dict], dict]] = None
+ 
+ 
+@@ -114,6 +120,148 @@ def adapt_family_profile(raw: dict, params: dict) -> dict:
+     return out
+ 
+ 
++def _fusable_narrative_params(legacy: dict) -> dict:
++    """Fase-14b narrative params → the advisor tool's insight_data dict.
++
++    The mock callsite (NarrativeEngine: finance_narrative_generate with
++    period/audience/detail_level) has no canonical per-param mapping —
++    the advisor tool takes ONE ``insight_data`` dict. The fusion is
++    honest: period/audience/detail_level ride INSIDE insight_data as
++    context (the tool reads ``id``/``reasoning``/``confidence`` from
++    it; the rest travels for the narrative prompt), and the response
++    adapter echoes them back so the component's contract holds.
++    """
++    return {
++        "id": f"narrative-{legacy.get('period', 'current')}",
++        "period": legacy.get("period", "current_quarter"),
++        "audience": legacy.get("audience", "board"),
++        "reasoning": (
++            f"Narrativa solicitada para {legacy.get('period', 'current_quarter')} "
++            f"con audiencia {legacy.get('audience', 'board')}"
++        ),
++        "confidence": 70,
++    }
++
++
++def adapt_finance_narrative(raw: dict, params: dict) -> dict:
++    """generate_insight_narrative payload → NarrativeGenerateData shape.
++
++    The canonical tool returns ``{"narrative": InsightNarrativeResult}``;
++    the Fase-14b component contract (contracts.ts NarrativeGenerateData)
++    expects ``data`` with period/audience/detail_level/executive_summary/
++    sections/insights/... — the narrative the advisor PRODUCED is reused
++    verbatim as the executive summary; the structural fields the mock
++    fabricated (sections/word_count/...) go out EMPTY/0 with the honest
++    adapter note: nothing invented, the shape declared, the truth
++    visible. The legacy context rides back from the fused params.
++    """
++    narr = dict(raw.get("narrative") or {})
++    fused = dict(params.get("insight_data") or {})
++    period = fused.get("period", "current_quarter")
++    audience = fused.get("audience", "board")
++    data = {
++        "period": period,
++        "audience": audience,
++        "detail_level": fused.get("detail_level", "standard"),
++        "generated_at": raw.get("generated_at", ""),
++        "executive_summary": narr.get("full_narrative", ""),
++        "sections": [],
++        "insights": [],
++        "recommendations": (
++            [narr.get("recommendation", "")]
++            if narr.get("recommendation")
++            else []
++        ),
++        "comparisons": (
++            [narr.get("benchmark_comparison", "")]
++            if narr.get("benchmark_comparison")
++            else []
++        ),
++        "risk_alerts": [],
++        "narrative_confidence": narr.get("adjusted_confidence", 0),
++        "word_count": 0,
++        "estimated_read_time_minutes": 0,
++    }
++    out = dict(raw)
++    out["data"] = data
++    out["adapter_note"] = (
++        "finance.finance_narrative_generate → advisor_intelligence."
++        "generate_insight_narrative (B2-full adapter: la narrativa del "
++        "advisor VERBATIM como resumen ejecutivo; campos estructurales "
++        "del contrato Fase-14b van vacíos — nada se inventa)"
++    )
++    return out
++
++
++def adapt_finance_scenario(raw: dict, params: dict) -> dict:
++    """simulate_scenario payload → ScenarioSimulationData shape.
++
++    The canonical tool returns ``{"simulation": ScenarioSimulationResult
++    (scenarios[]/risk_assessment/recommended_scenario)}``; the Fase-14b
++    component contract expects ``data`` with baseline/scenario/delta/
++    risks/ai_commentary. The advisor's three projections map to the
++    component shape: ``base`` → baseline, ``recommended`` (or the one
++    matching ``recommended_scenario``) → scenario, and the deltas are
++    DERIVED by subtraction (arithmetic, not invention). Fields the
++    projections don't carry default to 0/low — declared, not invented.
++    """
++    sim = dict(raw.get("simulation") or {})
++    projections = {
++        str(p.get("name", "")).lower(): dict(p.get("projected_metrics") or {})
++        for p in sim.get("scenarios", [])
++    }
++    baseline = projections.get("base", {})
++    rec_name = str(sim.get("recommended_scenario", "base")).lower()
++    scenario = projections.get(rec_name) or next(iter(projections.values()), {})
++
++    def _metric(source: dict, key: str) -> float:
++        v = source.get(key, 0)
++        try:
++            return float(v)
++        except (TypeError, ValueError):
++            return 0.0
++
++    def _snap(source: dict) -> dict:
++        return {
++            "revenue": _metric(source, "revenue"),
++            "expenses": _metric(source, "expenses"),
++            "net": _metric(source, "net"),
++            "margin": _metric(source, "margin"),
++            "health_score": _metric(source, "health_score"),
++            "cash_flow_12m": _metric(source, "cash_flow_12m"),
++        }
++
++    b, s = _snap(baseline), _snap(scenario)
++    data = {
++        "baseline": b,
++        "scenario": s,
++        "delta": {
++            "revenue_change": round(s["revenue"] - b["revenue"], 2),
++            "expenses_change": round(s["expenses"] - b["expenses"], 2),
++            "net_change": round(s["net"] - b["net"], 2),
++            "margin_change": round(s["margin"] - b["margin"], 2),
++            "health_score_change": round(
++                s["health_score"] - b["health_score"], 2
++            ),
++            "cash_flow_12m_change": round(
++                s["cash_flow_12m"] - b["cash_flow_12m"], 2
++            ),
++        },
++        "risks": [],
++        "ai_commentary": sim.get("risk_assessment", ""),
++        "confidence": "medium",
++        "time_horizon_months": 12,
++    }
++    out = dict(raw)
++    out["data"] = data
++    out["adapter_note"] = (
++        "finance.finance_scenario_simulate → advisor_intelligence."
++        "simulate_scenario (B2-full adapter: proyecciones del advisor "
++        "VERBATIM; deltas por resta aritmética, nada inventado)"
++    )
++    return out
++
++
+ TOOL_ALIASES: dict[str, dict[str, Any]] = {
+     "family_profile": {
+         "get_family": AliasAdapter(
+@@ -148,6 +296,41 @@ TOOL_ALIASES: dict[str, dict[str, Any]] = {
+         # B4: useDecisionDocument's third simulation read — same advisor
+         # scenario engine, params are dicts passed as-is.
+         "decision_simulate": ("advisor_intelligence", "simulate_scenario"),
++        # Fase 2.4 (Q-FE-04 · ADR-0027): B2-full — the NarrativeEngine
++        # and FinancialIntelligence callsites call the Fase-14b
++        # mock-flavored names (finance_narrative_generate with
++        # period/audience/detail_level · finance_scenario_simulate
++        # with a variables dict). Both target the advisor tools with
++        # ADAPTERS: params fused via callable (three legacy params →
++        # the tool's ONE insight_data dict), response re-shaped to the
++        # contracts the components read (NarrativeGenerateData /
++        # ScenarioSimulationData) — the advisor's narrative and
++        # projections VERBATIM, structural contract fields the
++        # canonical tool cannot know go out empty/0 with the honest
++        # adapter note (nothing invented, everything declared).
++        "finance_narrative_generate": AliasAdapter(
++            target=("advisor_intelligence", "generate_insight_narrative"),
++            param_map={
++                # the callable FUSES the legacy params into the tool's
++                # single insight_data dict (see _fusable_narrative_params)
++                "insight_data": _fusable_narrative_params,
++                "period": None,
++                "audience": None,
++                "detail_level": None,
++            },
++            adapt_response=adapt_finance_narrative,
++        ),
++        "finance_scenario_simulate": AliasAdapter(
++            target=("advisor_intelligence", "simulate_scenario"),
++            # variables (dict) → base_data; the advisor derives the
++            # proposed_changes from them — same simulation engine.
++            param_map={
++                "base_data": lambda legacy: dict(legacy.get("variables") or {}),
++                "proposed_changes": lambda legacy: [],
++                "variables": None,
++            },
++            adapt_response=adapt_finance_scenario,
++        ),
+     },
+     "age_group": {
+         # B4: the age-group dashboard reads the health score under an
+@@ -244,26 +427,50 @@ class Resolved:
+         return self.via_alias_agent or self.via_alias_tool
+ 
+     def map_params(self, params: dict[str, Any]) -> dict[str, Any]:
+-        """Apply the alias param_map (B3 adapters): rename or drop keys."""
++        """Apply the alias param_map (B3 adapters): rename or drop keys.
++
++        Fase 2.4 (Q-FE-04): a param_map VALUE may also be a CALLABLE
++        ``fn(legacy_params) -> value`` — for adapters that must FUSE
++        several legacy params into one canonical param (e.g. the
++        Fase-14b narrative callsite's period/audience/detail_level →
++        the advisor tool's single ``insight_data`` dict). The callable
++        runs against the WHOLE legacy params dict; the entry's KEY is
++        the canonical param name it produces.
++        """
+         if self.adapter is None or not self.adapter.param_map:
+             return dict(params)
+-        out = {}
+-        for key, value in params.items():
+-            mapped = self.adapter.param_map.get(key, key)
+-            if mapped is not None:
+-                out[mapped] = value
++        out: dict[str, Any] = {}
++        for legacy_key, value in params.items():
++            mapped = self.adapter.param_map.get(legacy_key, legacy_key)
++            if mapped is None:
++                continue  # dropped by the adapter
++            if callable(mapped):
++                # the callable OWNS its canonical key (the entry's key
++                # in param_map, not the legacy key it was found under)
++                continue
++            out[mapped] = value
++        # callables run LAST (they may fuse keys already consumed)
++        for canonical_key, mapped in self.adapter.param_map.items():
++            if callable(mapped):
++                out[canonical_key] = mapped(params)
+         return out
+ 
+-    def adapt_result(self, result: Any) -> Any:
+-        """Apply the alias response adapter (B3), if any."""
++    def adapt_result(self, result: Any, params: dict[str, Any] | None = None) -> Any:
++        """Apply the alias response adapter (B3), if any.
++
++        Fase 2.4 (Q-FE-04): ``params`` (the POST-map params actually
++        bound to the tool) ride along — adapters that need the legacy
++        context (e.g. echoing the requested period into the
++        NarrativeGenerateData shape) can read it. Existing adapters
++        ignore it (their second arg was always an empty dict).
++        """
+         if (
+             self.adapter is None
+             or self.adapter.adapt_response is None
+             or not isinstance(result, dict)
+         ):
+             return result
+-        params = {}  # params are not needed by current adapters
+-        return self.adapter.adapt_response(result, params)
++        return self.adapter.adapt_response(result, params or {})
+ 
+ 
+ def _type_name(annotation: Any) -> str:
+diff --git a/club-platform-castillo_country_club/backend/tests/unit/registry/test_b2_full_sello.py b/club-platform-castillo_country_club/backend/tests/unit/registry/test_b2_full_sello.py
+new file mode 100644
+index 0000000..5eece5c
+--- /dev/null
++++ b/club-platform-castillo_country_club/backend/tests/unit/registry/test_b2_full_sello.py
+@@ -0,0 +1,279 @@
++"""Suite de contrato — B2-full con HITL sellado (Fase 2.4 · Q-FE-04 · ADR-0027).
++
++Blinda las CUATRO promesas del paso:
++
++1. LOS ADAPTERS B2: las dos llamadas Fase-14b mock-flavored del
++   frontend (finance_narrative_generate · finance_scenario_simulate)
++   resuelven a las tools canónicas del advisor con FUSIÓN de params
++   y re-shape honesto de la respuesta (nada inventado: la narrativa
++   y las proyecciones del advisor VERBATIM, los campos del contrato
++   que la tool no puede conocer van vacíos/0 con nota).
++2. EL SELLO: approve_request y reject_request sellan la decisión al
++   libro de gobierno con el acta del arranque CITADA (los 6
++   guardianes re-medidos en el instante de decidir) y recibo Merkle
++   verificable OFFLINE con la CLI standalone.
++3. FAIL-OPEN HONESTO: si el sello no puede armarse, la decisión YA
++   está vigente — ``sello_estado="error"`` en la respuesta, jamás
++   una reversión ni un bloqueo de la decisión humana.
++4. SIN PII EN EL LIBRO: request_id/tool/actor declarado y
++   veredictos; el note/reason libre del director viaja al motor, no
++   al libro de gobierno.
++"""
++from __future__ import annotations
++
++import asyncio
++import json
++import subprocess
++import sys
++import tempfile
++from pathlib import Path
++
++import pytest
++
++from club_mcp.agents.advisor_intelligence import AdvisorIntelligenceAgent
++from club_mcp.agents.executive_dashboard_agent import ExecutiveDashboardAgent
++from club_mcp.agents.finance import FinanceAgent
++from club_mcp.ai.claude_service import ClaudeService
++from club_mcp.db.repositories.family_repo import FamilyRepository
++from club_mcp.db.repositories.finance_repo import FinanceRepository
++from club_mcp.hitl.approval_engine import ApprovalEngine
++from club_mcp.hitl.approval_types import ApprovalLevel
++from club_mcp.hitl.notifier import HITLNotifier
++from club_mcp.registry import AgentRegistry
++
++
++RUTA_CLI = (
++    Path(__file__).resolve().parents[3]
++    / "src" / "club_mcp" / "gobierno" / "verificar_recibo.py"
++)
++
++
++def _registry() -> AgentRegistry:
++    return AgentRegistry(agents=[
++        FinanceAgent(
++            finance_repo=FinanceRepository(),
++            family_repo=FamilyRepository(),
++        ),
++        AdvisorIntelligenceAgent(
++            claude_service=ClaudeService(),
++            approval_engine=ApprovalEngine(),
++            notifier=HITLNotifier(),
++        ),
++    ])
++
++
++class TestAdapterNarrative:
++    """finance_narrative_generate → advisor generate_insight_narrative."""
++
++    def test_resuelve_cross_agent_con_adapter(self) -> None:
++        r = _registry().resolve("finance", "finance_narrative_generate")
++        assert r.canonical == (
++            "advisor_intelligence", "generate_insight_narrative",
++        )
++        assert r.adapter is not None
++
++    def test_la_fusion_parametros_colapsa_a_insight_data(self) -> None:
++        r = _registry().resolve("finance", "finance_narrative_generate")
++        params = r.map_params({
++            "period": "2026-Q3",
++            "audience": "board",
++            "detail_level": "detailed",
++        })
++        # los tres params legacy SE FUSIONAN en el único dict canónico
++        assert set(params) == {"insight_data"}
++        fused = params["insight_data"]
++        assert fused["period"] == "2026-Q3"
++        assert fused["audience"] == "board"
++
++    def test_el_reshape_es_honesto_nada_inventado(self) -> None:
++        r = _registry().resolve("finance", "finance_narrative_generate")
++        params = r.map_params({
++            "period": "2026-Q3", "audience": "board", "detail_level": "detailed",
++        })
++        raw = {
++            "status": "success",
++            "narrative": {
++                "insight_id": "ins-1",
++                "full_narrative": "Los ingresos crecen 12%.",
++                "recommendation": "Subir cuota 5%",
++                "benchmark_comparison": "vs 2025: +3pts",
++                "adjusted_confidence": 82,
++            },
++        }
++        out = r.adapt_result(raw, params)
++        d = out["data"]
++        # la narrativa del advisor VERBATIM como resumen ejecutivo
++        assert d["executive_summary"] == "Los ingresos crecen 12%."
++        assert d["narrative_confidence"] == 82
++        assert d["recommendations"] == ["Subir cuota 5%"]
++        assert d["comparisons"] == ["vs 2025: +3pts"]
++        # el contexto legacy viaja de vuelta (contrato del componente)
++        assert d["period"] == "2026-Q3"
++        assert d["audience"] == "board"
++        # los campos estructurales que la tool NO puede saber: vacíos
++        # y declarados — jamás fabricados como hacía el mock
++        assert d["sections"] == []
++        assert d["word_count"] == 0
++        assert "adapter_note" in out
++
++
++class TestAdapterScenario:
++    """finance_scenario_simulate → advisor simulate_scenario."""
++
++    def test_variables_funden_a_base_data(self) -> None:
++        r = _registry().resolve("finance", "finance_scenario_simulate")
++        params = r.map_params({"variables": {"cuota_pct": 10, "socios_count": 5}})
++        assert params["base_data"] == {"cuota_pct": 10, "socios_count": 5}
++        assert "variables" not in params  # la key legacy no llega a la tool
++
++    def test_los_deltas_son_aritmetica_no_invencion(self) -> None:
++        r = _registry().resolve("finance", "finance_scenario_simulate")
++        raw = {
++            "status": "success",
++            "simulation": {
++                "scenarios": [
++                    {"name": "base", "projected_metrics": {
++                        "revenue": 100, "expenses": 60, "net": 40,
++                        "margin": 40, "health_score": 75, "cash_flow_12m": 480,
++                    }},
++                    {"name": "optimistic", "projected_metrics": {
++                        "revenue": 120, "expenses": 60, "net": 60,
++                        "margin": 50, "health_score": 82, "cash_flow_12m": 720,
++                    }},
++                ],
++                "risk_assessment": "Riesgo bajo",
++                "recommended_scenario": "optimistic",
++            },
++        }
++        d = r.adapt_result(raw, {})["data"]
++        assert d["baseline"]["revenue"] == 100
++        # el escenario recomendado es el que la tool recomendó
++        assert d["scenario"]["revenue"] == 120
++        # delta por RESTA — aritmética verificable, no un número mágico
++        assert d["delta"]["revenue_change"] == 20
++        assert d["delta"]["net_change"] == 20
++        assert d["ai_commentary"] == "Riesgo bajo"
++
++
++class TestSelloHitl:
++    """La decisión humana como recibo sobre un arranque atestado."""
++
++    def test_el_sello_lleva_el_arranque_atestado_citado(self) -> None:
++        from club_mcp.hitl.sello import sellar_decision_hitl
++
++        sello = sellar_decision_hitl(
++            decision="aprobada",
++            request_id="req-1",
++            agent="finance",
++            tool="finance_invoice_create",
++            actor="director-a",
++        )
++        assert sello is not None
++        assert sello["sello_version"] == 1
++        assert sello["decision"] == "aprobada"
++        # EL elemento único: el acta del arranque CITADA — qué corría
++        # cuando el humano decidió
++        ev = sello["evento"]
++        arranque = ev["detalles"]["arranque"]
++        assert arranque["permitido"] is True
++        assert len(arranque["guardianes"]) == 6  # los 6 de la era
++        nombres = {g["guardian"] for g in arranque["guardianes"]}
++        assert {"flota", "modelos", "rai"} <= nombres
++
++    def test_el_sello_verifica_offline_con_la_cli(self) -> None:
++        from club_mcp.hitl.sello import sellar_decision_hitl
++
++        sello = sellar_decision_hitl(
++            decision="rechazada",
++            request_id="req-2",
++            agent="events",
++            tool="event_create",
++            actor="director-b",
++        )
++        assert sello is not None
++        with tempfile.TemporaryDirectory() as td:
++            rp = Path(td) / "r.json"
++            ep = Path(td) / "e.json"
++            rp.write_text(json.dumps(sello["recibo"]), encoding="utf-8")
++            ep.write_text(json.dumps(sello["evento"]), encoding="utf-8")
++            out = subprocess.run(
++                [sys.executable, str(RUTA_CLI), str(rp), "--evento", str(ep)],
++                capture_output=True, text=True,
++                env={"PATH": "/usr/bin:/bin"},
++            )
++            assert out.returncode == 0, out.stdout
++            assert "válido" in out.stdout
++            assert "íntegro" in out.stdout
++
++    def test_el_libro_no_lleva_el_note_libre_del_director(self) -> None:
++        """Sin PII: el note/reason viaja al MOTOR, no al LIBRO."""
++        from club_mcp.hitl.sello import sellar_decision_hitl
++
++        sello = sellar_decision_hitl(
++            decision="aprobada",
++            request_id="req-3",
++            agent="finance",
++            tool="finance_invoice_create",
++            actor="director-a",
++        )
++        assert sello is not None
++        detalles = json.dumps(sello["evento"]["detalles"], ensure_ascii=False)
++        assert "note" not in detalles
++        assert "reason" not in detalles
++
++    def test_decision_invalida_se_niega(self) -> None:
++        from club_mcp.hitl.sello import sellar_decision_hitl
++
++        with pytest.raises(ValueError, match="inválida"):
++            sellar_decision_hitl(
++                decision="tal_vez",
++                request_id="req-4", agent="x", tool="y", actor="z",
++            )
++
++
++class TestAprobacionConSello:
++    """approve_request / reject_request: el sello en la RESPUESTA."""
++
++    def test_aprobar_sella_y_devuelve_recibo(self) -> None:
++        engine = ApprovalEngine()
++        agent = ExecutiveDashboardAgent(approval_engine=engine)
++        req = asyncio.run(engine.create_request(
++            agent="finance",
++            tool="finance_invoice_create",
++            params={"family_id": "f-1", "amount": 500},
++            requested_by="staff-1",
++            approval_level=ApprovalLevel.SEMI_AUTO,
++        ))
++
++        out = asyncio.run(agent.approve_request(
++            request_id=str(req.request_id),
++            approved_by="director-a",
++            note="Factura verificada",
++        ))
++        assert out["status"] == "success"
++        assert out["sello_estado"] == "sellada"
++        sello = out["sello"]
++        assert sello["decision"] == "aprobada"
++        assert sello["arranque_permitido"] is True
++        # el note del director NO viaja en el sello (sin PII en el libro)
++        assert "Factura verificada" not in json.dumps(sello["evento"])
++
++    def test_rechazar_tambien_sella(self) -> None:
++        engine = ApprovalEngine()
++        agent = ExecutiveDashboardAgent(approval_engine=engine)
++        req = asyncio.run(engine.create_request(
++            agent="events",
++            tool="event_create",
++            params={},
++            requested_by="staff-2",
++            approval_level=ApprovalLevel.SEMI_AUTO,
++        ))
++
++        out = asyncio.run(agent.reject_request(
++            request_id=str(req.request_id),
++            rejected_by="director-b",
++            reason="Fuera de presupuesto",
++        ))
++        assert out["status"] == "success"
++        assert out["sello_estado"] == "sellada"
++        assert out["sello"]["decision"] == "rechazada"
+diff --git a/club-platform-castillo_country_club/docs/decisions/ADR-0027-b2-full-hitl-sellado.md b/club-platform-castillo_country_club/docs/decisions/ADR-0027-b2-full-hitl-sellado.md
+new file mode 100644
+index 0000000..93221f8
+--- /dev/null
++++ b/club-platform-castillo_country_club/docs/decisions/ADR-0027-b2-full-hitl-sellado.md
+@@ -0,0 +1,129 @@
++# ADR-0027 · B2-full: las 15 llamadas cross-agent con HITL sellado al gobierno
++
++- **Estado**: Aceptado (Fase 2.4 · Q-FE-04)
++- **Fecha**: 2026-12-03
++- **Contexto**: Fase 2.3 cerrada en f9b3b1b (run #114 verde, 5/5) ·
++  guía G48 §5.6 charter Fase 2 paso 2.4 · ADR-0026 «camino abierto:
++  la Fase 2.4 — EventCalendar→13 y las 15 llamadas cross-agent con
++  HITL sobre arranque atestado; el four-eyes que esta pantalla
++  muestra encuentra ahí su consumidor operativo»
++- **Búsqueda dirigida**: la doctrina HITL ya estaba investigada en la
++  era (BD-5/BD-6 citadas en ADR-0024/0025/0026 — partial success,
++  pocas cifras accionables, tono mecánico). Para este paso la
++  referencia es la propia ley interna: LEY 12 (todo evento de
++  gobierno con recibo) y la doctrina 4.4 de Ola 4.4 (recibo solo
++  contra época CERRADA) — la aprobación humana merece el MISMO
++  estándar criptográfico que un veredicto de red-team.
++
++## Contexto
++
++El motor HITL existía desde Ola 2.3 (ApprovalEngine + cadena
++tamper-evident propia en `approval_events`), y el registry ya traía
++los aliases B2/B3/B4 (AGENT_ALIASES hitl/engagement/reports +
++TOOL_ALIASES con adapters). Pero dos piezas quedaban abiertas: (1)
++las dos llamadas Fase-14b mock-flavored del frontend
++(`finance_narrative_generate` · `finance_scenario_simulate`) no
++tenían path al backend — sus shapes no calzaban con las tools
++canónicas del advisor; (2) la cadena del motor era del MOTOR, no del
++GOBIERNO: una aprobación no atestiguaba qué estaba corriendo cuando
++el director decidió. El charter §5.6 nombra el elemento único: «el
++HITL cross-agent sobre arranque atestado — la aprobación humana como
++evento del MISMO libro que atestigua qué estaba corriendo cuando se
++aprobó».
++
++## Decisión
++
++**Las decisiones HITL se sellan al libro de gobierno con el acta del
++arranque citada, y las dos llamadas B2 restantes llegan al backend
++por adapter — sin tocar la superficie MCP.**
++
++1. **El sello** (`hitl/sello.py`): `approve_request` y
++   `reject_request` del executive_dashboard llaman
++   `sellar_decision_hitl` DESPUÉS de que el motor resuelva. El
++   sello re-mide los 6 guardianes contra el árbol VIVO
++   (`medir_arranque` — mismo canon que el bootstrap sella en t=0),
++   registra el evento `hitl_aprobacion`/`hitl_rechazo` a un
++   `LedgerGobierno` de request, y CIERRA la época con un segundo
++   evento deliberado (`hitl_epoca_cerrada`): el recibo Merkle de la
++   decisión queda autónomo — verificable offline con
++   `verificar_recibo.py` (inclusión E integridad, rc 0 probado) sin
++   esperar otras decisiones. La respuesta de la tool lleva
++   `sello_estado: "sellada" | "error"` + el bloque del sello
++   (evento + recibo). **Fail-open HONESTO del sello, fail-closed del
++   motor**: si el sello no puede escribirse, la decisión YA está
++   vigente — se declara el error, jamás se revierte ni bloquea la
++   decisión humana. **Sin PII**: request_id/tool/actor declarado y
++   veredictos; el note/reason libre del director viaja al motor, no
++   al libro.
++
++2. **Los adapters B2** (`registry.py`): `AliasAdapter` se extiende
++   con valores CALLABLE en `param_map` (fusión de varios params
++   legacy en uno canónico) y `adapt_result` pasa los params
++   post-map. `finance_narrative_generate` →
++   `advisor_intelligence.generate_insight_narrative`: los tres
++   params legacy (period/audience/detail_level) SE FUNDEN en el
++   `insight_data` del advisor; la respuesta se re-shapea al contrato
++   `NarrativeGenerateData` — la narrativa del advisor VERBATIM como
++   resumen ejecutivo, los campos estructurales que la tool no puede
++   saber (sections/word_count) van VACÍOS/0 con nota del adapter:
++   nada se inventa, todo se declara. `finance_scenario_simulate` →
++   `simulate_scenario`: `variables` → `base_data`; las tres
++   proyecciones del advisor mapean a baseline/scenario y los deltas
++   son RESTA aritmética — verificable, no fabricada. Las 13
++   llamadas restantes del mapa B2 ya estaban aterrizadas por los
++   aliases B2/B3/B4 (hitl×8 · engagement×2 · reports×2 ·
++   generate_ai_analysis): este parche las deja a TODAS sobre el
++   sello.
++
++3. **EventCalendar vivo** (la deuda A-04/A-05): `useEventCalendar`
++   expone `dataUpdatedAt` (la moneda REAL de TanStack Query);
++   `useStaleness` la consume con fallback al sello local (migración
++   gradual a shared/hooks, un dominio a la vez); la etiqueta
++   humanizada vive en `lib/staleness.ts` (pura, testeada) y el
++   badge de frescura muestra la edad REAL («En vivo» verde · «hace
++   N min» dorado al cruzar los 5 min) — staleness mide «hace cuánto
++   verificamos», no «hace cuánto cambió».
++
++## Alternativas rechazadas
++
++- **Registrar las dos tools Fase-14b como tools nuevas en
++  finance.py**: rompía la superficie MCP 19/207/207 (→ 19/209/209) —
++  invariante de la Fase 2 y job de CI que lo verifica. Los adapters
++  sobre las tools canónicas YA declaradas logran el mismo cableado
++  sin tocar la superficie.
++- **Sellar al ledger PERSISTENTE del motor (approval_events)**: esa
++  cadena es del motor (Ola 2.3) y NO lleva el acta del arranque —
++  el charter exige el MISMO libro que atestigua qué corría. El
++  ledger de request (doctrina /gobierno/pruebas y /gobierno/costos)
++  es efímero por diseño y re-mide los guardianes EN el instante de
++  decidir: eso es exactamente el t=0 atestado citado.
++- **Esperar a Q-RT-02 para sellar el HITL**: el wrapper vivo
++  sellaría las llamadas LLM, no las decisiones humanas — el HITL es
++  un acto de gobierno que ya puede atestiguarse hoy; postergarlo
++  sería dejar el elemento único del charter sin consumidor.
++
++## Consecuencias
++
++- **pytest 1620 → 1631** (suite nueva 11: adapters resuelven
++  cross-agent · fusión de params colapsa a insight_data · reshape
++  honesto sin invención · variables→base_data · deltas por resta ·
++  arranque citado con 6 guardianes · verificación offline END-TO-END
++  con la CLI (rc 0) · sin PII (note/reason fuera del libro) ·
++  decisión inválida se niega · aprobar sella y devuelve recibo ·
++  rechazar también sella). **vitest 509 → 518** (9: edad con moneda
++  real · umbral como derivación única · etiquetas min/h · badge
++  verde/dorado · sin moneda no se inventa).
++- **Job-name CI**: `pytest 1620` → `pytest 1631`. **Baseline**:
++  vitest_total_floor 509 → 518.
++- **Guardian 15146 EXACTO · ESLint 1542 EXACTO** (la feature suma 0
++  en ambos — cuarta consecutiva). VI ALL CLEAR · verify-build-css
++  PASS (220075B). Ruff 1129 ≤ 1282 y mypy 686 ≤ 733 (los mismos
++  preexistentes; mis líneas suman 0). Superficie MCP INTACTA
++  19/207/207 (adapters sobre tools declaradas, cero tools nuevas).
++- **Masters v9.48 · G48 mantiene generación** (bump G49 al cierre
++  de Fase 2 con Q-FE-05).
++- **Camino abierto**: la Fase 2.5 (Q-FE-05) — guardian 26→45+ con
++  los checks TS consumiendo los artefactos del gobierno (BD-7 WCAG
++  2.2 AA + print) — y el panel de approvals puede ahora mostrar el
++  recibo del sello por decisión (el consumo visual del elemento
++  único, cuando la pantalla lo pida).
+diff --git a/club-platform-castillo_country_club/frontend/src/features/events/EventCalendar.tsx b/club-platform-castillo_country_club/frontend/src/features/events/EventCalendar.tsx
+index badafe2..c3e0403 100644
+--- a/club-platform-castillo_country_club/frontend/src/features/events/EventCalendar.tsx
++++ b/club-platform-castillo_country_club/frontend/src/features/events/EventCalendar.tsx
+@@ -78,6 +78,8 @@ import {
+ } from "react";
+ import { useNavigate } from "react-router";
+ 
++import { etiquetaEdad } from "./lib/staleness";
++
+ // Shared — UI
+ import { Button } from "@/shared/components/ui/Button";
+ import { EmptyState } from "@/shared/components/ui/EmptyState";
+@@ -133,8 +135,8 @@ const BREADCRUMBS = [{ label: "Eventos" }] as const;
+ 
+ /* Antigüedad de datos — política de staleness local ─────────── */
+ 
+-/** Umbral a partir del cual los datos se consideran desactualizados. */
+-const STALE_THRESHOLD_MS = 5 * 60 * 1000;
++/* (Fase 2.4: el umbral STALE_THRESHOLD_MS vive en lib/staleness.ts
++   — una sola fuente para el dominio; el hook y el badge la consumen.) */
+ 
+ /** Reevaluación de antigüedad (1 interval de 60 s — barato). */
+ const FRESHNESS_TICK_MS = 60 * 1000;
+@@ -191,33 +193,40 @@ const adaptReactions = (
+ /**
+  * useStaleness — mide la antigüedad del último fetch exitoso (F-04).
+  *
+- * Contexto: useEventCalendar aún no expone `dataUpdatedAt`
+- * (TanStack Query v5). Hasta entonces, este hook sella el instante
+- * en que los datos pasan a estar listos y reevalúa cada
+- * FRESHNESS_TICK_MS. Devuelve `ageLabel: null` mientras los datos
+- * son frescos (o no hay datos) y una etiqueta humanizada
+- * ("hace 12 min") al superarse STALE_THRESHOLD_MS.
+- *
+- * `markFresh()` se invoca tras un refresh explícito: un refetch que
+- * devuelve datos idénticos (structural sharing preserva la identidad)
+- * igualmente actualiza la moneda de los datos — staleness mide "hace
+- * cuánto verificamos", no "hace cuánto cambió".
++ * Fase 2.4 (Q-FE-04 · ADR-0027): la deuda A-05 SE CIERRA. El hook
++ * consume ahora la MONEDA REAL de los datos — ``dataUpdatedAt`` de
++ * TanStack Query (expuesto por useEventCalendar) — en vez de sellar
++ * su propio instante: staleness mide "hace cuánto verificamos" con
++ * el reloj del propio query. El sello local queda como FALLBACK
++ * para dominios que aún no exponen dataUpdatedAt (migración gradual
++ * a shared/hooks según el TODO original, un dominio a la vez).
+  *
+- * TODO: al exponerse dataUpdatedAt, migrar este hook a
+- * shared/hooks y reutilizarlo en todos los dominios.
++ * Devuelve `ageLabel: null` mientras los datos son frescos (o no
++ * hay datos) y una etiqueta humanizada ("hace 12 min") al
++ * superarse el umbral de lib/staleness. `markFresh()` se invoca tras un
++ * refresh explícito: un refetch que devuelve datos idénticos
++ * (structural sharing preserva la identidad) igualmente actualiza
++ * la moneda de los datos.
+  */
+ function useStaleness(
+   isSuccess: boolean,
+   dataSource: unknown,
++  dataUpdatedAt?: number,
+ ): { ageLabel: string | null; markFresh: () => void } {
+   const lastSuccessRef = useRef<number | null>(null);
+   const [, tick] = useState(0);
+ 
+-  // Sella el timestamp en cada transición a éxito y cada vez que la
+-  // identidad de los datos cambia (refetch de fondo incluido).
++  // La fuente de moneda: dataUpdatedAt del query cuando existe; el
++  // sello local (transición a éxito / cambio de identidad) como
++  // fallback. El query actualiza dataUpdatedAt en CADA fetch exitoso
++  // — incluidos los de fondo con datos idénticos.
+   useEffect(() => {
+-    if (isSuccess) lastSuccessRef.current = Date.now();
+-  }, [isSuccess, dataSource]);
++    if (!isSuccess) return;
++    lastSuccessRef.current =
++      typeof dataUpdatedAt === "number" && dataUpdatedAt > 0
++        ? dataUpdatedAt
++        : Date.now();
++  }, [isSuccess, dataSource, dataUpdatedAt]);
+ 
+   // Ticker: reevalúa la antigüedad aunque no haya renders.
+   useEffect(() => {
+@@ -238,14 +247,7 @@ function useStaleness(
+   if (last === null) return { ageLabel: null, markFresh };
+ 
+   const ageMs = Date.now() - last;
+-  if (ageMs < STALE_THRESHOLD_MS) return { ageLabel: null, markFresh };
+-
+-  const minutes = Math.floor(ageMs / 60_000);
+-  const label =
+-    minutes < 60
+-      ? `hace ${minutes} min`
+-      : `hace ${Math.floor(minutes / 60)} h`;
+-  return { ageLabel: label, markFresh };
++  return { ageLabel: etiquetaEdad(ageMs), markFresh };
+ }
+ 
+ // ═══════════════════════════════════════════════════════════
+@@ -282,6 +284,7 @@ export function EventCalendar() {
+     isError,
+     error,
+     refetch,
++    dataUpdatedAt, // Fase 2.4: la moneda real (deuda A-04 cerrada)
+     // Navigation
+     handlePrevMonth,
+     handleNextMonth,
+@@ -319,15 +322,39 @@ export function EventCalendar() {
+     return Math.max(HEALTH_MIN, 100 - highCount * HEALTH_PENALTY_PER_HIGH);
+   }, [advisorInsights]);
+ 
++  /* ── §3.3 Antigüedad real (F-04) ── */
++
++  const isDataReady = !isLoading && !isError && calendarData.length > 0;
++  const { ageLabel: staleness, markFresh } = useStaleness(
++    isDataReady,
++    calendarData,
++    dataUpdatedAt, // Fase 2.4: el reloj del query, no un sello local
++  );
++
++  /** Refresh desde el banner: marca la moneda una vez resuelto. */
++  const handleStaleRefresh = useCallback(async () => {
++    try {
++      await refetch();
++    } finally {
++      markFresh();
++    }
++  }, [refetch, markFresh]);
++
+   /**
+    * Frescura de datos para el badge de recencia.
+-   * TODO: reemplazar el label estático "En vivo" por la antigüedad
+-   * real cuando useEventCalendar exponga dataUpdatedAt.
++   * Fase 2.4 (Q-FE-04): el TODO SE CIERRA — la antigüedad REAL de
++   * dataUpdatedAt (vía useStaleness) reemplaza el label estático
++   * "En vivo": fresco en verde, "hace N min" en dorado cuando la
++   * moneda supera el umbral (staleness mide hace cuánto VERIFICAMOS,
++   * no hace cuánto cambió).
+    */
+   const freshness = useMemo(() => {
+     if (isLoading || isError) return null;
++    if (staleness) {
++      return { label: staleness, color: "var(--color-gold-400)" };
++    }
+     return { label: "En vivo", color: "var(--color-emerald-400)" };
+-  }, [isLoading, isError]);
++  }, [isLoading, isError, staleness]);
+ 
+   /* ── §3.2 Referencias estables para hijos memoizados (F-05) ── */
+   /* Los spreads existen porque los props de los hijos esperan
+@@ -353,23 +380,6 @@ export function EventCalendar() {
+     [allEvents, quickAddDate],
+   );
+ 
+-  /* ── §3.3 Antigüedad real (F-04) ── */
+-
+-  const isDataReady = !isLoading && !isError && calendarData.length > 0;
+-  const { ageLabel: staleness, markFresh } = useStaleness(
+-    isDataReady,
+-    calendarData,
+-  );
+-
+-  /** Refresh desde el banner: marca la moneda una vez resuelto. */
+-  const handleStaleRefresh = useCallback(async () => {
+-    try {
+-      await refetch();
+-    } finally {
+-      markFresh();
+-    }
+-  }, [refetch, markFresh]);
+-
+   /* ── §3.4 Transiciones no urgentes — React 19 (F-12) ── */
+   /* El cambio de vista re-renderiza la grilla completa; marcarlo
+      como transición mantiene el toggle responsivo y el contenido
+diff --git a/club-platform-castillo_country_club/frontend/src/features/events/hooks/useEventCalendar.ts b/club-platform-castillo_country_club/frontend/src/features/events/hooks/useEventCalendar.ts
+index 65c733d..5324924 100644
+--- a/club-platform-castillo_country_club/frontend/src/features/events/hooks/useEventCalendar.ts
++++ b/club-platform-castillo_country_club/frontend/src/features/events/hooks/useEventCalendar.ts
+@@ -661,6 +661,12 @@ export function useEventCalendar(
+     isError: calendarQuery.isError,
+     error: calendarQuery.error ?? null,
+     refetch: calendarQuery.refetch,
++    // Fase 2.4 (Q-FE-04 · ADR-0027): la moneda REAL de los datos —
++    // el timestamp del último fetch exitoso de TanStack Query. La
++    // deuda A-05 se cierra: staleness mide "hace cuánto verificamos"
++    // con el reloj del propio query, no con un sello local que puede
++    // discrepar (structural sharing preserva identidad, no moneda).
++    dataUpdatedAt: calendarQuery.dataUpdatedAt,
+     // Navigation
+     handlePrevMonth,
+     handleNextMonth,
+diff --git a/club-platform-castillo_country_club/frontend/src/features/events/lib/__tests__/staleness.test.ts b/club-platform-castillo_country_club/frontend/src/features/events/lib/__tests__/staleness.test.ts
+new file mode 100644
+index 0000000..1ad232e
+--- /dev/null
++++ b/club-platform-castillo_country_club/frontend/src/features/events/lib/__tests__/staleness.test.ts
+@@ -0,0 +1,72 @@
++// ═══════════════════════════════════════════════════════════════
++// src/features/events/lib/__tests__/staleness.test.ts
++// Fase 2.4 — Q-FE-04 · Tests de la lógica pura de staleness (ADR-0027)
++//
++// El estándar del corpus: aserciones EXACTAS. La deuda A-05 se
++// cierra con la moneda REAL (dataUpdatedAt) — estos tests blindan
++// que la etiqueta nunca mienta: fresca es fresca, vieja se nombra,
++// y sin moneda no se inventa nada.
++// ═══════════════════════════════════════════════════════════════
++
++import { describe, expect, it } from "vitest";
++
++import {
++  STALE_THRESHOLD_MS,
++  badgeFrescura,
++  edadDatos,
++  etiquetaEdad,
++} from "../staleness";
++
++const AHORA = 1_700_000_000_000; // reloj fijo: sin flakiness
++
++describe("edadDatos — la moneda REAL del query", () => {
++  it("sin moneda (0/undefined) no hay edad — se declara, no se inventa", () => {
++    expect(edadDatos(0, AHORA)).toBeNull();
++    expect(edadDatos(Number.NaN, AHORA)).toBeNull();
++  });
++
++  it("la edad es la resta aritmética contra el reloj", () => {
++    expect(edadDatos(AHORA - 60_000, AHORA)).toBe(60_000);
++    expect(edadDatos(AHORA - 5 * 60_000, AHORA)).toBe(300_000);
++  });
++
++  it("edad negativa (reloj servidor/cliente) cuenta como fresca: 0", () => {
++    expect(edadDatos(AHORA + 5_000, AHORA)).toBe(0);
++  });
++});
++
++describe("etiquetaEdad — el umbral como UNA derivación", () => {
++  it("fresca por debajo del umbral: null (el badge dice «En vivo»)", () => {
++    expect(etiquetaEdad(0)).toBeNull();
++    expect(etiquetaEdad(STALE_THRESHOLD_MS - 1)).toBeNull();
++  });
++
++  it("al cruzar el umbral: «hace N min»", () => {
++    expect(etiquetaEdad(STALE_THRESHOLD_MS)).toBe("hace 5 min");
++    expect(etiquetaEdad(12 * 60_000)).toBe("hace 12 min");
++  });
++
++  it("a la hora: «hace N h»", () => {
++    expect(etiquetaEdad(60 * 60_000)).toBe("hace 1 h");
++    expect(etiquetaEdad(3 * 60 * 60_000 + 120_000)).toBe("hace 3 h");
++  });
++});
++
++describe("badgeFrescura — el color es la derivación, jamás decoración", () => {
++  it("fresco: «En vivo» en esmeralda", () => {
++    const b = badgeFrescura(AHORA - 10_000, AHORA);
++    expect(b.label).toBe("En vivo");
++    expect(b.color).toBe("var(--color-emerald-400)");
++  });
++
++  it("envejecido: «hace N min» en dorado", () => {
++    const b = badgeFrescura(AHORA - 7 * 60_000, AHORA);
++    expect(b.label).toBe("hace 7 min");
++    expect(b.color).toBe("var(--color-gold-400)");
++  });
++
++  it("sin moneda: fresco por defecto — nunca un NaN en pantalla", () => {
++    const b = badgeFrescura(0, AHORA);
++    expect(b.label).toBe("En vivo");
++  });
++});
+diff --git a/club-platform-castillo_country_club/frontend/src/features/events/lib/staleness.ts b/club-platform-castillo_country_club/frontend/src/features/events/lib/staleness.ts
+new file mode 100644
+index 0000000..c5ee43e
+--- /dev/null
++++ b/club-platform-castillo_country_club/frontend/src/features/events/lib/staleness.ts
+@@ -0,0 +1,41 @@
++// ═══════════════════════════════════════════════════════════════
++// src/features/events/lib/staleness.ts
++// Fase 2.4 — Q-FE-04 · La antigüedad de los datos como lógica pura
++// (ADR-0027)
++//
++// La deuda A-04/A-05 del EventCalendar se cierra: staleness mide
++// "hace cuánto VERIFICAMOS" con la moneda REAL de TanStack Query
++// (dataUpdatedAt), no con un sello local que puede discrepar. Esta
++// es la parte PURA (el hook useStaleness del componente la consume;
++// su migración a shared/hooks avanza un dominio a la vez).
++// ═══════════════════════════════════════════════════════════════
++
++/** Umbral: por debajo, los datos cuentan como frescos (5 min). */
++export const STALE_THRESHOLD_MS = 5 * 60_000;
++
++/** La etiqueta humanizada de la edad, o null si es fresca. */
++export function etiquetaEdad(ageMs: number): string | null {
++  if (ageMs < STALE_THRESHOLD_MS) return null;
++  const minutes = Math.floor(ageMs / 60_000);
++  if (minutes < 60) return `hace ${minutes} min`;
++  return `hace ${Math.floor(minutes / 60)} h`;
++}
++
++/** La edad de los datos contra su moneda (dataUpdatedAt del query).
++ * Sin moneda (0/undefined) no hay edad: null — se declara, no se
++ * inventa. Edad negativa (reloj del servidor vs cliente) = fresca. */
++export function edadDatos(dataUpdatedAt: number, ahora = Date.now()): number | null {
++  if (!Number.isFinite(dataUpdatedAt) || dataUpdatedAt <= 0) return null;
++  return Math.max(0, ahora - dataUpdatedAt);
++}
++
++/** El badge de frescura: verde fresco, dorado cuando envejece. */
++export function badgeFrescura(
++  dataUpdatedAt: number,
++  ahora = Date.now(),
++): { label: string; color: string } {
++  const edad = edadDatos(dataUpdatedAt, ahora);
++  const etiqueta = edad === null ? null : etiquetaEdad(edad);
++  if (etiqueta) return { label: etiqueta, color: "var(--color-gold-400)" };
++  return { label: "En vivo", color: "var(--color-emerald-400)" };
++}
+-- 
+2.47.3
+

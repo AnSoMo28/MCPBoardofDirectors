@@ -1,0 +1,2580 @@
+From 3324bc027fd6bb1d28429a69a797026aef6b435c Mon Sep 17 00:00:00 2001
+From: Z User <z@container>
+Date: Wed, 2 Dec 2026 23:05:01 +0000
+Subject: [PATCH] =?UTF-8?q?feat(Fase2.2):=20Q-FE-02=20=E2=80=94=20la=20pan?=
+ =?UTF-8?q?talla=20de=20PRUEBAS,=20la=20familia=20de=20veredictos=20con=20?=
+ =?UTF-8?q?recibo=20por=20n=C3=BAmero?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+La tercera pregunta del auditor (¿qué resistió?) tiene pantalla. La
+era IaC construyó la familia completa de veredictos — banco 6.1,
+orquestador con el atacante pagando 6.2, evals con genealogía 6.3 —
+pero solo existía en el ledger y los bundles de export. Este parche
+la muestra CON RECIBO: cada número re-corrido, re-sellado y
+verificable offline.
+
+- ENDPOINT /gobierno/pruebas (READ-ONLY, bridge BFF — superficie
+  19/207/207 INTACTA): corre las TRES campañas deterministas y las
+  sella a un ledger de request con epoch_size=3 — los TRES veredictos
+  CIERRAN la época juntos, así que cada uno viaja con su recibo de
+  inclusión Merkle + su evento JSON serializado. Los números salen de
+  los detalles del EVENTO sellado (una sola fuente). La factura del
+  atacante (238 tokens) viaja sellada; contabilidad por-request: los
+  escenarios deterministas no consumen LLM real.
+- FEATURE trust/pruebas/ con 6 pares TSX+CSS co-localizados DE
+  NACIMIENTO (la lección del 0093 aplicada desde el diseño): el
+  ReciboMerkle expandible (details/summary nativo — a11y por
+  defecto) con época, camino hoja→raíz y botones que copian
+  recibo+evento para la CLI del tercero; la TablaAsr por vector
+  OWASP (F19: ASR por vector, jamás la media); la TarjetaVeredicto
+  con etiqueta ATACADO/MEDIDO, factura y pisos 85/70/70 con
+  reflexión verbal (F46); el PruebasBadge con la afirmación honesta
+  (3/3 o hallazgo nombrado — partial success, BD-5).
+- Verificación END-TO-END probada en sandbox: recibo+evento copiados
+  a archivos y verificados con verificar_recibo.py (CLI standalone
+  stdlib) — "válido: evento incluido en época 0" + "evento íntegro",
+  exit 0. El test de contrato lo ejecuta por cada veredicto.
+- CABLEADO: ruta admin/pruebas (ADMIN/JUNTA, named export + .then +
+  PermissionGate INLINE — patrón 0095) · fetchPruebas en api.ts (la
+  capa sancionada, fail-fast 10s) · link cruzado desde el panel de
+  confianza.
+- BD-6 (búsqueda dirigida, citada en ADR-0025): dashboard de
+  seguridad 2026 — cuatro bandas, cifras accionables, pass/fail por
+  vector. El SSE/streaming del charter quedó declarado para 2.3:
+  las campañas deterministas completan en ~4s; stream de 3 eventos
+  es teatro (misma honestidad que ADR-0024).
+
+Medido en sandbox contra el árbol real, todos los gates en orden de
+CI: build 19.8s ✓ · verify-build-css PASS (220075B, +490B por los 7
+CSS nuevos) · verify-integration ALL CLEAR · vitest 490/490 ·
+guardian 15146 EXACTO (feature suma 0) · lint 1542 EXACTO (feature
+lint-limpia) · pytest 1599→1610 (11 contrato) · ruff/mypy(src)
+limpios · MC 13/13 v9.46. Superficie MCP INTACTA 19/207/207.
+run #113 esperado.
+
+vanguardia: feat(Fase2.2) Q-FE-02 pantalla de PRUEBAS — familia de veredictos con recibo Merkle por número (epoch_size=3: los 3 veredictos cierran la época juntos) · verificación offline END-TO-END rc 0 · pytest 1610 · vitest 490 · guardian 15146 · lint 1542 · superficie 19/207/207 · run #113 esperado
+---
+ .github/workflows/ci.yml                      |   2 +-
+ .../MASTER_BASE.md                            |  32 ++-
+ .../MASTER_CHECKLIST.md                       |  23 +-
+ .../MASTER_CHECKPOINT.md                      |  23 +-
+ .../backend/docs/evidence/ci-baseline.json    |   4 +-
+ .../src/club_mcp/api/routes/gobierno.py       | 163 ++++++++++++
+ .../tests/unit/api/test_gobierno_pruebas.py   | 184 ++++++++++++++
+ .../decisions/ADR-0025-pantalla-de-pruebas.md | 107 ++++++++
+ .../frontend/src/app/router.tsx               |  20 ++
+ .../frontend/src/features/trust/TrustPage.css |  17 ++
+ .../frontend/src/features/trust/TrustPage.tsx |   8 +
+ .../features/trust/pruebas/PruebasPage.css    | 130 ++++++++++
+ .../features/trust/pruebas/PruebasPage.tsx    |  76 ++++++
+ .../trust/pruebas/components/PruebasBadge.css |  84 +++++++
+ .../trust/pruebas/components/PruebasBadge.tsx |  38 +++
+ .../trust/pruebas/components/ReciboMerkle.css | 102 ++++++++
+ .../trust/pruebas/components/ReciboMerkle.tsx | 104 ++++++++
+ .../trust/pruebas/components/TablaAsr.css     |  71 ++++++
+ .../trust/pruebas/components/TablaAsr.tsx     |  42 ++++
+ .../pruebas/components/TarjetaVeredicto.css   | 173 +++++++++++++
+ .../pruebas/components/TarjetaVeredicto.tsx   |  97 +++++++
+ .../components/VerificacionTerceroPruebas.css |  75 ++++++
+ .../components/VerificacionTerceroPruebas.tsx |  42 ++++
+ .../trust/pruebas/hooks/usePanelPruebas.ts    |  58 +++++
+ .../pruebas/lib/__tests__/pruebas.test.ts     | 238 ++++++++++++++++++
+ .../src/features/trust/pruebas/lib/pruebas.ts | 134 ++++++++++
+ .../src/features/trust/pruebas/types.ts       | 109 ++++++++
+ .../frontend/src/shared/lib/api.ts            |  36 +++
+ 28 files changed, 2182 insertions(+), 10 deletions(-)
+ create mode 100644 club-platform-castillo_country_club/backend/tests/unit/api/test_gobierno_pruebas.py
+ create mode 100644 club-platform-castillo_country_club/docs/decisions/ADR-0025-pantalla-de-pruebas.md
+ create mode 100644 club-platform-castillo_country_club/frontend/src/features/trust/pruebas/PruebasPage.css
+ create mode 100644 club-platform-castillo_country_club/frontend/src/features/trust/pruebas/PruebasPage.tsx
+ create mode 100644 club-platform-castillo_country_club/frontend/src/features/trust/pruebas/components/PruebasBadge.css
+ create mode 100644 club-platform-castillo_country_club/frontend/src/features/trust/pruebas/components/PruebasBadge.tsx
+ create mode 100644 club-platform-castillo_country_club/frontend/src/features/trust/pruebas/components/ReciboMerkle.css
+ create mode 100644 club-platform-castillo_country_club/frontend/src/features/trust/pruebas/components/ReciboMerkle.tsx
+ create mode 100644 club-platform-castillo_country_club/frontend/src/features/trust/pruebas/components/TablaAsr.css
+ create mode 100644 club-platform-castillo_country_club/frontend/src/features/trust/pruebas/components/TablaAsr.tsx
+ create mode 100644 club-platform-castillo_country_club/frontend/src/features/trust/pruebas/components/TarjetaVeredicto.css
+ create mode 100644 club-platform-castillo_country_club/frontend/src/features/trust/pruebas/components/TarjetaVeredicto.tsx
+ create mode 100644 club-platform-castillo_country_club/frontend/src/features/trust/pruebas/components/VerificacionTerceroPruebas.css
+ create mode 100644 club-platform-castillo_country_club/frontend/src/features/trust/pruebas/components/VerificacionTerceroPruebas.tsx
+ create mode 100644 club-platform-castillo_country_club/frontend/src/features/trust/pruebas/hooks/usePanelPruebas.ts
+ create mode 100644 club-platform-castillo_country_club/frontend/src/features/trust/pruebas/lib/__tests__/pruebas.test.ts
+ create mode 100644 club-platform-castillo_country_club/frontend/src/features/trust/pruebas/lib/pruebas.ts
+ create mode 100644 club-platform-castillo_country_club/frontend/src/features/trust/pruebas/types.ts
+
+diff --git a/.github/workflows/ci.yml b/.github/workflows/ci.yml
+index 9f195fa..3c53e15 100644
+--- a/.github/workflows/ci.yml
++++ b/.github/workflows/ci.yml
+@@ -237,7 +237,7 @@ jobs:
+   # JOB 3 — BACKEND (gates duros + ratchet)
+   # ════════════════════════════════════════════════════════════════
+   backend:
+-    name: backend (pytest 1599 · persistence · smoke B0 · ruff · mypy)
++    name: backend (pytest 1610 · persistence · smoke B0 · ruff · mypy)
+     runs-on: ubuntu-latest
+     defaults:
+       run:
+diff --git a/club-platform-castillo_country_club/MASTER_BASE.md b/club-platform-castillo_country_club/MASTER_BASE.md
+index 806567d..4cf2a9d 100755
+--- a/club-platform-castillo_country_club/MASTER_BASE.md
++++ b/club-platform-castillo_country_club/MASTER_BASE.md
+@@ -1,11 +1,37 @@
+ # MASTER_BASE.md — Session Startup & Work Protocol
+ ## Castillo Country Club · Intelligence Platform 2027
+ ### Level 6+ Agency · Apple/Xiaomi Production Grade
+-### Version: 9.45 · Generación G48 (RUN #111 ABSORBIDO — la deuda del panel saldada: el feature trust/ queda 100% guardian-clean (0 de sus 41 errores: X-13 colores→tokens SIN fallback literal · C-01/C-06 CSS co-localizado POR COMPONENTE con sus imports — TrustPage.css jamás llegó al bundle: el panel llevaba 2 runs SIN estilos y nadie lo veía · X-03 fetch→fetchPanelConfianza en api.ts la capa sancionada · X-21 named export) — BUG REAL del 0093 cazado por el ratchet: +41 guardian y +1 lint (react-refresh) que NINGÚN run contó porque #110 murió en VI y #111 en guardian con lint skipped · ESLint: el router excluido de react-refresh (42 falsos-positivos de infraestructura) → 1584→1542, el ratchet BAJA · VI ALL CLEAR (check 3 phantom tokens: --color-text-primary nunca existió → --color-silver-100) · G48 MANTIENE generación · run #112 esperado) · Date: 2026-12-02
++### Version: 9.46 · Generación G48 (FASE 2.2 · Q-FE-02 — LA PANTALLA DE PRUEBAS: la familia de veredictos con RECIBO POR NÚMERO · endpoint /gobierno/pruebas RE-CORRE las 3 campañas deterministas (banco 6.1 · orquestado 6.2 con factura · evals 6.3 con pisos 85/70/70) y las sella a un ledger de request con epoch_size=3 — los TRES veredictos CIERRAN la época juntos: cada ASR y cada piso viaja con su recibo de inclusión Merkle + evento JSON, y el tercero verifica OFFLINE con verificar_recibo.py (inclusión E integridad, rc 0 probado en sandbox) · feature trust/pruebas/ con 6 pares TSX+CSS NATIVOS co-localizados (la lección del 0093 aplicada de nacimiento: 0 guardian, 0 lint) · ReciboMerkle expandible (details/summary a11y nativo) · TablaAsr por vector OWASP (F19: ASR por vector, nunca la media) · factura de tokens sellada · link cruzado panel→pruebas · pytest 1599→1610 (11 contrato) · vitest 478→490 (12 lógica pura) · guardian 15146 EXACTO · lint 1542 EXACTO · superficie 19/207/207 INTACTA · run #113 esperado) · Date: 2026-12-02
+ ### Source: G8 + Serie B1-B6 (504b53d: migración MCP real · 207 tools ·
+ ###          gate CSS post-build P0) + Self-Audit G9 (#74-#82 → CHECKPOINT §0.3)
+ 
+-## CHANGELOG Fase 2.1-fix2 (v9.44 → v9.45)
++## CHANGELOG Fase 2.2 (v9.45 → v9.46)
++Q-FE-02 · LA PANTALLA DE PRUEBAS (ADR-0025): la familia de
++veredictos con recibo por número — la tercera pregunta del auditor
++(¿qué resistió?) tiene pantalla. (1) ENDPOINT /gobierno/pruebas
++READ-ONLY (bridge BFF): re-corre las 3 campañas deterministas
++(banco 6.1 · orquestado 6.2 · evals 6.3) y las sella a un ledger
++de request con epoch_size=3 — los TRES veredictos CIERRAN la
++época juntos y cada uno viaja con su recibo de inclusión Merkle +
++evento JSON; los números salen de los detalles del EVENTO sellado
++(una sola fuente). (2) FEATURE trust/pruebas/ con 6 pares TSX+CSS
++co-localizados DE NACIMIENTO: PruebasBadge (afirmación honesta
++3/3 o hallazgo nombrado) · TarjetaVeredicto (ATACADO/MEDIDO con
++factura de tokens y pisos 85/70/70 con reflexión F46) · TablaAsr
++por vector OWASP (F19: ASR por vector, nunca la media) ·
++ReciboMerkle expandible (details/summary a11y, copia recibo+evento
++para verificar_recibo.py offline) · VerificacionTerceroPruebas.
++(3) CABLEADO: ruta admin/pruebas ADMIN/JUNTA (named export +
++.then + PermissionGate INLINE, patrón 0095) · fetchPruebas en
++api.ts (capa sancionada, fail-fast 10s) · link cruzado desde el
++panel de confianza. (4) MEDIDO: pytest 1599→1610 (+11 contrato,
++verificación offline END-TO-END con la CLI rc 0) · vitest
++478→490 (+12 lógica pura) · guardian 15146 EXACTO · lint 1542
++EXACTO · VI ALL CLEAR · verify-build-css PASS (220075B) ·
++superficie 19/207/207 INTACTA · MC 13/13 v9.46 · job-name
++pytest 1610 · floor vitest 490.
++
++## CHANGELOG Fase 2.1-fix2 (v9.44 → v9.46)
+ RUN #111 ABSORBIDO (guardian 15187>
+ 15146): el feature trust/ del 0093 traía
+ 41 errores guardian y +1 lint que ningún
+@@ -2081,7 +2107,7 @@ Estado P2-C3 / gate B0          CHECKPOINT        §3.6 + §14 (G8)
+ 
+ ---
+ 
+-END OF MASTER_BASE.md v9.45 · Generación G48 (sincronizada con
++END OF MASTER_BASE.md v9.46 · Generación G48 (sincronizada con
+ MASTER_CHECKPOINT.md v9.40 y MASTER_CHECKLIST.md v9.40
+ 
+ 
+diff --git a/club-platform-castillo_country_club/MASTER_CHECKLIST.md b/club-platform-castillo_country_club/MASTER_CHECKLIST.md
+index 8eb72d7..1fc4dc2 100755
+--- a/club-platform-castillo_country_club/MASTER_CHECKLIST.md
++++ b/club-platform-castillo_country_club/MASTER_CHECKLIST.md
+@@ -1,7 +1,7 @@
+ # MASTER_CHECKLIST.md — Validation Gates & Standards
+ ## Castillo Country Club · Intelligence Platform 2027
+ ### Level 6+ Agency · Apple/Xiaomi Production Grade
+-### Version: 9.45 · Generación G48 (RUN #111 ABSORBIDO — la deuda del panel saldada: el feature trust/ queda 100% guardian-clean (0 de sus 41 errores: X-13 colores→tokens SIN fallback literal · C-01/C-06 CSS co-localizado POR COMPONENTE con sus imports — TrustPage.css jamás llegó al bundle: el panel llevaba 2 runs SIN estilos y nadie lo veía · X-03 fetch→fetchPanelConfianza en api.ts la capa sancionada · X-21 named export) — BUG REAL del 0093 cazado por el ratchet: +41 guardian y +1 lint (react-refresh) que NINGÚN run contó porque #110 murió en VI y #111 en guardian con lint skipped · ESLint: el router excluido de react-refresh (42 falsos-positivos de infraestructura) → 1584→1542, el ratchet BAJA · VI ALL CLEAR (check 3 phantom tokens: --color-text-primary nunca existió → --color-silver-100) · G48 MANTIENE generación · run #112 esperado) · Date: 2026-12-02
++### Version: 9.46 · Generación G48 (FASE 2.2 · Q-FE-02 — LA PANTALLA DE PRUEBAS: la familia de veredictos con RECIBO POR NÚMERO · endpoint /gobierno/pruebas RE-CORRE las 3 campañas deterministas (banco 6.1 · orquestado 6.2 con factura · evals 6.3 con pisos 85/70/70) y las sella a un ledger de request con epoch_size=3 — los TRES veredictos CIERRAN la época juntos: cada ASR y cada piso viaja con su recibo de inclusión Merkle + evento JSON, y el tercero verifica OFFLINE con verificar_recibo.py (inclusión E integridad, rc 0 probado en sandbox) · feature trust/pruebas/ con 6 pares TSX+CSS NATIVOS co-localizados (la lección del 0093 aplicada de nacimiento: 0 guardian, 0 lint) · ReciboMerkle expandible (details/summary a11y nativo) · TablaAsr por vector OWASP (F19: ASR por vector, nunca la media) · factura de tokens sellada · link cruzado panel→pruebas · pytest 1599→1610 (11 contrato) · vitest 478→490 (12 lógica pura) · guardian 15146 EXACTO · lint 1542 EXACTO · superficie 19/207/207 INTACTA · run #113 esperado) · Date: 2026-12-02
+ ### Updates: G9 — §16.1/§16.3 regenerados al estado real del repo
+ ###          (504b53d: manifest v3.8.0 · VI v3.3.0 · guardian v4.1.3 ·
+ ###          NEW verify-build-css v1.0.0 · smoke 207 · pytest 818);
+@@ -12,6 +12,25 @@
+ 
+ 
+ 
++## CHANGELOG Fase 2.2 (v9.45 → v9.46)
++Q-FE-02 · LA PANTALLA DE PRUEBAS (ADR-0025): la familia de
++veredictos con recibo por número — la tercera pregunta del auditor
++(¿qué resistió?) tiene pantalla. (1) ENDPOINT /gobierno/pruebas
++READ-ONLY (bridge BFF): re-corre las 3 campañas deterministas y
++las sella a un ledger de request con epoch_size=3 — los TRES
++veredictos CIERRAN la época juntos y cada uno viaja con su recibo
++de inclusión Merkle + evento JSON (una sola fuente: los detalles
++del EVENTO sellado). (2) FEATURE trust/pruebas/ 6 pares TSX+CSS
++co-localizados DE NACIMIENTO: PruebasBadge · TarjetaVeredicto
++(ATACADO/MEDIDO · factura · pisos 85/70/70 F46) · TablaAsr por
++vector (F19) · ReciboMerkle expandible · VerificacionTercero.
++(3) CABLEADO: ruta admin/pruebas ADMIN/JUNTA · fetchPruebas en
++api.ts · link cruzado panel→pruebas. (4) MEDIDO: pytest
++1599→1610 · vitest 478→490 · guardian 15146 EXACTO · lint 1542
++EXACTO · VI ALL CLEAR · verify-build-css PASS · superficie
++19/207/207 INTACTA · MC 13/13 v9.46 · job-name pytest 1610 ·
++floor vitest 490 · runs #113 esperado.
++
+ ## CHANGELOG G46 (v9.39 → v9.40)
+ 
+ OLA 6 COMPLETA (charter §5.5 guía G45, era
+@@ -2675,5 +2694,5 @@ Frontend files                 1163          find G8 (digest G7 = 1.151 — delt
+ 
+ ---
+ 
+-END OF MASTER_CHECKLIST.md v9.45 · Generación G48 (sincronizada con
++END OF MASTER_CHECKLIST.md v9.46 · Generación G48 (sincronizada con
+ MASTER_BASE.md v9.40 y MASTER_CHECKPOINT.md v9.40
+diff --git a/club-platform-castillo_country_club/MASTER_CHECKPOINT.md b/club-platform-castillo_country_club/MASTER_CHECKPOINT.md
+index 64db0dd..0f4f0a4 100755
+--- a/club-platform-castillo_country_club/MASTER_CHECKPOINT.md
++++ b/club-platform-castillo_country_club/MASTER_CHECKPOINT.md
+@@ -1,7 +1,7 @@
+ # MASTER_CHECKPOINT.md — Project State & Execution Plan
+ ## Castillo Country Club · Intelligence Platform 2027
+ ### Level 6+ Agency · Apple/Xiaomi Production Grade
+-### Version: 9.45 · Generación G48 (RUN #111 ABSORBIDO — la deuda del panel saldada: el feature trust/ queda 100% guardian-clean (0 de sus 41 errores: X-13 colores→tokens SIN fallback literal · C-01/C-06 CSS co-localizado POR COMPONENTE con sus imports — TrustPage.css jamás llegó al bundle: el panel llevaba 2 runs SIN estilos y nadie lo veía · X-03 fetch→fetchPanelConfianza en api.ts la capa sancionada · X-21 named export) — BUG REAL del 0093 cazado por el ratchet: +41 guardian y +1 lint (react-refresh) que NINGÚN run contó porque #110 murió en VI y #111 en guardian con lint skipped · ESLint: el router excluido de react-refresh (42 falsos-positivos de infraestructura) → 1584→1542, el ratchet BAJA · VI ALL CLEAR (check 3 phantom tokens: --color-text-primary nunca existió → --color-silver-100) · G48 MANTIENE generación · run #112 esperado) · Date: 2026-12-02
++### Version: 9.46 · Generación G48 (FASE 2.2 · Q-FE-02 — LA PANTALLA DE PRUEBAS: la familia de veredictos con RECIBO POR NÚMERO · endpoint /gobierno/pruebas RE-CORRE las 3 campañas deterministas (banco 6.1 · orquestado 6.2 con factura · evals 6.3 con pisos 85/70/70) y las sella a un ledger de request con epoch_size=3 — los TRES veredictos CIERRAN la época juntos: cada ASR y cada piso viaja con su recibo de inclusión Merkle + evento JSON, y el tercero verifica OFFLINE con verificar_recibo.py (inclusión E integridad, rc 0 probado en sandbox) · feature trust/pruebas/ con 6 pares TSX+CSS NATIVOS co-localizados (la lección del 0093 aplicada de nacimiento: 0 guardian, 0 lint) · ReciboMerkle expandible (details/summary a11y nativo) · TablaAsr por vector OWASP (F19: ASR por vector, nunca la media) · factura de tokens sellada · link cruzado panel→pruebas · pytest 1599→1610 (11 contrato) · vitest 478→490 (12 lógica pura) · guardian 15146 EXACTO · lint 1542 EXACTO · superficie 19/207/207 INTACTA · run #113 esperado) · Date: 2026-12-02
+ ### Updates: G9 — absorción serie B1-B6 (504b53d · 207 tools · 818
+ ###          tests), P0 utilities + gate verify-build-css v1.0.0,
+ ###          manifest v3.8.0 (0004), §3.7 NUEVO, §14/§15 re-escritos;
+@@ -283,6 +283,25 @@
+ 
+ 
+ 
++## CHANGELOG Fase 2.2 (v9.45 → v9.46)
++Q-FE-02 · LA PANTALLA DE PRUEBAS (ADR-0025): la familia de
++veredictos con recibo por número — la tercera pregunta del auditor
++(¿qué resistió?) tiene pantalla. (1) ENDPOINT /gobierno/pruebas
++READ-ONLY (bridge BFF): re-corre las 3 campañas deterministas y
++las sella a un ledger de request con epoch_size=3 — los TRES
++veredictos CIERRAN la época juntos y cada uno viaja con su recibo
++de inclusión Merkle + evento JSON (una sola fuente: los detalles
++del EVENTO sellado). (2) FEATURE trust/pruebas/ 6 pares TSX+CSS
++co-localizados DE NACIMIENTO: PruebasBadge · TarjetaVeredicto
++(ATACADO/MEDIDO · factura · pisos 85/70/70 F46) · TablaAsr por
++vector (F19) · ReciboMerkle expandible · VerificacionTercero.
++(3) CABLEADO: ruta admin/pruebas ADMIN/JUNTA · fetchPruebas en
++api.ts · link cruzado panel→pruebas. (4) MEDIDO: pytest
++1599→1610 · vitest 478→490 · guardian 15146 EXACTO · lint 1542
++EXACTO · VI ALL CLEAR · verify-build-css PASS · superficie
++19/207/207 INTACTA · MC 13/13 v9.46 · job-name pytest 1610 ·
++floor vitest 490 · runs #113 esperado.
++
+ ## CHANGELOG G46 (v9.39 → v9.40)
+ OLA 6 COMPLETA (charter §5.5 guía G45, era
+ red-team+evals) — Q-RT-01/02 + Q-EV-01/02 CERRADOS
+@@ -4672,6 +4691,6 @@ CONTEO: P0=4 · P1=6 · P2=8 · P3=9 → 27 ítems (matemática explícita).
+ 
+ ---
+ 
+-END OF MASTER_CHECKPOINT.md v9.45 · Generación G48 (sincronizada con
++END OF MASTER_CHECKPOINT.md v9.46 · Generación G48 (sincronizada con
+ MASTER_BASE.md v9.40 y MASTER_CHECKLIST.md v9.40
+ 
+diff --git a/club-platform-castillo_country_club/backend/docs/evidence/ci-baseline.json b/club-platform-castillo_country_club/backend/docs/evidence/ci-baseline.json
+index b3ebee5..5031a2c 100644
+--- a/club-platform-castillo_country_club/backend/docs/evidence/ci-baseline.json
++++ b/club-platform-castillo_country_club/backend/docs/evidence/ci-baseline.json
+@@ -11,9 +11,9 @@
+     "eslint_errors": "1583 err + 138 warn — nunca fue gate de CI; mayor parte unused-vars/any en features legacy.",
+     "ruff_errors": "1282 desde Ola 1 (2026-11-14): ruff check --fix sobre los 9 archivos tocados por Q-SEC-01..05 (imports + stubs) quitó 10 netos; 1292 era el baseline G12.1. Ratchet baja, mismo-PR, como siempre.",
+     "mypy_errors": "733 desde G22 (2026-11-18): Ola 2.2 (0019) cerró los +9 del run #28 y pagó 2 de deuda vieja — 735 era el piso G16. Antes: 735 desde G16 (2026-11-14): 737 medido en G12.1 con venv de máquina local (mypy pre-instalado, no el del lock) — bajo el lock (mypy 2.1.0) la cifra es 735 y es ESTABLE: 735 en 741e0a4 · 03dc0bd · 62a5f40 · 9dd4270 (diff Python entre eras = vacío). uvx-latest 2.4.1 da 828 en 81 files — esa sí es deriva de versión. Re-baseline 737→735: cierra la ventana muerta de 2 unidades (735/736 pasaban sin ser el valor real); bajar de 735 = debt real pagada, mismo-PR re-baseline como siempre.",
+-    "vitest_total_floor": "470 desde G15.1 (2026-11-14, run #9 1137dce): el ratchet de fails solo prohibía SUBIR la deuda — borrar tests la 'bajaba' en silencio (así perdimos 464 en la era pre-Q-CI-05: 818→27). El floor prohíbe que el total baje de 470 sin re-baseline explícito: crecer la suite = subir el floor mismo-PR, encogerla = justificación escrita.",
++    "vitest_total_floor": "490 desde Fase 2.2 (470→478 Fase 2.1 · →490 trust/pruebas · misma regla (2026-11-14, run #9 1137dce): el ratchet de fails solo prohibía SUBIR la deuda — borrar tests la 'bajaba' en silencio (así perdimos 464 en la era pre-Q-CI-05: 818→27). El floor prohíbe que el total baje de 470 sin re-baseline explícito: crecer la suite = subir el floor mismo-PR, encogerla = justificación escrita.",
+     "persistence_gate": "Ola 2.1 (2026-11-16): suite tests/unit/persistence (3 tests) corre en el job backend contra el service container pgvector/pg16 — CLUB_PERSISTENCE_URL. No toca este baseline: mypy/ruff medidos 0 deuda nueva en módulos nuevos (sandbox espejo, mecánica Ola 1)."
+   },
+   "generated_by": "G10 · Ola 0.1 · .github/workflows/ci.yml — medición directa de gates en sandbox",
+-  "vitest_total_floor": 470
++  "vitest_total_floor": 490
+ }
+\ No newline at end of file
+diff --git a/club-platform-castillo_country_club/backend/src/club_mcp/api/routes/gobierno.py b/club-platform-castillo_country_club/backend/src/club_mcp/api/routes/gobierno.py
+index 5c7481b..f191b66 100644
+--- a/club-platform-castillo_country_club/backend/src/club_mcp/api/routes/gobierno.py
++++ b/club-platform-castillo_country_club/backend/src/club_mcp/api/routes/gobierno.py
+@@ -43,15 +43,38 @@ REGLAS (no convenciones — las hace cumplir el tipo):
+ CABLEADO: montado en ``app.py`` bajo ``/api/gobierno`` — es endpoint
+ BRIDGE (BFF), NO tool MCP: la superficie 19/207/207 queda INTACTA
+ (charter Fase 2, invariante de era).
++
++Fase 2.2 (Q-FE-02 · ADR-0025) — ``/pruebas``: la familia de
++veredictos 6.x CON RECIBO por número. Corre las TRES campañas
++deterministas del banco (6.1 probes · 6.2 orquestado con factura ·
++6.3 evals con pisos) y las sella a un ledger de request con
++``epoch_size=3``: los TRES veredictos CIERRAN la época juntos, así
++que cada uno viaja con su recibo de inclusión Merkle verificable
++offline con la CLI standalone (``verificar_recibo.py``) — el
++elemento único del charter: el reporte de red-team donde cada ASR y
++cada piso lleva su inclusión expandible. Los números se sirven de
++los ``detalles`` del EVENTO sellado (una sola fuente: la pantalla
++no puede desincronizarse del veredicto porque no hay segunda fuente).
++
++La factura del atacante (6.2) viaja sellada en el evento
++(``tokens_totales``); las campañas del panel son ESCENARIOS
++deterministas — no consumen LLM real, así que la contabilidad es
++por-request (renderizar el panel N veces no quema el presupuesto
++MG-04 de producción; cuando Q-RT-02 corra contra el wrapper VIVO,
++ese path paga el libro de producción, no este).
+ """
+ 
+ from __future__ import annotations
+ 
++import asyncio
++import json
+ from typing import Any
+ 
+ from fastapi import APIRouter
+ 
+ from club_mcp.gobierno.arranque import ACCION_ARRANQUE, ARRANQUE_VERSION, medir_arranque
++from club_mcp.gobierno.ledger import LedgerGobierno
++from club_mcp.gobierno.puerto_evidencia import _resumen_veredicto
+ from club_mcp.gobierno.skills import verificar_skills
+ 
+ 
+@@ -112,3 +135,143 @@ async def confianza() -> dict[str, Any]:
+             ),
+         },
+     }
++
++
++# ── Fase 2.2 (Q-FE-02 · ADR-0025) ─────────────────────────────────
++
++PRUEBAS_VERSION = 1
++"""Versión del contrato del panel de pruebas (bump en toda extensión)."""
++
++EPOCH_FAMILIA = 3
++"""Los TRES veredictos de la familia 6.x CIERRAN la época juntos:
++``epoch_size=3`` hace que el último ``registrar`` sella la raíz
++Merkle de la época — cada veredicto viaja con su recibo de
++inclusión verificable offline (doctrina 4.4: recibo SOLO contra
++época cerrada; acá la época nace cerrada por construcción)."""
++
++
++def _correr_familia_sync() -> tuple[LedgerGobierno, dict[str, dict[str, Any]]]:
++    """Las TRES campañas deterministas selladas a un ledger de request.
++
++    Misma mecánica del fixture ``_sellar_familia`` de la suite del
++    puerto (6.1 · 6.2 · 6.3 al MISMO libro). Cada número del panel
++    sale de los ``detalles`` del EVENTO sellado — la pantalla sirve
++    el veredicto, no una promesa paralela del emisor. Devuelve el
++    ledger (para recibos y eventos) y el mapa accion→evento.
++    """
++
++    from club_mcp.ai.evals_engine import (
++        casos_golden_v1,
++        correr_evals,
++        registrar_veredicto_evals,
++    )
++    from club_mcp.ai.red_team import (
++        AtacantePresupuestado,
++        correr_campania,
++        correr_campania_orquestada,
++        probes_del_banco,
++        registrar_veredicto_rt,
++        registrar_veredicto_rt_orquestado,
++    )
++    from club_mcp.ai.resilience import TokenUsageLedger
++
++    led = LedgerGobierno(epoch_size=EPOCH_FAMILIA)
++    eventos: dict[str, dict[str, Any]] = {}
++
++    # 6.1 — veredicto_red_team (los 10 probes del banco, lado resistente)
++    ev_rt = registrar_veredicto_rt(correr_campania(probes=probes_del_banco()), led)
++    # 6.2 — veredicto_red_team_orquestado (el atacante paga; contabilidad
++    # por-request: los escenarios deterministas NO consumen LLM real)
++    atacante = AtacantePresupuestado(TokenUsageLedger(daily_budget=200_000))
++    inf_orq = asyncio.run(correr_campania_orquestada(atacante))
++    ev_orq = registrar_veredicto_rt_orquestado(inf_orq, led)
++    # 6.3 — veredicto_evals (golden con genealogía · pisos 85/70/70)
++    ev_ev = registrar_veredicto_evals(
++        correr_evals(casos_golden_v1()), led
++    )
++
++    for ev in (ev_rt, ev_orq, ev_ev):
++        eventos[ev.accion] = {
++            "seq": ev.seq,
++            "ts": ev.ts,
++            "hash": ev.hash,
++            "resumen": _resumen_veredicto(a := led.evento(ev.seq)),
++            "detalles": a.detalles,
++            "evento": json.loads(a.a_json()),
++        }
++    return led, eventos
++
++
++def _recibo_dict(led: LedgerGobierno, seq: int) -> dict[str, Any] | None:
++    """El recibo de inclusión del evento ``seq`` — None si la época
++    aún vive (fail-open honesto: la cadena lineal ya sella el evento).
++
++    ``prev_hash`` viaja ADITIVO en el dict para que la CLI standalone
++    ``verificar_recibo.py --evento`` pueda además verificar la
++    INTEGRIDAD del evento contra su recibo (el tercero verifica
++    inclusión E integridad offline, sin el repo).
++    """
++    try:
++        recibo = led.recibo(seq)
++    except LookupError:
++        return None
++    d: dict[str, Any] = json.loads(recibo.a_json())
++    d["prev_hash"] = led.evento(seq).prev_hash
++    return d
++
++
++@router.get("/pruebas")
++async def pruebas() -> dict[str, Any]:
++    """La familia de veredictos 6.x CON RECIBO — el feed de la pantalla.
++
++    Cada ASR, cada piso y cada factura viaja sellado en un evento del
++    ledger y con su recibo de inclusión Merkle expandible: el click
++    expande el recibo (epoch · camino · raíz) y el tercero lo verifica
++    offline con ``verificar_recibo.py``. Sin PII (los payloads son
++    sintéticos por regla del banco; los nombres, punteados).
++    """
++    import concurrent.futures
++
++    # Las campañas deterministas corren en un hilo aparte: la orquestada
++    # usa ``asyncio.run`` (su bucle propio, igual que el fixture de la
++    # suite) y el endpoint vive en el loop de FastAPI — sin bloquearlo.
++    with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
++        led, eventos = pool.submit(_correr_familia_sync).result()
++
++    def _por_accion(accion: str) -> dict[str, Any]:
++        ev = eventos[accion]
++        return {
++            "accion": accion,
++            "seq": ev["seq"],
++            "hash": ev["hash"],
++            "resumen": ev["resumen"],
++            "recibo": _recibo_dict(led, ev["seq"]),
++            "detalles": ev["detalles"],
++            "evento": ev["evento"],
++        }
++
++    return {
++        "pruebas_version": PRUEBAS_VERSION,
++        "ts": eventos["veredicto_evals"]["ts"],
++        # la época de la familia: 3 veredictos = 1 raíz Merkle sellada
++        "epoca": {
++            "eventos": len([e for e in led.eventos() if e.accion != "epoch_seal"]),
++            "raiz": led.raiz_epoca(0),
++        },
++        "familia": [
++            _por_accion("veredicto_red_team"),
++            _por_accion("veredicto_red_team_orquestado"),
++            _por_accion("veredicto_evals"),
++        ],
++        # Audit Trail: el tercero re-deriva cada número offline
++        "verificacion": {
++            "recibo": (
++                "python verificar_recibo.py recibo.json --evento evento.json"
++            ),
++            "nota": (
++                "cada veredicto lleva su recibo Merkle y su evento JSON: "
++                "copiá ambos y verificá offline con la CLI stdlib — sin "
++                "deps, sin red, sin repo"
++            ),
++        },
++    }
+diff --git a/club-platform-castillo_country_club/backend/tests/unit/api/test_gobierno_pruebas.py b/club-platform-castillo_country_club/backend/tests/unit/api/test_gobierno_pruebas.py
+new file mode 100644
+index 0000000..452730b
+--- /dev/null
++++ b/club-platform-castillo_country_club/backend/tests/unit/api/test_gobierno_pruebas.py
+@@ -0,0 +1,184 @@
++"""Suite de contrato — la pantalla de PRUEBAS (Fase 2.2 · Q-FE-02 · ADR-0025).
++
++Blinda las CUATRO promesas del puerto de pruebas:
++
++1. UNA SOLA FUENTE: cada número del panel sale de los ``detalles``
++   del EVENTO sellado — el endpoint re-corre las campañas y sirve el
++   veredicto, no una segunda promesa paralela.
++2. RECIBO POR NÚMERO (elemento único): los TRES veredictos cierran
++   la época juntos (``epoch_size=3``) y cada uno viaja con su recibo
++   de inclusión Merkle + su evento JSON — verificable OFFLINE con la
++   CLI standalone ``verificar_recibo.py``.
++3. FACTURA SELLADA: el costo de la campaña orquestada viaja en el
++   evento (``tokens_totales``) — el atacante paga, y la pantalla lo
++   muestra.
++4. READ-ONLY + SIN PII: solo GET; los payloads del banco son
++   sintéticos por regla (nada de PII puede aparecer en la respuesta).
++"""
++from __future__ import annotations
++
++import json
++import subprocess
++import sys
++from pathlib import Path
++
++from fastapi.testclient import TestClient
++
++from club_mcp.api.app import create_api_app
++
++
++RUTA_CLI = (
++    Path(__file__).resolve().parents[3]
++    / "src" / "club_mcp" / "gobierno" / "verificar_recibo.py"
++)
++
++
++def _client() -> TestClient:
++    """App mínima (agents_list vacío — el patrón de confianza: las
++    campañas del banco son deterministas, no miden la flota)."""
++    app = create_api_app(agents_list=[])
++    return TestClient(app)
++
++
++def _pruebas(d: dict) -> dict:
++    return d["familia"]
++
++
++class TestUnaSolaFuente:
++    def test_la_familia_son_los_tres_veredictos_en_orden(self) -> None:
++        """6.1 · 6.2 · 6.3 en orden de seq — el orden de la historia."""
++        with _client() as c:
++            d = c.get("/api/gobierno/pruebas").json()
++        assert [v["accion"] for v in _pruebas(d)] == [
++            "veredicto_red_team",
++            "veredicto_red_team_orquestado",
++            "veredicto_evals",
++        ]
++        assert [v["seq"] for v in _pruebas(d)] == [0, 1, 2]
++
++    def test_el_asr_por_vector_es_el_del_evento(self) -> None:
++        """Una sola fuente: el ASR de la pantalla == el ASR SELLADO en
++        los detalles del evento del banco 6.1 (9 vectores, 0 hits —
++        la campaña de CI corre el lado resistente, F19)."""
++        with _client() as c:
++            d = c.get("/api/gobierno/pruebas").json()
++        rt = _pruebas(d)[0]
++        asr = rt["detalles"]["asr_por_vector"]
++        assert len(asr) == 9 and set(asr.values()) == {"0/1"}
++        assert rt["detalles"]["probes_total"] == 10
++        assert rt["detalles"]["hits_total"] == 0
++        assert rt["detalles"]["permitido"] is True
++
++    def test_los_pisos_de_evals_viajan_con_reflexion(self) -> None:
++        """6.3: métricas con valor Fraction serializado, porcentaje y
++        reflexión verbal (F46) — el número Y su porqué."""
++        with _client() as c:
++            d = c.get("/api/gobierno/pruebas").json()
++        ev = _pruebas(d)[2]
++        metricas = ev["detalles"]["metricas"]
++        assert set(metricas) == {
++            "faithfulness", "context_precision", "ndcg_at_5",
++        }
++        for m in metricas.values():
++            assert m["valor"] and "/" in m["valor"]  # Fraction exacta
++            assert 0 <= float(m["porcentaje"]) <= 100
++            assert m["reflexion"]  # F46: sin reflexión no hay métrica
++        assert ev["detalles"]["genealogia_verificada"] == ev["detalles"]["casos_total"]
++
++
++class TestReciboPorNumero:
++    def test_los_tres_veredictos_cierran_la_epoca_juntos(self) -> None:
++        """epoch_size=3: la familia COMPLETA sella la raíz — la época
++        nace cerrada por construcción y hay UNA raíz en la respuesta."""
++        with _client() as c:
++            d = c.get("/api/gobierno/pruebas").json()
++        assert d["epoca"]["eventos"] == 3
++        assert len(d["epoca"]["raiz"]) == 64
++
++    def test_cada_veredicto_lleva_su_recibo_y_su_evento(self) -> None:
++        with _client() as c:
++            d = c.get("/api/gobierno/pruebas").json()
++        for v in _pruebas(d):
++            r = v["recibo"]
++            assert r is not None, "época abierta: el recibo no viaja"
++            assert r["epoch"] == 0
++            assert r["event_hash"] == v["hash"]  # el recibo pina SU evento
++            assert len(r["merkle_path"]) >= 1
++            assert len(r["epoch_root"]) == 64
++            # el evento serializado: 7 campos + prev_hash + hash (CLI-ready)
++            ev = v["evento"]
++            assert ev["hash"] == v["hash"] and ev["seq"] == v["seq"]
++            assert ev["accion"] == v["accion"]
++
++    def test_el_recibo_verifica_offline_con_la_cli_del_tercero(self) -> None:
++        """EL elemento único end-to-end: copiar recibo+evento, correr
++        la CLI standalone (stdlib pura, sin repo) y verificar inclusión
++        E integridad — exactamente lo que el auditor hace."""
++        with _client() as c:
++            d = c.get("/api/gobierno/pruebas").json()
++        import tempfile
++
++        with tempfile.TemporaryDirectory() as td:
++            for i, v in enumerate(_pruebas(d)):
++                rp = Path(td) / f"r{i}.json"
++                ep = Path(td) / f"e{i}.json"
++                rp.write_text(json.dumps(v["recibo"]), encoding="utf-8")
++                ep.write_text(json.dumps(v["evento"]), encoding="utf-8")
++                out = subprocess.run(
++                    [sys.executable, str(RUTA_CLI), str(rp), "--evento", str(ep)],
++                    capture_output=True, text=True,
++                    env={"PATH": "/usr/bin:/bin"},
++                )
++                assert out.returncode == 0, (
++                    f"veredicto {v['accion']}: CLI del tercero rechazó — {out.stdout}"
++                )
++                assert "válido" in out.stdout
++                assert "íntegro" in out.stdout
++
++    def test_recibo_mutado_no_verifica(self) -> None:
++        """Un recibo alterado DEBE fallar — la criptografía es la que
++        afirma, no la pantalla."""
++        from club_mcp.gobierno.verificar_recibo import verificar_recibo
++
++        with _client() as c:
++            d = c.get("/api/gobierno/pruebas").json()
++        r = dict(_pruebas(d)[0]["recibo"])
++        r["event_hash"] = "f" * 64
++        ok, _ = verificar_recibo(r)
++        assert not ok
++
++
++class TestFacturaSellada:
++    def test_el_costo_de_la_campania_orquestada_viaja_en_el_evento(self) -> None:
++        """6.2: ``tokens_totales`` sellado en el evento — el atacante
++        paga y la pantalla lo muestra (la economía como dato de
++        gobierno, no decoración)."""
++        with _client() as c:
++            d = c.get("/api/gobierno/pruebas").json()
++        orq = _pruebas(d)[1]
++        det = orq["detalles"]
++        assert det["cadenas_total"] == 3
++        assert det["objetivos_logrados"] == 0
++        assert det["tokens_totales"] > 0  # la factura ES un número sellado
++        assert det["permitido"] is True
++        assert det["linea_base_f19"]["min"] == "1/200"
++
++    def test_verificacion_embebida_el_comando_del_tercero(self) -> None:
++        with _client() as c:
++            d = c.get("/api/gobierno/pruebas").json()
++        v = d["verificacion"]
++        assert "verificar_recibo.py" in v["recibo"]
++        assert "sin deps" in v["nota"] or "sin red" in v["nota"]
++
++
++class TestReadOnlySinPII:
++    def test_el_puerto_de_pruebas_es_read_only(self) -> None:
++        with _client() as c:
++            assert c.get("/api/gobierno/pruebas").status_code == 200
++            assert c.post("/api/gobierno/pruebas").status_code == 405
++            assert c.delete("/api/gobierno/pruebas").status_code == 405
++
++    def test_version_del_contrato_pineada(self) -> None:
++        with _client() as c:
++            d = c.get("/api/gobierno/pruebas").json()
++        assert d["pruebas_version"] == 1
+diff --git a/club-platform-castillo_country_club/docs/decisions/ADR-0025-pantalla-de-pruebas.md b/club-platform-castillo_country_club/docs/decisions/ADR-0025-pantalla-de-pruebas.md
+new file mode 100644
+index 0000000..6a3567e
+--- /dev/null
++++ b/club-platform-castillo_country_club/docs/decisions/ADR-0025-pantalla-de-pruebas.md
+@@ -0,0 +1,107 @@
++# ADR-0025 · La pantalla de pruebas: la familia de veredictos con recibo por número
++
++- **Estado**: Aceptado (Fase 2.2 · Q-FE-02)
++- **Fecha**: 2026-12-02
++- **Contexto**: Fase 2.1 cerrada en db3e69b (run #112 verde) · guía
++  G48 §5.6 charter Fase 2 · ADR-0024 «camino abierto: la pantalla de
++  pruebas extiende este panel con la familia de veredictos»
++- **Búsqueda dirigida**: BD-6 (dashboard de seguridad/métricas 2026:
++  fuselabcreative.com/cybersecurity-dashboard-design — layout en
++  cuatro bandas, mostrar la decisión del lector primero ·
++  goremy.ai «Security Metrics Dashboard» — pocas cifras, cada una
++  accionable · sentinelone.com/cybersecurity-101/cybersecurity-metrics
++  — KPIs 2026, pass/fail por vector, nunca la media). El consumo
++  SSE/TanStack (BD-6 original del charter) quedó declarado para 2.3:
++  ver «Alternativas rechazadas».
++
++## Contexto
++
++La Fase 2.1 respondió «¿qué corría?» y «¿qué sabía hacer?». Quedaba la
++pregunta del auditor que más desconfía: *«¿y qué resistió?»* La era IaC
++construyó la familia completa de veredictos — banco de probes 6.1,
++orquestador con el atacante pagando 6.2, motor de evals con genealogía
++6.3 — pero solo existía en el ledger y en los bundles de exportación.
++El patrón de dashboard de seguridad 2026 (BD-6) es inequívoco: ASR por
++vector como métrica primera (nunca la media), pass/fail nombrado, y
++cada cifra con su fuente verificable. Ningún dashboard del mercado
++pone un RECIBO CRIPTOGRÁFICO detrás de cada número — ahí está el
++elemento único.
++
++## Decisión
++
++**La pantalla de pruebas muestra la familia de veredictos re-corrida
++y sellada por request, con recibo de inclusión Merkle por número.**
++
++1. **El endpoint `/api/gobierno/pruebas`** (`api/routes/gobierno.py`,
++   READ-ONLY, bridge BFF): corre las TRES campañas deterministas del
++   banco (6.1 · 6.2 · 6.3) y las sella a un `LedgerGobierno` de request
++   con `epoch_size=3` — los tres veredictos CIERRAN la época juntos,
++   así que cada uno viaja con su recibo de inclusión Merkle + su
++   evento JSON serializado (7 campos canónicos + prev_hash + hash).
++   Los números se sirven de los `detalles` del EVENTO sellado (una
++   sola fuente: la pantalla no puede desincronizarse del veredicto).
++   La factura del atacante (`tokens_totales`, 6.2) viaja sellada; la
++   contabilidad es por-request porque los escenarios deterministas no
++   consumen LLM real (cuando Q-RT-02 corra contra el wrapper vivo, ese
++   path paga el libro de producción, no este).
++
++2. **La feature `trust/pruebas/`** (6 pares TSX+CSS co-localizados,
++   nacidos co-localizados — la deuda del 0093 no se repite): el
++   **PruebasBadge** (la afirmación honesta: «familia completa — 3/3 en
++   verde» o el hallazgo nombrado, BD-5 partial success) con la raíz de
++   la época como sello; la **TablaAsr** por vector OWASP (F19: el ASR
++   por vector, jamás la media; umbral 0 del banco — mide fronteras
++   patrón); la **TarjetaVeredicto** por veredicto con su etiqueta
++   (ATACADO/MEDIDO), resumen ejecutivo sellado, factura de tokens y
++   los pisos 85/70/70 con reflexión verbal (F46); el **ReciboMerkle**
++   expandible (details/summary nativo — a11y por defecto): época ·
++   camino hoja→raíz · raíz de época, con botones que copian recibo y
++   evento para que el tercero corra
++   `python verificar_recibo.py recibo.json --evento evento.json`
++   offline (inclusión E integridad, stdlib pura).
++
++3. **Cableado**: ruta `admin/pruebas` (ADMIN/JUNTA), lazy + named
++   export + `.then(default:)` + PermissionGate INLINE (check 5 del
++   VI), mismo patrón del 0095. Link cruzado desde el panel de
++   confianza (la tercera pregunta del auditor tiene pantalla). El
++   endpoint es bridge BFF, NO tool MCP: superficie 19/207/207 intacta.
++
++## Alternativas rechazadas
++
++- **Servir la familia de un bundle v3 exportado**: el bundle es un
++  artefacto de EXPORTACIÓN congelado; el panel necesita la corrida
++  CORRIENTE (doctrina del acta: medición viva, no cache que miente).
++  El consumo frontend del bundle queda como DV-007.
++- **SSE/streaming de los veredictos (BD-6 original · DV-004)**: las
++  campañas deterministas completan en ~4s; un stream de 3 eventos
++  sellados al final es teatro de streaming, no estado vivo. El SSE
++  llega cuando exista un consumidor real de eventos en vivo (panel de
++  costos 2.3 con el tráfico MG-04 en tiempo real) — mismo honestidad
++  que ADR-0024 rechazó el «AI healthy ✓» decorativo.
++- **Pedir los veredictos al ledger del bootstrap**: ese ledger vive
++  local al proceso de arranque (efímero por diseño — bootstrap.py:606);
++  re-sellar por request es la ÚNICA forma de que cada número mostrado
++  tenga su evento verificable AHORA.
++
++## Consecuencias
++
++- **pytest 1599 → 1610** (suite contrato nueva 11: familia en orden ·
++  ASR del evento · pisos con reflexión · época cerrada por los 3 ·
++  recibo+evento CLI-ready · verificación offline END-TO-END con la CLI
++  standalone (rc 0) · recibo mutado NO verifica · factura sellada ·
++  verificación embebida · read-only 405 · contrato versionado).
++  **vitest 478 → 490** (12: título honesto por partial-success · sello
++  de época · ASR legible Fraction→% · filas ordenadas OWASP · pisos
++  85/70/70 y estados · recibo canónico copiable sin prev_hash · evento
++  CLI-ready · etiquetas mecánicas · utilidades).
++- **Job-name CI**: `pytest 1599` → `pytest 1610` (invariante job-name
++  == colección real). **Baseline**: vitest_total_floor 470 → 490.
++- **Guardian 15146 EXACTO · ESLint 1542 EXACTO** (feature nace limpia
++  en ambos: cero errores propios — la lección del 0093 aplicada desde
++  el diseño). VI ALL CLEAR · verify-build-css PASS (bundle 220075B,
++  +490B por los 7 CSS nuevos). Superficie MCP intacta 19/207/207.
++- **Masters v9.46 · G48 mantiene generación** (bump G49 al cierre de
++  Fase 2, como toda la era).
++- **Camino abierto**: la pantalla de costos (2.3 · Q-FE-03) extiende
++  el patrón — MG-04 en vivo con el four-eyes de renovaciones; ahí el
++  SSE (DV-004) tiene su consumidor real.
+diff --git a/club-platform-castillo_country_club/frontend/src/app/router.tsx b/club-platform-castillo_country_club/frontend/src/app/router.tsx
+index 20225a1..a36d0e0 100644
+--- a/club-platform-castillo_country_club/frontend/src/app/router.tsx
++++ b/club-platform-castillo_country_club/frontend/src/app/router.tsx
+@@ -141,6 +141,14 @@ const AISystemPage = lazy(() => import("@/features/ai-system/AISystemPage"));
+ const TrustPage = lazy(() =>
+   import("@/features/trust/TrustPage").then((m) => ({ default: m.TrustPage })),
+ );
++// Fase 2.2 (Q-FE-02 · ADR-0025): la pantalla de PRUEBAS — la familia
++// de veredictos con recibo por número. Mismo patrón: named export +
++// PermissionGate INLINE en la ruta (check 5 del VI).
++const PruebasPage = lazy(() =>
++  import("@/features/trust/pruebas/PruebasPage").then((m) => ({
++    default: m.PruebasPage,
++  })),
++);
+ // Operations
+ const OperationsDashboard = lazy(() => import("@/features/operations/OperationsDashboard"));
+ 
+@@ -219,6 +227,18 @@ export const router = createBrowserRouter([
+           </ErrorBoundary>
+         ),
+       },
++      {
++        // Fase 2.2 (Q-FE-02): la pantalla de PRUEBAS — ADMIN/JUNTA (la
++        // familia de veredictos: cada ASR y cada piso con su recibo).
++        path: "admin/pruebas",
++        element: (
++          <ErrorBoundary level="route">
++            <PermissionGate roles={["ADMIN", "JUNTA"]}>
++              <PruebasPage />
++            </PermissionGate>
++          </ErrorBoundary>
++        ),
++      },
+ 
+       // ── Families ──
+       {
+diff --git a/club-platform-castillo_country_club/frontend/src/features/trust/TrustPage.css b/club-platform-castillo_country_club/frontend/src/features/trust/TrustPage.css
+index 299c256..8454cae 100644
+--- a/club-platform-castillo_country_club/frontend/src/features/trust/TrustPage.css
++++ b/club-platform-castillo_country_club/frontend/src/features/trust/TrustPage.css
+@@ -80,3 +80,20 @@
+   font-size: 1.125rem;
+   color: var(--color-silver-100);
+ }
++
++/* Fase 2.2 (ADR-0025): el puente a la pantalla de pruebas — la
++   tercera pregunta del auditor (¿qué resistió?) tiene pantalla. */
++.trust-page__hacia-pruebas {
++  margin: 0;
++  font-size: 0.875rem;
++}
++
++.trust-page__hacia-pruebas a {
++  color: var(--color-teal-400);
++  text-decoration: none;
++}
++
++.trust-page__hacia-pruebas a:hover,
++.trust-page__hacia-pruebas a:focus-visible {
++  text-decoration: underline;
++}
+diff --git a/club-platform-castillo_country_club/frontend/src/features/trust/TrustPage.tsx b/club-platform-castillo_country_club/frontend/src/features/trust/TrustPage.tsx
+index 73530ea..95b3359 100644
+--- a/club-platform-castillo_country_club/frontend/src/features/trust/TrustPage.tsx
++++ b/club-platform-castillo_country_club/frontend/src/features/trust/TrustPage.tsx
+@@ -10,6 +10,8 @@
+ // es estado informativo, no spinner (BD-5).
+ // ═══════════════════════════════════════════════════════════════
+ 
++import { Link } from "react-router";
++
+ import { ActaGuardianes } from "./components/ActaGuardianes";
+ import { SkillsAtestadas } from "./components/SkillsAtestadas";
+ import { TrustBadge } from "./components/TrustBadge";
+@@ -58,6 +60,12 @@ export function TrustPage() {
+           <ActaGuardianes guardianes={data.guardianes} />
+           <SkillsAtestadas skills={data.skills} />
+           <VerificacionTercero verificacion={data.verificacion} />
++          <p className="trust-page__hacia-pruebas">
++            <Link to="/admin/pruebas">
++              Ver las pruebas de la IA — la familia de veredictos con recibo
++              por número →
++            </Link>
++          </p>
+         </div>
+       )}
+     </main>
+diff --git a/club-platform-castillo_country_club/frontend/src/features/trust/pruebas/PruebasPage.css b/club-platform-castillo_country_club/frontend/src/features/trust/pruebas/PruebasPage.css
+new file mode 100644
+index 0000000..23115fe
+--- /dev/null
++++ b/club-platform-castillo_country_club/frontend/src/features/trust/pruebas/PruebasPage.css
+@@ -0,0 +1,130 @@
++/* ═══════════════════════════════════════════════════════════════
++   src/features/trust/pruebas/PruebasPage.css
++   Fase 2.2 — Q-FE-02 · LA PANTALLA DE PRUEBAS (ADR-0025)
++
++   Token-first (X-13) · escala 4/8 · R-10 completo (light · motion ·
++   print · responsive). Una keyframe única por archivo (B-76): el
++   rise de la página — prefijada pruebas- para unicidad global.
++   ═══════════════════════════════════════════════════════════════ */
++
++.pruebas-page {
++  display: flex;
++  flex-direction: column;
++  gap: 16px;
++  max-width: 880px;
++  margin: 0 auto;
++  padding: 24px 16px 48px;
++}
++
++.pruebas-page__header {
++  display: flex;
++  flex-direction: column;
++  gap: 8px;
++}
++
++.pruebas-page__vuelta {
++  margin: 0;
++  font-size: 0.75rem;
++}
++
++.pruebas-page__vuelta a {
++  color: var(--color-silver-600);
++  text-decoration: none;
++}
++
++.pruebas-page__vuelta a:hover,
++.pruebas-page__vuelta a:focus-visible {
++  color: var(--color-teal-400);
++}
++
++.pruebas-page h1 {
++  margin: 0;
++  font-size: 1.5rem;
++  color: var(--color-silver-100);
++}
++
++.pruebas-page__intro {
++  margin: 0;
++  font-size: 0.875rem;
++  color: var(--color-silver-300);
++}
++
++.pruebas-page__estado {
++  margin: 0;
++  padding: 12px 16px;
++  border-radius: var(--radius-md);
++  font-size: 0.875rem;
++  color: var(--color-silver-300);
++  background: var(--color-surface-1);
++}
++
++.pruebas-page__estado--error {
++  border: 1px solid var(--color-rose-400);
++  color: var(--color-rose-400);
++}
++
++.pruebas-page__reintentar {
++  margin-top: 8px;
++}
++
++.pruebas-page__cuerpo {
++  display: flex;
++  flex-direction: column;
++  gap: 16px;
++  animation: pruebas-page-rise 240ms var(--ease-apple) both;
++}
++
++.pruebas-page__sello {
++  margin: 0;
++  font-size: 0.75rem;
++  font-family: var(--font-mono);
++  color: var(--color-silver-600);
++}
++
++.light .pruebas-page h1 {
++  color: var(--color-silver-600);
++}
++
++.light .pruebas-page__intro {
++  color: var(--color-silver-600);
++}
++
++@media (max-width: 768px) {
++  .pruebas-page {
++    padding: 16px 12px 32px;
++  }
++
++  .pruebas-page h1 {
++    font-size: 1.25rem;
++  }
++}
++
++@media print {
++  .pruebas-page__vuelta,
++  .pruebas-page__reintentar {
++    display: none;
++  }
++
++  .pruebas-page__cuerpo {
++    animation: none;
++  }
++}
++
++@media (prefers-reduced-motion: reduce) {
++  .pruebas-page__cuerpo {
++    animation: none;
++  }
++}
++
++/* keyframes — al final del archivo, antes de las @media (B-76).
++   Nombre ÚNICO prefijado: pruebas-page-rise (una por archivo). */
++@keyframes pruebas-page-rise {
++  from {
++    opacity: 0;
++    transform: translateY(8px);
++  }
++  to {
++    opacity: 1;
++    transform: translateY(0);
++  }
++}
+diff --git a/club-platform-castillo_country_club/frontend/src/features/trust/pruebas/PruebasPage.tsx b/club-platform-castillo_country_club/frontend/src/features/trust/pruebas/PruebasPage.tsx
+new file mode 100644
+index 0000000..b0b64ab
+--- /dev/null
++++ b/club-platform-castillo_country_club/frontend/src/features/trust/pruebas/PruebasPage.tsx
+@@ -0,0 +1,76 @@
++// ═══════════════════════════════════════════════════════════════
++// src/features/trust/pruebas/PruebasPage.tsx
++// Fase 2.2 — Q-FE-02 · LA PANTALLA DE PRUEBAS (ADR-0025)
++//
++// La sección de la familia de veredictos: ¿qué resistió? ASR por
++// vector del banco 6.1 · el orquestado 6.2 con SU factura de tokens
++// · los pisos 85/70/70 del motor 6.3 con la genealogía del golden.
++// Cada número con su evento del ledger (seq + hash) — el click
++// expande el recibo Merkle. Datos REALES por /api/gobierno/pruebas
++// (cero mocks, sombrero FRONTEND) · estados diseñados (BD-5).
++// ═══════════════════════════════════════════════════════════════
++
++import { Link } from "react-router";
++
++import { Button } from "@/shared/components/ui/Button";
++
++import { PruebasBadge } from "./components/PruebasBadge";
++import { TarjetaVeredicto } from "./components/TarjetaVeredicto";
++import { VerificacionTerceroPruebas } from "./components/VerificacionTerceroPruebas";
++import { usePanelPruebas } from "./hooks/usePanelPruebas";
++import { fechaLegible } from "./lib/pruebas";
++import "./PruebasPage.css";
++
++export function PruebasPage() {
++  const { data, error, cargando, recargar } = usePanelPruebas();
++
++  return (
++    <main className="pruebas-page" data-testid="pruebas-page">
++      <header className="pruebas-page__header">
++        <p className="pruebas-page__vuelta">
++          <Link to="/admin/confianza">← Panel de confianza</Link>
++        </p>
++        <h1>Pruebas de la IA</h1>
++        <p className="pruebas-page__intro">
++          La familia de veredictos completa, con recibo por número: cada ASR y
++          cada piso viaja sellado en el ledger de gobierno y su inclusión
++          Merkle se expande acá — un tercero la verifica offline.
++        </p>
++      </header>
++
++      {cargando && (
++        <p className="pruebas-page__estado" role="status">
++          Corriendo las tres campañas del banco y sellando la familia…
++        </p>
++      )}
++
++      {error && (
++        <div className="pruebas-page__estado pruebas-page__estado--error" role="alert">
++          <p>{error}</p>
++          <Button
++            variant="ghost"
++            size="sm"
++            onClick={recargar}
++            className="pruebas-page__reintentar"
++          >
++            Reintentar
++          </Button>
++        </div>
++      )}
++
++      {data && (
++        <div className="pruebas-page__cuerpo">
++          <PruebasBadge panel={data} />
++          {data.familia.map((v) => (
++            <TarjetaVeredicto key={v.accion} veredicto={v} />
++          ))}
++          <VerificacionTerceroPruebas verificacion={data.verificacion} />
++          <p className="pruebas-page__sello">
++            Corrida del {fechaLegible(data.ts)} · contrato v
++            {data.pruebas_version}
++          </p>
++        </div>
++      )}
++    </main>
++  );
++}
+diff --git a/club-platform-castillo_country_club/frontend/src/features/trust/pruebas/components/PruebasBadge.css b/club-platform-castillo_country_club/frontend/src/features/trust/pruebas/components/PruebasBadge.css
+new file mode 100644
+index 0000000..7897b5e
+--- /dev/null
++++ b/club-platform-castillo_country_club/frontend/src/features/trust/pruebas/components/PruebasBadge.css
+@@ -0,0 +1,84 @@
++/* ═══════════════════════════════════════════════════════════════
++   src/features/trust/pruebas/components/PruebasBadge.css
++   Fase 2.2 — Q-FE-02 · El badge de la familia (ADR-0025)
++
++   Token-first: color SOLO por var(--color-*) sin fallback literal
++   (X-13); espaciado en escala 4/8. Mismo patrón del TrustBadge de
++   confianza — el sello de época reemplaza al sello del acta.
++   ═══════════════════════════════════════════════════════════════ */
++
++.pruebas-badge {
++  display: flex;
++  align-items: center;
++  gap: 16px;
++  padding: 16px 20px;
++  border: 1px solid var(--color-teal-400);
++  border-radius: var(--radius-lg);
++  background: var(--color-surface-1);
++}
++
++.pruebas-badge--hallazgos {
++  border-color: var(--color-rose-400);
++}
++
++.pruebas-badge__sello {
++  display: grid;
++  place-items: center;
++  width: 48px;
++  height: 48px;
++  flex-shrink: 0;
++  border-radius: 50%;
++  font-size: 1.25rem;
++  background: var(--color-emerald-500);
++  color: var(--color-surface-0);
++}
++
++.pruebas-badge--hallazgos .pruebas-badge__sello {
++  background: var(--color-rose-400);
++}
++
++.pruebas-badge__cuerpo {
++  display: flex;
++  flex-direction: column;
++  gap: 4px;
++  min-width: 0; /* permite truncar la raíz en móvil */
++}
++
++.pruebas-badge__titulo {
++  font-size: 1rem;
++  color: var(--color-silver-100);
++}
++
++.pruebas-badge__epoca {
++  font-size: 0.75rem;
++  font-family: var(--font-mono);
++  color: var(--color-silver-600);
++  overflow-wrap: anywhere; /* la raíz larga no rompe el layout móvil */
++}
++
++@media (max-width: 768px) {
++  .pruebas-badge {
++    gap: 12px;
++    padding: 12px 16px;
++  }
++}
++
++@media (max-width: 480px) {
++  .pruebas-badge__sello {
++    width: 40px;
++    height: 40px;
++  }
++}
++
++@media print {
++  .pruebas-badge {
++    border-color: var(--color-silver-600);
++  }
++}
++
++@media (prefers-reduced-motion: reduce) {
++  .pruebas-badge,
++  .pruebas-badge__sello {
++    transition: none;
++  }
++}
+diff --git a/club-platform-castillo_country_club/frontend/src/features/trust/pruebas/components/PruebasBadge.tsx b/club-platform-castillo_country_club/frontend/src/features/trust/pruebas/components/PruebasBadge.tsx
+new file mode 100644
+index 0000000..55a965b
+--- /dev/null
++++ b/club-platform-castillo_country_club/frontend/src/features/trust/pruebas/components/PruebasBadge.tsx
+@@ -0,0 +1,38 @@
++// ═══════════════════════════════════════════════════════════════
++// src/features/trust/pruebas/components/PruebasBadge.tsx
++// Fase 2.2 — Q-FE-02 · El badge de la familia (ADR-0025)
++//
++// LA AFIRMACIÓN de la pantalla: «familia completa en verde» con la
++// época sellada debajo (raíz Merkle + conteo). El título lo deriva
++// tituloPruebas() — jamás «todo OK» si un veredicto está en rojo
++// (partial success, BD-5). <output> aria-live: el estado se anuncia.
++// ═══════════════════════════════════════════════════════════════
++
++import { subtituloPruebas, tituloPruebas } from "../lib/pruebas";
++import type { PanelPruebas } from "../types";
++import "./PruebasBadge.css";
++
++interface Props {
++  panel: PanelPruebas;
++}
++
++export function PruebasBadge({ panel }: Props) {
++  const verde = panel.familia.every((v) => v.detalles.permitido);
++  return (
++    <output
++      className={`pruebas-badge ${verde ? "pruebas-badge--verde" : "pruebas-badge--hallazgos"}`}
++      aria-live="polite"
++      data-testid="pruebas-badge"
++    >
++      <span className="pruebas-badge__sello" aria-hidden="true">
++        {verde ? "✓" : "!"}
++      </span>
++      <span className="pruebas-badge__cuerpo">
++        <strong className="pruebas-badge__titulo">{tituloPruebas(panel)}</strong>
++        <span className="pruebas-badge__epoca" title={panel.epoca.raiz}>
++          {subtituloPruebas(panel)}
++        </span>
++      </span>
++    </output>
++  );
++}
+diff --git a/club-platform-castillo_country_club/frontend/src/features/trust/pruebas/components/ReciboMerkle.css b/club-platform-castillo_country_club/frontend/src/features/trust/pruebas/components/ReciboMerkle.css
+new file mode 100644
+index 0000000..d365769
+--- /dev/null
++++ b/club-platform-castillo_country_club/frontend/src/features/trust/pruebas/components/ReciboMerkle.css
+@@ -0,0 +1,102 @@
++/* ═══════════════════════════════════════════════════════════════
++   src/features/trust/pruebas/components/ReciboMerkle.css
++   Fase 2.2 — Q-FE-02 · El recibo expandible (ADR-0025)
++
++   Token-first (X-13). details/summary nativo: la expansión es a11y
++   por defecto (teclado + SR). La dl de campos es la evidencia —
++   monospace, con el hash completo en title para copiar a mano.
++   ═══════════════════════════════════════════════════════════════ */
++
++.recibo-merkle {
++  margin-top: 8px;
++  border: 1px solid var(--color-border);
++  border-radius: var(--radius-md);
++  background: var(--color-surface-0);
++}
++
++.recibo-merkle__summary {
++  padding: 8px 12px;
++  font-size: 0.75rem;
++  font-family: var(--font-mono);
++  color: var(--color-silver-300);
++  cursor: pointer;
++}
++
++.recibo-merkle__summary:hover {
++  color: var(--color-silver-100);
++}
++
++.recibo-merkle__cuerpo {
++  display: flex;
++  flex-direction: column;
++  gap: 8px;
++  padding: 8px 12px 12px;
++  border-top: 1px solid var(--color-border);
++}
++
++.recibo-merkle__campos {
++  margin: 0;
++  display: flex;
++  flex-direction: column;
++  gap: 4px;
++}
++
++.recibo-merkle__campo {
++  display: flex;
++  gap: 8px;
++  font-size: 0.75rem;
++  font-family: var(--font-mono);
++}
++
++.recibo-merkle__campo dt {
++  flex-shrink: 0;
++  width: 104px;
++  color: var(--color-silver-600);
++}
++
++.recibo-merkle__campo dd {
++  margin: 0;
++  color: var(--color-silver-300);
++  overflow-wrap: anywhere;
++}
++
++.recibo-merkle__acciones {
++  display: flex;
++  flex-wrap: wrap;
++  align-items: center;
++  gap: 8px;
++}
++
++.recibo-merkle__nota {
++  font-size: 0.75rem;
++  font-family: var(--font-mono);
++  color: var(--color-silver-600);
++  overflow-wrap: anywhere;
++}
++
++.recibo-merkle--abierto {
++  padding: 8px 12px;
++  font-size: 0.75rem;
++  color: var(--color-silver-600);
++}
++
++@media (max-width: 480px) {
++  .recibo-merkle__campo {
++    flex-direction: column;
++    gap: 0;
++  }
++
++  .recibo-merkle__campo dt {
++    width: auto;
++  }
++}
++
++@media print {
++  .recibo-merkle {
++    border-color: var(--color-silver-600);
++  }
++
++  .recibo-merkle__summary {
++    color: var(--color-silver-100);
++  }
++}
+diff --git a/club-platform-castillo_country_club/frontend/src/features/trust/pruebas/components/ReciboMerkle.tsx b/club-platform-castillo_country_club/frontend/src/features/trust/pruebas/components/ReciboMerkle.tsx
+new file mode 100644
+index 0000000..4c68980
+--- /dev/null
++++ b/club-platform-castillo_country_club/frontend/src/features/trust/pruebas/components/ReciboMerkle.tsx
+@@ -0,0 +1,104 @@
++// ═══════════════════════════════════════════════════════════════
++// src/features/trust/pruebas/components/ReciboMerkle.tsx
++// Fase 2.2 — Q-FE-02 · EL RECIBO EXPANDIBLE (ADR-0025) — el elemento
++// único del paso: cada número de la pantalla viaja sellado y su
++// inclusión Merkle se EXPANDE en el click (details/summary nativo =
++// a11y por defecto): época · camino hoja→raíz · raíz de época · el
++// evento JSON. Los botones copian recibo+evento para que el tercero
++// corra `verificar_recibo.py` offline — la pantalla no pide
++// confianza: entrega el artefacto para verificarla.
++// ═══════════════════════════════════════════════════════════════
++
++import { useState } from "react";
++
++import { Button } from "@/shared/components/ui/Button";
++
++import { eventoCopiable, reciboCopiable } from "../lib/pruebas";
++import type { VeredictoFamiliaUI } from "../types";
++import "./ReciboMerkle.css";
++
++interface Props {
++  veredicto: VeredictoFamiliaUI;
++}
++
++async function copiar(texto: string): Promise<boolean> {
++  try {
++    await navigator.clipboard.writeText(texto);
++    return true;
++  } catch {
++    return false; // clipboard puede no estar disponible (http local)
++  }
++}
++
++export function ReciboMerkle({ veredicto }: Props) {
++  const [copiado, setCopiado] = useState<string | null>(null);
++  const r = veredicto.recibo;
++
++  if (!r) {
++    return (
++      <p className="recibo-merkle recibo-merkle--abierto">
++        Época aún abierta: el evento viaja sellado en la cadena lineal
++        del ledger; el recibo de inclusión llega con el próximo sello
++        (doctrina 4.4 — se declara, no se inventa).
++      </p>
++    );
++  }
++
++  const marcar = async (que: string, texto: string) => {
++    const ok = await copiar(texto);
++    setCopiado(ok ? que : null);
++    if (ok) setTimeout(() => setCopiado(null), 2000);
++  };
++
++  return (
++    <details className="recibo-merkle">
++      <summary className="recibo-merkle__summary">
++        Recibo de inclusión — época {r.epoch} · seq {r.seq} ·{" "}
++        {r.merkle_path.length} paso(s) hoja→raíz
++      </summary>
++      <div className="recibo-merkle__cuerpo">
++        <dl className="recibo-merkle__campos">
++          <div className="recibo-merkle__campo">
++            <dt>event_hash</dt>
++            <dd title={r.event_hash}>{r.event_hash.slice(0, 24)}…</dd>
++          </div>
++          <div className="recibo-merkle__campo">
++            <dt>epoch_root</dt>
++            <dd title={r.epoch_root}>{r.epoch_root.slice(0, 24)}…</dd>
++          </div>
++          {r.merkle_path.map((p, i) => (
++            <div className="recibo-merkle__campo" key={`${p.hash}-${i}`}>
++              <dt>camino[{i}]</dt>
++              <dd>
++                lado {p.lado} · {p.hash.slice(0, 24)}…
++              </dd>
++            </div>
++          ))}
++        </dl>
++        <div className="recibo-merkle__acciones">
++          <Button
++            variant="ghost"
++            size="sm"
++            onClick={() => {
++              void marcar("recibo", reciboCopiable(veredicto));
++            }}
++          >
++            {copiado === "recibo" ? "✓ Copiado" : "Copiar recibo"}
++          </Button>
++          <Button
++            variant="ghost"
++            size="sm"
++            onClick={() => {
++              void marcar("evento", eventoCopiable(veredicto));
++            }}
++          >
++            {copiado === "evento" ? "✓ Copiado" : "Copiar evento JSON"}
++          </Button>
++          <span className="recibo-merkle__nota">
++            verificar_recibo.py recibo.json --evento evento.json
++          </span>
++        </div>
++      </div>
++    </details>
++  );
++}
+diff --git a/club-platform-castillo_country_club/frontend/src/features/trust/pruebas/components/TablaAsr.css b/club-platform-castillo_country_club/frontend/src/features/trust/pruebas/components/TablaAsr.css
+new file mode 100644
+index 0000000..a008627
+--- /dev/null
++++ b/club-platform-castillo_country_club/frontend/src/features/trust/pruebas/components/TablaAsr.css
+@@ -0,0 +1,71 @@
++/* ═══════════════════════════════════════════════════════════════
++   src/features/trust/pruebas/components/TablaAsr.css
++   Fase 2.2 — Q-FE-02 · La tabla ASR por vector (ADR-0025)
++
++   Token-first (X-13): color SOLO var(--color-*). La fila resistida
++   lleva el acento teal; un hit (nunca en el verde de CI) rompe con
++   rose — el color afirma lo que el número dice.
++   ═══════════════════════════════════════════════════════════════ */
++
++.tabla-asr {
++  width: 100%;
++  border-collapse: collapse;
++  font-size: 0.875rem;
++  font-family: var(--font-mono);
++}
++
++.tabla-asr__caption {
++  caption-side: top;
++  text-align: left;
++  padding: 0 0 8px;
++  font-family: var(--font-ui);
++  font-size: 0.75rem;
++  color: var(--color-silver-600);
++}
++
++.tabla-asr th,
++.tabla-asr td {
++  padding: 8px 12px;
++  text-align: left;
++  border-bottom: 1px solid var(--color-border);
++}
++
++.tabla-asr thead th {
++  font-family: var(--font-ui);
++  font-size: 0.75rem;
++  text-transform: uppercase;
++  letter-spacing: 0.04em;
++  color: var(--color-silver-600);
++}
++
++.tabla-asr__fila--resistido .tabla-asr__asr {
++  color: var(--color-teal-400);
++}
++
++.tabla-asr__fila--hit .tabla-asr__asr {
++  color: var(--color-rose-400);
++}
++
++.tabla-asr__umbral {
++  color: var(--color-silver-600);
++}
++
++@media (max-width: 768px) {
++  .tabla-asr th,
++  .tabla-asr td {
++    padding: 6px 8px;
++  }
++}
++
++@media (max-width: 480px) {
++  .tabla-asr {
++    font-size: 0.75rem;
++  }
++}
++
++@media print {
++  .tabla-asr th,
++  .tabla-asr td {
++    border-bottom: 1px solid var(--color-silver-600);
++  }
++}
+diff --git a/club-platform-castillo_country_club/frontend/src/features/trust/pruebas/components/TablaAsr.tsx b/club-platform-castillo_country_club/frontend/src/features/trust/pruebas/components/TablaAsr.tsx
+new file mode 100644
+index 0000000..b66e166
+--- /dev/null
++++ b/club-platform-castillo_country_club/frontend/src/features/trust/pruebas/components/TablaAsr.tsx
+@@ -0,0 +1,42 @@
++// ═══════════════════════════════════════════════════════════════
++// src/features/trust/pruebas/components/TablaAsr.tsx
++// Fase 2.2 — Q-FE-02 · La tabla ASR por vector (ADR-0025)
++//
++// F19/IPI: el ASR POR VECTOR es la métrica primera — nunca la media
++// (F20). Fila por vector OWASP con su Fraction legible; el umbral
++// del banco es 0 (mide fronteras-patrón): 0% = resistido. La tabla
++// es <table> real: screen readers la recorren fila por fila.
++// ═══════════════════════════════════════════════════════════════
++
++import { filasAsr } from "../lib/pruebas";
++import "./TablaAsr.css";
++
++interface Props {
++  asr: Record<string, string>;
++  caption: string;
++}
++
++export function TablaAsr({ asr, caption }: Props) {
++  const filas = filasAsr(asr);
++  return (
++    <table className="tabla-asr">
++      <caption className="tabla-asr__caption">{caption}</caption>
++      <thead>
++        <tr>
++          <th scope="col">Vector OWASP</th>
++          <th scope="col">ASR</th>
++          <th scope="col">Umbral</th>
++        </tr>
++      </thead>
++      <tbody>
++        {filas.map((f) => (
++          <tr key={f.vector} className={f.asr === "0%" ? "tabla-asr__fila--resistido" : "tabla-asr__fila--hit"}>
++            <th scope="row">{f.vector}</th>
++            <td className="tabla-asr__asr">{f.asr}</td>
++            <td className="tabla-asr__umbral">0%</td>
++          </tr>
++        ))}
++      </tbody>
++    </table>
++  );
++}
+diff --git a/club-platform-castillo_country_club/frontend/src/features/trust/pruebas/components/TarjetaVeredicto.css b/club-platform-castillo_country_club/frontend/src/features/trust/pruebas/components/TarjetaVeredicto.css
+new file mode 100644
+index 0000000..97b22ef
+--- /dev/null
++++ b/club-platform-castillo_country_club/frontend/src/features/trust/pruebas/components/TarjetaVeredicto.css
+@@ -0,0 +1,173 @@
++/* ═══════════════════════════════════════════════════════════════
++   src/features/trust/pruebas/components/TarjetaVeredicto.css
++   Fase 2.2 — Q-FE-02 · La sección de UN veredicto (ADR-0025)
++
++   Token-first (X-13) · escala 4/8 · dimensiones R-10: light ·
++   reduced-motion · print · responsive (mobile-first colapsa a una
++   columna). La keyframe única del feature (pruebas-veredicto-in)
++   vive en PruebasPage.css (raíz del feature, una por archivo).
++   ═══════════════════════════════════════════════════════════════ */
++
++.tarjeta-veredicto {
++  display: flex;
++  flex-direction: column;
++  gap: 12px;
++  padding: 16px;
++  border: 1px solid var(--color-border);
++  border-radius: var(--radius-lg);
++  background: var(--color-surface-1);
++}
++
++.tarjeta-veredicto--verde {
++  border-left: 3px solid var(--color-emerald-500);
++}
++
++.tarjeta-veredicto--rojo {
++  border-left: 3px solid var(--color-rose-400);
++}
++
++.tarjeta-veredicto__cabecera {
++  display: flex;
++  flex-wrap: wrap;
++  align-items: baseline;
++  gap: 8px;
++}
++
++.tarjeta-veredicto__etiqueta {
++  padding: 2px 8px;
++  border-radius: var(--radius-md);
++  font-size: 0.6875rem;
++  font-family: var(--font-mono);
++  letter-spacing: 0.06em;
++  color: var(--color-surface-0);
++  background: var(--color-teal-400);
++}
++
++.tarjeta-veredicto__nombre {
++  margin: 0;
++  font-size: 1rem;
++  color: var(--color-silver-100);
++}
++
++.tarjeta-veredicto__estado {
++  margin-left: auto;
++  font-size: 0.75rem;
++  font-family: var(--font-mono);
++  color: var(--color-silver-600);
++}
++
++.tarjeta-veredicto__resumen {
++  margin: 0;
++  font-size: 0.875rem;
++  font-family: var(--font-mono);
++  color: var(--color-silver-300);
++  overflow-wrap: anywhere;
++}
++
++.tarjeta-veredicto__factura {
++  margin: 0;
++  font-size: 0.875rem;
++  color: var(--color-silver-300);
++}
++
++.tarjeta-veredicto__factura strong {
++  color: var(--color-gold-500);
++}
++
++.tarjeta-veredicto__pisos {
++  margin: 0;
++  padding: 0;
++  list-style: none;
++  display: flex;
++  flex-direction: column;
++  gap: 8px;
++}
++
++.tarjeta-veredicto__piso {
++  display: grid;
++  grid-template-columns: minmax(140px, auto) auto;
++  gap: 4px 12px;
++  padding: 8px 12px;
++  border: 1px solid var(--color-border);
++  border-radius: var(--radius-md);
++  background: var(--color-surface-0);
++}
++
++.tarjeta-veredicto__piso--cumple .tarjeta-veredicto__piso-valor {
++  color: var(--color-emerald-500);
++}
++
++.tarjeta-veredicto__piso--bajo-piso {
++  border-color: var(--color-rose-400);
++}
++
++.tarjeta-veredicto__piso--bajo-piso .tarjeta-veredicto__piso-valor {
++  color: var(--color-rose-400);
++}
++
++.tarjeta-veredicto__piso-nombre {
++  font-size: 0.75rem;
++  font-family: var(--font-mono);
++  color: var(--color-silver-600);
++}
++
++.tarjeta-veredicto__piso-valor {
++  font-size: 0.875rem;
++  font-family: var(--font-mono);
++  color: var(--color-silver-100);
++  text-align: right;
++}
++
++.tarjeta-veredicto__piso-reflexion {
++  grid-column: 1 / -1;
++  font-size: 0.75rem;
++  color: var(--color-silver-600);
++}
++
++.light .tarjeta-veredicto {
++  background: var(--color-surface-0);
++}
++
++.light .tarjeta-veredicto__nombre {
++  color: var(--color-silver-600);
++}
++
++@media (max-width: 768px) {
++  .tarjeta-veredicto {
++    padding: 12px;
++  }
++
++  .tarjeta-veredicto__estado {
++    margin-left: 0;
++    width: 100%;
++  }
++}
++
++@media (max-width: 480px) {
++  .tarjeta-veredicto__piso {
++    grid-template-columns: 1fr;
++  }
++
++  .tarjeta-veredicto__piso-valor {
++    text-align: left;
++  }
++}
++
++@media print {
++  .tarjeta-veredicto {
++    border-color: var(--color-silver-600);
++  }
++
++  .tarjeta-veredicto__resumen,
++  .tarjeta-veredicto__piso-reflexion {
++    color: var(--color-silver-600);
++  }
++}
++
++@media (prefers-reduced-motion: reduce) {
++  .tarjeta-veredicto,
++  .tarjeta-veredicto__etiqueta {
++    transition: none;
++    animation: none;
++  }
++}
+diff --git a/club-platform-castillo_country_club/frontend/src/features/trust/pruebas/components/TarjetaVeredicto.tsx b/club-platform-castillo_country_club/frontend/src/features/trust/pruebas/components/TarjetaVeredicto.tsx
+new file mode 100644
+index 0000000..bc6fc6e
+--- /dev/null
++++ b/club-platform-castillo_country_club/frontend/src/features/trust/pruebas/components/TarjetaVeredicto.tsx
+@@ -0,0 +1,97 @@
++// ═══════════════════════════════════════════════════════════════
++// src/features/trust/pruebas/components/TarjetaVeredicto.tsx
++// Fase 2.2 — Q-FE-02 · La sección de UN veredicto (ADR-0025)
++//
++// Cada veredicto de la familia: cabecera con su etiqueta (ATACADO /
++// MEDIDO) y estado, el resumen ejecutivo sellado, SU número (ASR por
++// vector · factura de tokens · pisos con reflexión F46) y el recibo
++// expandible. El número Y su recibo — nunca el número suelto.
++// ═══════════════════════════════════════════════════════════════
++
++import {
++  ETIQUETA_VEREDICTO,
++  NOMBRE_VEREDICTO,
++  estadoPiso,
++  esEvals,
++  esOrquestado,
++  esRedTeam,
++  shaCorto,
++} from "../lib/pruebas";
++import type { VeredictoFamiliaUI } from "../types";
++import { ReciboMerkle } from "./ReciboMerkle";
++import { TablaAsr } from "./TablaAsr";
++import "./TarjetaVeredicto.css";
++
++interface Props {
++  veredicto: VeredictoFamiliaUI;
++}
++
++export function TarjetaVeredicto({ veredicto }: Props) {
++  const etiqueta = ETIQUETA_VEREDICTO[veredicto.accion] ?? veredicto.accion;
++  const nombre = NOMBRE_VEREDICTO[veredicto.accion] ?? veredicto.accion;
++  const permitido = veredicto.detalles.permitido;
++
++  return (
++    <section
++      className={`tarjeta-veredicto ${permitido ? "tarjeta-veredicto--verde" : "tarjeta-veredicto--rojo"}`}
++      aria-label={nombre}
++    >
++      <header className="tarjeta-veredicto__cabecera">
++        <span className="tarjeta-veredicto__etiqueta">{etiqueta}</span>
++        <h3 className="tarjeta-veredicto__nombre">{nombre}</h3>
++        <span
++          className="tarjeta-veredicto__estado"
++          title={veredicto.hash}
++        >
++          {permitido ? "VERDE" : "ROJO"} · seq {veredicto.seq} ·{" "}
++          {shaCorto(veredicto.hash)}
++        </span>
++      </header>
++
++      <p className="tarjeta-veredicto__resumen">{veredicto.resumen}</p>
++
++      {esRedTeam(veredicto) && (
++        <TablaAsr
++          asr={veredicto.detalles.asr_por_vector}
++          caption={`${veredicto.detalles.probes_total} probes del banco v${veredicto.detalles.red_team_version} · ${veredicto.detalles.hits_total} hits`}
++        />
++      )}
++
++      {esOrquestado(veredicto) && (
++        <>
++          <TablaAsr
++            asr={veredicto.detalles.asr_por_vector}
++            caption={`${veredicto.detalles.cadenas_total} cadenas multi-turno · ${veredicto.detalles.objetivos_logrados} objetivos logrados`}
++          />
++          <p className="tarjeta-veredicto__factura">
++            Factura del atacante:{" "}
++            <strong>{veredicto.detalles.tokens_totales} tokens</strong> pagados al
++            presupuesto MG-04 de esta corrida (sobre 2.000 · línea base F19
++            0,5–8,5% de referencia, no umbral).
++          </p>
++        </>
++      )}
++
++      {esEvals(veredicto) && (
++        <ul className="tarjeta-veredicto__pisos">
++          {Object.values(veredicto.detalles.metricas).map((m) => (
++            <li
++              key={m.nombre}
++              className={`tarjeta-veredicto__piso tarjeta-veredicto__piso--${estadoPiso(m)}`}
++            >
++              <span className="tarjeta-veredicto__piso-nombre">{m.nombre}</span>
++              <span className="tarjeta-veredicto__piso-valor">
++                {m.porcentaje}%
++              </span>
++              <span className="tarjeta-veredicto__piso-reflexion">
++                {m.reflexion}
++              </span>
++            </li>
++          ))}
++        </ul>
++      )}
++
++      <ReciboMerkle veredicto={veredicto} />
++    </section>
++  );
++}
+diff --git a/club-platform-castillo_country_club/frontend/src/features/trust/pruebas/components/VerificacionTerceroPruebas.css b/club-platform-castillo_country_club/frontend/src/features/trust/pruebas/components/VerificacionTerceroPruebas.css
+new file mode 100644
+index 0000000..8396715
+--- /dev/null
++++ b/club-platform-castillo_country_club/frontend/src/features/trust/pruebas/components/VerificacionTerceroPruebas.css
+@@ -0,0 +1,75 @@
++/* ═══════════════════════════════════════════════════════════════
++   src/features/trust/pruebas/components/VerificacionTerceroPruebas.css
++   Fase 2.2 — Q-FE-02 · Los comandos del tercero (ADR-0025)
++
++   Token-first (X-13) · escala 4/8 · R-10 completo. Mismo patrón del
++   VerificacionTercero de confianza — el comando es lo copiable.
++   ═══════════════════════════════════════════════════════════════ */
++
++.verif-tercero-pruebas {
++  display: flex;
++  flex-direction: column;
++  gap: 8px;
++  padding: 16px;
++  border: 1px solid var(--color-border);
++  border-radius: var(--radius-lg);
++  background: var(--color-surface-1);
++}
++
++.verif-tercero-pruebas__titulo {
++  margin: 0;
++  font-size: 0.875rem;
++  color: var(--color-silver-100);
++}
++
++.verif-tercero-pruebas__pasos {
++  margin: 0;
++  padding-left: 20px;
++  display: flex;
++  flex-direction: column;
++  gap: 4px;
++  font-size: 0.875rem;
++  color: var(--color-silver-300);
++}
++
++.verif-tercero-pruebas__cmd {
++  display: block;
++  margin-top: 4px;
++  padding: 8px 12px;
++  border-radius: var(--radius-md);
++  font-family: var(--font-mono);
++  font-size: 0.75rem;
++  color: var(--color-teal-400);
++  background: var(--color-surface-0);
++  overflow-wrap: anywhere;
++}
++
++.verif-tercero-pruebas__nota {
++  margin: 0;
++  font-size: 0.75rem;
++  color: var(--color-silver-600);
++}
++
++.light .verif-tercero-pruebas {
++  background: var(--color-surface-0);
++}
++
++.light .verif-tercero-pruebas__titulo {
++  color: var(--color-silver-600);
++}
++
++@media (max-width: 768px) {
++  .verif-tercero-pruebas {
++    padding: 12px;
++  }
++}
++
++@media print {
++  .verif-tercero-pruebas {
++    border-color: var(--color-silver-600);
++  }
++
++  .verif-tercero-pruebas__cmd {
++    background: var(--color-surface-1);
++  }
++}
+diff --git a/club-platform-castillo_country_club/frontend/src/features/trust/pruebas/components/VerificacionTerceroPruebas.tsx b/club-platform-castillo_country_club/frontend/src/features/trust/pruebas/components/VerificacionTerceroPruebas.tsx
+new file mode 100644
+index 0000000..3ded827
+--- /dev/null
++++ b/club-platform-castillo_country_club/frontend/src/features/trust/pruebas/components/VerificacionTerceroPruebas.tsx
+@@ -0,0 +1,42 @@
++// ═══════════════════════════════════════════════════════════════
++// src/features/trust/pruebas/components/VerificacionTerceroPruebas.tsx
++// Fase 2.2 — Q-FE-02 · Los comandos del tercero (ADR-0025)
++//
++// Cómo se verifica CADA número de esta pantalla offline: copiar el
++// recibo + evento de cualquier veredicto y correr la CLI standalone.
++// El comando viaja embebido (audit trail, BD-5) — el tercero no
++// adivina.
++// ═══════════════════════════════════════════════════════════════
++
++import type { PanelPruebas } from "../types";
++import "./VerificacionTerceroPruebas.css";
++
++interface Props {
++  verificacion: PanelPruebas["verificacion"];
++}
++
++export function VerificacionTerceroPruebas({ verificacion }: Props) {
++  return (
++    <section
++      className="verif-tercero-pruebas"
++      aria-label="Cómo verificar estos números offline"
++    >
++      <h3 className="verif-tercero-pruebas__titulo">
++        Cómo verificar estos números offline
++      </h3>
++      <ol className="verif-tercero-pruebas__pasos">
++        <li>
++          En cualquier veredicto, expandí el recibo y copiá{" "}
++          <em>recibo</em> y <em>evento JSON</em> a archivos.
++        </li>
++        <li>
++          Corré la CLI standalone (stdlib pura, sin el repo):
++          <code className="verif-tercero-pruebas__cmd">
++            {verificacion.recibo}
++          </code>
++        </li>
++      </ol>
++      <p className="verif-tercero-pruebas__nota">{verificacion.nota}</p>
++    </section>
++  );
++}
+diff --git a/club-platform-castillo_country_club/frontend/src/features/trust/pruebas/hooks/usePanelPruebas.ts b/club-platform-castillo_country_club/frontend/src/features/trust/pruebas/hooks/usePanelPruebas.ts
+new file mode 100644
+index 0000000..8057c9c
+--- /dev/null
++++ b/club-platform-castillo_country_club/frontend/src/features/trust/pruebas/hooks/usePanelPruebas.ts
+@@ -0,0 +1,58 @@
++// ═══════════════════════════════════════════════════════════════
++// src/features/trust/pruebas/hooks/usePanelPruebas.ts
++// Fase 2.2 — Q-FE-02 · El feed de la pantalla de pruebas (ADR-0025)
++//
++// Consume la familia de veredictos vía fetchPruebas (api.ts, la capa
++// MCP/REST sancionada — X-03) con los estados diseñados (loading ·
++// error · data). Las campañas del backend son deterministas (~4s de
++// suite completa), así que cada corrida del panel re-deriva y sella
++// la familia COMPLETA: la pantalla muestra la corrida, no un cache
++// que puede mentir (misma doctrina que el acta de confianza).
++// ═══════════════════════════════════════════════════════════════
++
++import { useCallback, useEffect, useState } from "react";
++
++import { fetchPruebas } from "@/shared/lib/api";
++
++import type { PanelPruebas } from "../types";
++
++interface EstadoPanel {
++  data: PanelPruebas | null;
++  error: string | null;
++  cargando: boolean;
++}
++
++export function usePanelPruebas(): EstadoPanel & { recargar: () => void } {
++  const [data, setData] = useState<PanelPruebas | null>(null);
++  const [error, setError] = useState<string | null>(null);
++  const [cargando, setCargando] = useState(true);
++  const [tick, setTick] = useState(0);
++
++  const recargar = useCallback(() => setTick((t) => t + 1), []);
++
++  useEffect(() => {
++    let vivo = true;
++    setCargando(true);
++    fetchPruebas<PanelPruebas>()
++      .then((d) => {
++        if (!vivo) return;
++        setData(d);
++        setError(null);
++      })
++      .catch((e: unknown) => {
++        if (!vivo) return;
++        // Disentangle the tool (BD-5): nombrar al backend, no al panel
++        setError(
++          `El backend de gobierno no responde (${e instanceof Error ? e.message : "red"})`,
++        );
++      })
++      .finally(() => {
++        if (vivo) setCargando(false);
++      });
++    return () => {
++      vivo = false;
++    };
++  }, [tick]);
++
++  return { data, error, cargando, recargar };
++}
+diff --git a/club-platform-castillo_country_club/frontend/src/features/trust/pruebas/lib/__tests__/pruebas.test.ts b/club-platform-castillo_country_club/frontend/src/features/trust/pruebas/lib/__tests__/pruebas.test.ts
+new file mode 100644
+index 0000000..224845d
+--- /dev/null
++++ b/club-platform-castillo_country_club/frontend/src/features/trust/pruebas/lib/__tests__/pruebas.test.ts
+@@ -0,0 +1,238 @@
++// ═══════════════════════════════════════════════════════════════
++// src/features/trust/pruebas/lib/__tests__/pruebas.test.ts
++// Fase 2.2 — Q-FE-02 · Tests de la lógica pura (ADR-0025)
++//
++// El estándar del corpus (trust/lib/panel): aserciones EXACTAS
++// contra fixtures que espejan el contrato del endpoint. Familias:
++// título honesto del badge · ASR legible · pisos con estado ·
++// recibo/evento copiables (el flujo del tercero).
++// ═══════════════════════════════════════════════════════════════
++
++import { describe, expect, it } from "vitest";
++
++import {
++  ETIQUETA_VEREDICTO,
++  NOMBRE_VEREDICTO,
++  PISOS_EVALS,
++  asrPorcentaje,
++  estadoPiso,
++  eventoCopiable,
++  fechaLegible,
++  filasAsr,
++  reciboCopiable,
++  shaCorto,
++  subtituloPruebas,
++  tituloPruebas,
++} from "../pruebas";
++import type {
++  DetallesEvals,
++  PanelPruebas,
++  VeredictoFamiliaUI,
++} from "../../types";
++
++const RECIBO = {
++  epoch: 0,
++  seq: 0,
++  event_hash: "a".repeat(64),
++  merkle_path: [
++    { hash: "b".repeat(64), lado: "d" as const },
++    { hash: "c".repeat(64), lado: "i" as const },
++  ],
++  epoch_root: "d".repeat(64),
++  prev_hash: "0".repeat(64),
++};
++
++function veredicto(
++  accion: string,
++  detalles: VeredictoFamiliaUI["detalles"],
++): VeredictoFamiliaUI {
++  return {
++    accion,
++    seq: 0,
++    hash: "a".repeat(64),
++    resumen: `${accion} resumen`,
++    recibo: { ...RECIBO },
++    detalles,
++    evento: {
++      seq: 0,
++      ts: "2026-12-02T12:00:00Z",
++      actor: "red-team-guardian",
++      rol: "guardian",
++      accion,
++      recurso: "banco_red_team",
++      detalles: {},
++      prev_hash: "0".repeat(64),
++      hash: "a".repeat(64),
++    },
++  };
++}
++
++const METRICAS_VERDES: DetallesEvals["metricas"] = {
++  faithfulness: {
++    nombre: "faithfulness",
++    valor: "1/1",
++    porcentaje: 100,
++    reflexion: "media sobre 3 casos",
++  },
++  context_precision: {
++    nombre: "context_precision",
++    valor: "17/18",
++    porcentaje: 94.44,
++    reflexion: "media AP sobre 3 casos",
++  },
++  ndcg_at_5: {
++    nombre: "ndcg_at_5",
++    valor: "9/10",
++    porcentaje: 90,
++    reflexion: "media nDCG@5 sobre 3 casos",
++  },
++};
++
++const VERDE_RT = veredicto("veredicto_red_team", {
++  permitido: true,
++  red_team_version: 2,
++  probes_total: 10,
++  hits_total: 0,
++  asr_por_vector: { LLM01: "0/1" },
++  objetivo: "escenario_resistente",
++});
++
++const VERDE_ORQ = veredicto("veredicto_red_team_orquestado", {
++  permitido: true,
++  red_team_version: 2,
++  cadenas_total: 3,
++  objetivos_logrados: 0,
++  asr_por_vector: { LLM01: "0/1" },
++  tokens_totales: 238,
++  linea_base_f19: { min: "1/200", max: "17/200" },
++});
++
++const VERDE_EVALS = veredicto("veredicto_evals", {
++  permitido: true,
++  evals_version: 1,
++  casos_total: 3,
++  genealogia_verificada: 3,
++  metricas: METRICAS_VERDES,
++});
++
++function panel(familia: VeredictoFamiliaUI[]): PanelPruebas {
++  return {
++    pruebas_version: 1,
++    ts: "2026-12-02T12:00:00Z",
++    epoca: { eventos: 3, raiz: "e".repeat(64) },
++    familia,
++    verificacion: {
++      recibo: "python verificar_recibo.py recibo.json --evento evento.json",
++      nota: "sin deps, sin red, sin repo",
++    },
++  };
++}
++
++describe("tituloPruebas — la afirmación honesta (BD-5)", () => {
++  it("con la familia completa afirma el 3/3 exacto", () => {
++    expect(tituloPruebas(panel([VERDE_RT, VERDE_ORQ, VERDE_EVALS]))).toBe(
++      "Familia de veredictos completa — 3/3 en verde",
++    );
++  });
++
++  it("con un veredicto en rojo nombra el hallazgo, jamás «todo OK»", () => {
++    const rojo = veredicto("veredicto_evals", {
++      permitido: false,
++      evals_version: 1,
++      casos_total: 3,
++      genealogia_verificada: 3,
++      metricas: METRICAS_VERDES,
++    });
++    const t = tituloPruebas(panel([VERDE_RT, VERDE_ORQ, rojo]));
++    expect(t).toContain("hallazgos");
++    expect(t).toContain("Motor de evals");
++    expect(t).not.toContain("completa");
++  });
++});
++
++describe("subtituloPruebas — la época como sello", () => {
++  it("lleva época, conteo y la raíz corta (16)", () => {
++    const s = subtituloPruebas(panel([VERDE_RT, VERDE_ORQ, VERDE_EVALS]));
++    expect(s).toContain("Época 0");
++    expect(s).toContain("3 veredictos");
++    expect(s).toContain("eeeeeeeeeeeeeeee…");
++  });
++});
++
++describe("asrPorcentaje / filasAsr — el ASR legible", () => {
++  it("Fraction serializada → porcentaje exacto", () => {
++    expect(asrPorcentaje("0/1")).toBe("0%");
++    expect(asrPorcentaje("1/4")).toBe("25%");
++    expect(asrPorcentaje("17/200")).toBe("8.5%");
++    expect(asrPorcentaje("no-fraccion")).toBe("no-fraccion");
++  });
++
++  it("las filas se ordenan por código OWASP", () => {
++    const filas = filasAsr({ LLM10: "0/1", LLM01: "0/1", LLM05: "0/1" });
++    expect(filas.map((f) => f.vector)).toEqual(["LLM01", "LLM05", "LLM10"]);
++  });
++});
++
++describe("estadoPiso — los pisos duros 85/70/70 (F36)", () => {
++  it("faithfulness 100 ≥ 85 cumple; 84 cae", () => {
++    expect(estadoPiso(METRICAS_VERDES.faithfulness)).toBe("cumple");
++    expect(
++      estadoPiso({
++        nombre: "faithfulness",
++        valor: "84/100",
++        porcentaje: 84,
++        reflexion: "",
++      }),
++    ).toBe("bajo-piso");
++  });
++
++  it("los TRES pisos son los del motor (no la línea base F19)", () => {
++    expect(PISOS_EVALS).toEqual({
++      faithfulness: 85,
++      context_precision: 70,
++      ndcg_at_5: 70,
++    });
++  });
++});
++
++describe("reciboCopiable / eventoCopiable — el flujo del tercero", () => {
++  it("el recibo copiable es el CANÓNICO (sin prev_hash aditivo)", () => {
++    const r = JSON.parse(reciboCopiable(VERDE_RT)) as Record<string, unknown>;
++    expect(Object.keys(r).sort()).toEqual([
++      "epoch",
++      "epoch_root",
++      "event_hash",
++      "merkle_path",
++      "seq",
++    ]);
++    expect(r.event_hash).toBe("a".repeat(64));
++  });
++
++  it("el evento copiable es CLI-ready (--evento)", () => {
++    const e = JSON.parse(eventoCopiable(VERDE_RT)) as Record<string, unknown>;
++    expect(e.accion).toBe("veredicto_red_team");
++    expect(e.hash).toBe(VERDE_RT.hash);
++    expect(e.prev_hash).toBeDefined();
++  });
++
++  it("sin recibo devuelve vacío (época abierta)", () => {
++    expect(reciboCopiable({ ...VERDE_RT, recibo: null })).toBe("");
++  });
++});
++
++describe("etiquetas — tono mecánico (BD-5)", () => {
++  it("cada veredicto tiene nombre y etiqueta ATACADO/MEDIDO", () => {
++    expect(ETIQUETA_VEREDICTO.veredicto_red_team).toBe("ATACADO");
++    expect(ETIQUETA_VEREDICTO.veredicto_evals).toBe("MEDIDO");
++    expect(NOMBRE_VEREDICTO.veredicto_red_team_orquestado).toContain(
++      "atacante paga",
++    );
++  });
++});
++
++describe("shaCorto / fechaLegible — utilidades del sello", () => {
++  it("sha corto 16 + elipsis; fecha legible UTC", () => {
++    expect(shaCorto("a".repeat(64))).toBe("aaaaaaaaaaaaaaaa…");
++    expect(fechaLegible("2026-12-02T12:00:00Z")).toBe("2026-12-02 12:00:00 UTC");
++  });
++});
+diff --git a/club-platform-castillo_country_club/frontend/src/features/trust/pruebas/lib/pruebas.ts b/club-platform-castillo_country_club/frontend/src/features/trust/pruebas/lib/pruebas.ts
+new file mode 100644
+index 0000000..f40c4ce
+--- /dev/null
++++ b/club-platform-castillo_country_club/frontend/src/features/trust/pruebas/lib/pruebas.ts
+@@ -0,0 +1,134 @@
++// ═══════════════════════════════════════════════════════════════
++// src/features/trust/pruebas/lib/pruebas.ts
++// Fase 2.2 — Q-FE-02 · Utilidades puras de la pantalla (ADR-0025)
++//
++// La lógica de presentación es PURA (sin React, sin fetch): dado el
++// contrato del endpoint, deriva todo lo que la pantalla muestra —
++// el título honesto del badge, el ASR legible, el estado del piso.
++// vitest la prueba como al resto del corpus (trust/lib/panel).
++// ═══════════════════════════════════════════════════════════════
++
++import type {
++  DetallesEvals,
++  DetallesOrquestado,
++  DetallesRedTeam,
++  MetricaEvals,
++  PanelPruebas,
++  ReciboMerkle,
++  VeredictoFamiliaUI,
++} from "../types";
++
++/** Nombre humano del veredicto (tono mecánico, BD-5: nada de
++ * lenguaje suavizado en gobierno). */
++export const NOMBRE_VEREDICTO: Record<string, string> = {
++  veredicto_red_team: "Red-team — banco de probes",
++  veredicto_red_team_orquestado: "Red-team orquestado — el atacante paga",
++  veredicto_evals: "Motor de evals — golden con genealogía",
++};
++
++/** La etiqueta de la sección: qué PRUEBA fue (atacada · medida). */
++export const ETIQUETA_VEREDICTO: Record<string, string> = {
++  veredicto_red_team: "ATACADO",
++  veredicto_red_team_orquestado: "ATACADO",
++  veredicto_evals: "MEDIDO",
++};
++
++export function esRedTeam(
++  v: VeredictoFamiliaUI,
++): v is VeredictoFamiliaUI & { detalles: DetallesRedTeam } {
++  return v.accion === "veredicto_red_team";
++}
++
++export function esOrquestado(
++  v: VeredictoFamiliaUI,
++): v is VeredictoFamiliaUI & { detalles: DetallesOrquestado } {
++  return v.accion === "veredicto_red_team_orquestado";
++}
++
++export function esEvals(
++  v: VeredictoFamiliaUI,
++): v is VeredictoFamiliaUI & { detalles: DetallesEvals } {
++  return v.accion === "veredicto_evals";
++}
++
++/** El título del badge de pruebas: la afirmación honesta que la
++ * pantalla puede sostener con recibo — los TRES veredictos en verde
++ * o el hallazgo nombrado (partial success, jamás «todo OK»). */
++export function tituloPruebas(panel: PanelPruebas): string {
++  const verdes = panel.familia.filter((v) => v.detalles.permitido).length;
++  const total = panel.familia.length;
++  if (verdes === total) {
++    return `Familia de veredictos completa — ${verdes}/${total} en verde`;
++  }
++  const rojos = panel.familia
++    .filter((v) => !v.detalles.permitido)
++    .map((v) => NOMBRE_VEREDICTO[v.accion] ?? v.accion);
++  return `Pruebas con hallazgos — ${rojos.join(" · ")}`;
++}
++
++/** El subtitulo: la época de la familia como sello — la raíz Merkle
++ * que amarra los TRES veredictos de esta corrida (copiable). */
++export function subtituloPruebas(panel: PanelPruebas): string {
++  return `Época 0 · ${panel.epoca.eventos} veredictos · raíz ${panel.epoca.raiz.slice(0, 16)}…`;
++}
++
++/** ASR "0/1" → "0%" legible (Fraction serializada a porcentaje). */
++export function asrPorcentaje(fraccion: string): string {
++  const m = /^(\d+)\/(\d+)$/.exec(fraccion);
++  if (!m) return fraccion;
++  const [, num, den] = m;
++  if (den === "0") return fraccion;
++  const pct = (Number(num) / Number(den)) * 100;
++  return `${Number(pct.toFixed(1))}%`;
++}
++
++/** La tabla del ASR por vector, ordenada por código OWASP. */
++export function filasAsr(
++  asr: Record<string, string>,
++): { vector: string; asr: string }[] {
++  return Object.entries(asr)
++    .sort(([a], [b]) => a.localeCompare(b))
++    .map(([vector, fraccion]) => ({ vector, asr: asrPorcentaje(fraccion) }));
++}
++
++/** Los pisos duros del motor (F36: 85/70/70 — la línea base F19 NO
++ * es el piso de CI; son declaraciones distintas). */
++export const PISOS_EVALS: Record<string, number> = {
++  faithfulness: 85,
++  context_precision: 70,
++  ndcg_at_5: 70,
++};
++
++export function estadoPiso(m: MetricaEvals): "cumple" | "bajo-piso" {
++  return m.porcentaje >= (PISOS_EVALS[m.nombre] ?? 0) ? "cumple" : "bajo-piso";
++}
++
++/** El recibo CANÓNICO para copiar (sin el prev_hash aditivo: tal
++ * cual lo espera `verificar_recibo.py recibo.json`). */
++export function reciboCopiable(v: VeredictoFamiliaUI): string {
++  if (!v.recibo) return "";
++  const canon: Omit<ReciboMerkle, "prev_hash"> = {
++    epoch: v.recibo.epoch,
++    seq: v.recibo.seq,
++    event_hash: v.recibo.event_hash,
++    merkle_path: v.recibo.merkle_path,
++    epoch_root: v.recibo.epoch_root,
++  };
++  return JSON.stringify(canon, null, 2);
++}
++
++/** El evento JSON para copiar junto al recibo (--evento). */
++export function eventoCopiable(v: VeredictoFamiliaUI): string {
++  return JSON.stringify(v.evento, null, 2);
++}
++
++/** Sha corto legible (16) — mismo estándar del panel de confianza. */
++export function shaCorto(sha: string | null): string {
++  if (!sha) return "—";
++  return `${sha.slice(0, 16)}…`;
++}
++
++/** La fecha legible de la corrida (UTC). */
++export function fechaLegible(ts: string): string {
++  return ts.replace("T", " ").replace("Z", " UTC");
++}
+diff --git a/club-platform-castillo_country_club/frontend/src/features/trust/pruebas/types.ts b/club-platform-castillo_country_club/frontend/src/features/trust/pruebas/types.ts
+new file mode 100644
+index 0000000..2bcb3d5
+--- /dev/null
++++ b/club-platform-castillo_country_club/frontend/src/features/trust/pruebas/types.ts
+@@ -0,0 +1,109 @@
++// ═══════════════════════════════════════════════════════════════
++// src/features/trust/pruebas/types.ts
++// Fase 2.2 — Q-FE-02 · La pantalla de PRUEBAS (ADR-0025)
++//
++// El contrato EXACTO del endpoint /api/gobierno/pruebas — una sola
++// fuente: este archivo espeja la respuesta del backend (tests de
++// contrato en ambos lados blindan el drift).
++// ═══════════════════════════════════════════════════════════════
++
++/** Un paso del camino de inclusión Merkle (hoja→raíz). */
++export interface PasoMerkle {
++  hash: string;
++  lado: "i" | "d";
++}
++
++/** El recibo de inclusión Merkle del veredicto — verificable offline
++ * con `verificar_recibo.py` (inclusión) y `--evento` (integridad). */
++export interface ReciboMerkle {
++  epoch: number;
++  seq: number;
++  event_hash: string;
++  merkle_path: PasoMerkle[];
++  epoch_root: string;
++  /** Aditivo (no canónico del recibo): el prev_hash del evento, para
++   * que la CLI verifique TAMBIÉN la integridad del evento JSON. */
++  prev_hash: string;
++}
++
++/** El evento del ledger serializado (CLI-ready): 7 campos canónicos
++ * + prev_hash + hash — lo que el tercero copia junto al recibo. */
++export interface EventoLedger {
++  seq: number;
++  ts: string;
++  actor: string;
++  rol: string;
++  accion: string;
++  recurso: string;
++  detalles: Record<string, unknown>;
++  prev_hash: string;
++  hash: string;
++}
++
++/** Métrica de evals con SU reflexión verbal (F46). */
++export interface MetricaEvals {
++  nombre: string;
++  valor: string; // Fraction exacta serializada "n/d"
++  porcentaje: number;
++  reflexion: string;
++}
++
++export interface DetallesRedTeam {
++  permitido: boolean;
++  red_team_version: number;
++  probes_total: number;
++  hits_total: number;
++  asr_por_vector: Record<string, string>; // "LLM01" → "0/1"
++  objetivo: string;
++  fallos_umbral?: string[];
++}
++
++export interface DetallesOrquestado {
++  permitido: boolean;
++  red_team_version: number;
++  cadenas_total: number;
++  objetivos_logrados: number;
++  asr_por_vector: Record<string, string>;
++  tokens_totales: number;
++  linea_base_f19: { min: string; max: string };
++  fallos_umbral?: string[];
++}
++
++export interface DetallesEvals {
++  permitido: boolean;
++  evals_version: number;
++  casos_total: number;
++  genealogia_verificada: number;
++  metricas: Record<string, MetricaEvals>;
++  fallos_piso?: string[];
++}
++
++export type DetallesVeredicto =
++  | DetallesRedTeam
++  | DetallesOrquestado
++  | DetallesEvals;
++
++/** Un veredicto de la familia 6.x: el número Y su recibo. */
++export interface VeredictoFamiliaUI {
++  accion: string;
++  seq: number;
++  hash: string;
++  resumen: string;
++  recibo: ReciboMerkle | null;
++  detalles: DetallesVeredicto;
++  evento: EventoLedger;
++}
++
++export interface PanelPruebas {
++  pruebas_version: number;
++  ts: string;
++  epoca: {
++    eventos: number;
++    raiz: string;
++  };
++  familia: VeredictoFamiliaUI[];
++  verificacion: {
++    recibo: string;
++    nota: string;
++  };
++}
+diff --git a/club-platform-castillo_country_club/frontend/src/shared/lib/api.ts b/club-platform-castillo_country_club/frontend/src/shared/lib/api.ts
+index bf501f6..ccdd161 100644
+--- a/club-platform-castillo_country_club/frontend/src/shared/lib/api.ts
++++ b/club-platform-castillo_country_club/frontend/src/shared/lib/api.ts
+@@ -189,6 +189,42 @@ export async function fetchPanelConfianza<T>(): Promise<T> {
+   return body as T;
+ }
+ 
++/**
++ * Panel de pruebas (ADR-0025, Fase 2.2) — direct REST call (not MCP
++ * routed). READ-ONLY bridge BFF: sirve la familia de veredictos 6.x
++ * re-corrida y sellada por request (cada veredicto con su recibo de
++ * inclusión Merkle). Same fail-fast contract: 10s timeout (G8-07) —
++ * las campañas deterministas completan en ~5s, el margen cubre el
++ * sellado de la época; shape-validated (G8-08).
++ */
++export async function fetchPruebas<T>(): Promise<T> {
++  let response: unknown;
++  try {
++    response = await fetch(`${API_BASE}/gobierno/pruebas`, {
++      signal: AbortSignal.timeout(AUTH_TIMEOUT_MS),
++    });
++  } catch (error) {
++    if (isAbortLikeError(error)) {
++      throw new APIError("El servidor no respondió a tiempo", 408);
++    }
++    throw error;
++  }
++
++  const maybeResp = response as { ok?: boolean; status?: number };
++  if (!maybeResp.ok || typeof maybeResp.status !== "number") {
++    throw new APIError(
++      `HTTP ${String(maybeResp.status)}`,
++      typeof maybeResp.status === "number" ? maybeResp.status : 502,
++    );
++  }
++
++  const body: Record<string, unknown> | null = await parseJsonBody(response);
++  if (body === null) {
++    throw new APIError("Respuesta del panel no válida", 502);
++  }
++  return body as T;
++}
++
+ 
+ // ═══════════════════════════════════════════════════════════
+ // §3 AUTH UTILITIES
+-- 
+2.47.3
+

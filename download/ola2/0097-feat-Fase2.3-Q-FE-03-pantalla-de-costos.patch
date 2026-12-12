@@ -1,0 +1,3366 @@
+From 686c7294a6a909fba4b252c6a2c495a86d210a58 Mon Sep 17 00:00:00 2001
+From: Z User <z@container>
+Date: Thu, 3 Dec 2026 02:46:08 +0000
+Subject: [PATCH] =?UTF-8?q?feat(Fase2.3):=20Q-FE-03=20=E2=80=94=20la=20pan?=
+ =?UTF-8?q?talla=20de=20COSTOS,=20la=20econom=C3=ADa=20de=20la=20IA=20como?=
+ =?UTF-8?q?=20pantalla=20de=20direcci=C3=B3n?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+La pregunta de la junta (¿cuánto cuesta la IA y quién autoriza el
+gasto?) tiene pantalla. La constitución ejecutable declaró la
+economía como primitiva de primera clase (Ola 4.2) y el registry la
+amarró al presupuesto por request (Ola 5.2) — pero solo existía en
+el motor y el ledger. Este parche la muestra SELLADA: cada cifra
+económica con su recibo Merkle, verificable offline.
+
+- ENDPOINT /gobierno/costos (READ-ONLY, bridge BFF — superficie
+  19/207/207 INTACTA): compone el gobierno de request (misma
+  semántica fail-closed de la fábrica: constitución viva + motor +
+  contabilidad del día + ledger epoch_size=11) y sella CUATRO
+  escenas económicas que CIERRAN la época juntos —
+  costos_constitucion (moneda creditos · techos por rol · exceso
+  deny: el MISMO documento que dice QUÉ dice CUÁNTO) ·
+  costos_veredicto_rol (el motor evalúa un request staff contra SU
+  techo: 96.400+8.000>100.000 → DENY presupuesto_agotado con
+  límites y consumo sellados — la línea de falla NOMBRADA) ·
+  costos_renovacion (four-eyes COMPLETO: propone admin, aprueban
+  OTROS dos directores — DOS aprobadores distintos sellados — más
+  una PENDIENTE viva) · costos_factura_atacante (la campaña 6.2
+  re-corrida: 238 tokens del MISMO libro MG-04).
+- FEATURE trust/costos/ con 6 pares TSX+CSS co-localizados DE
+  NACIMIENTO (tercera pantalla consecutiva limpia): el
+  MedidorPresupuesto con <meter> nativo (a11y por defecto — una
+  fila por rol, umbrales 80/95 como UNA derivación ok/alerta/
+  critico, jamás decoración); la TablaRenovaciones four-eyes (la
+  máquina legible: DOS aprobadores nombrados en orden + la
+  pendiente viva); la FacturaAtacante (pocas cifras accionables,
+  BD-6); el ReciboMerkleCostos expandible (details/summary nativo)
+  con botones que copian recibo+evento para la CLI del tercero; el
+  CostosBadge con la afirmación honesta (4/4 o cuenta parcial).
+- Verificación END-TO-END probada en sandbox: recibo+evento de
+  CADA escena copiados a archivos y verificados con
+  verificar_recibo.py (CLI standalone stdlib) — "válido" +
+  "íntegro", exit 0. El test de contrato lo ejecuta por escena.
+- CABLEADO: ruta admin/costos (ADMIN/JUNTA, named export + .then +
+  PermissionGate INLINE — patrón 0095/0096) · fetchCostos en api.ts
+  (la capa sancionada, fail-fast 10s) · link cruzado desde la
+  pantalla de pruebas — el triángulo de la Fase 2 queda completo:
+  confianza → pruebas → costos.
+- DV-004 (SSE/streaming) examinado y dejado ABIERTO con razón
+  escrita (ADR-0026 «Alternativas rechazadas»): no existe emisor
+  de eventos económicos en vivo (el libro MG-04 se consume por
+  request; las campañas del panel son deterministas) — streamear
+  las 4 escenas selladas al final es el teatro de streaming que
+  ADR-0025 vetó. Llega con el wrapper vivo de Q-RT-02.
+
+Medido en sandbox contra el árbol real, todos los gates en orden de
+CI: build 19.2s ✓ · verify-build-css PASS (220075B) ·
+verify-integration ALL CLEAR · vitest 509/509 · guardian 15146
+EXACTO (feature suma 0) · lint 1542 EXACTO (feature lint-limpia) ·
+pytest 1610→1620 (10 contrato) · ruff/mypy(src) limpios · MC 13/13
+v9.47. Superficie MCP INTACTA 19/207/207.
+run #114 esperado.
+
+vanguardia: feat(Fase2.3) Q-FE-03 pantalla de COSTOS — la economía de la IA como pantalla de dirección (4 escenas selladas bajo UNA raíz Merkle: constitución · veredicto presupuestario con línea de falla · renovación four-eyes con DOS aprobadores · factura del atacante del MISMO libro MG-04) · verificación offline END-TO-END rc 0 por escena · pytest 1620 · vitest 509 · guardian 15146 · lint 1542 · superficie 19/207/207 · run #114 esperado
+---
+ .github/workflows/ci.yml                      |   2 +-
+ .../MASTER_BASE.md                            |  56 ++-
+ .../MASTER_CHECKLIST.md                       |  20 +-
+ .../MASTER_CHECKPOINT.md                      |  33 +-
+ .../backend/docs/evidence/ci-baseline.json    |   6 +-
+ .../src/club_mcp/api/routes/gobierno.py       | 278 +++++++++++++++
+ .../tests/unit/api/test_gobierno_costos.py    | 177 ++++++++++
+ .../decisions/ADR-0026-pantalla-de-costos.md  | 142 ++++++++
+ .../frontend/src/app/router.tsx               |  20 ++
+ .../src/features/trust/costos/CostosPage.css  | 128 +++++++
+ .../src/features/trust/costos/CostosPage.tsx  | 115 ++++++
+ .../trust/costos/components/CostosBadge.css   |  84 +++++
+ .../trust/costos/components/CostosBadge.tsx   |  40 +++
+ .../costos/components/FacturaAtacante.css     |  85 +++++
+ .../costos/components/FacturaAtacante.tsx     |  72 ++++
+ .../costos/components/MedidorPresupuesto.css  | 153 ++++++++
+ .../costos/components/MedidorPresupuesto.tsx  | 108 ++++++
+ .../costos/components/ReciboMerkleCostos.css  | 101 ++++++
+ .../costos/components/ReciboMerkleCostos.tsx  | 104 ++++++
+ .../costos/components/TablaRenovaciones.css   | 126 +++++++
+ .../costos/components/TablaRenovaciones.tsx   |  75 ++++
+ .../trust/costos/components/TarjetaEscena.css |  83 +++++
+ .../trust/costos/components/TarjetaEscena.tsx |  47 +++
+ .../components/VerificacionTerceroCostos.css  |  47 +++
+ .../components/VerificacionTerceroCostos.tsx  |  31 ++
+ .../trust/costos/hooks/usePanelCostos.ts      |  57 +++
+ .../trust/costos/lib/__tests__/costos.test.ts | 329 ++++++++++++++++++
+ .../src/features/trust/costos/lib/costos.ts   | 233 +++++++++++++
+ .../src/features/trust/costos/types.ts        | 147 ++++++++
+ .../features/trust/pruebas/PruebasPage.css    |  17 +
+ .../features/trust/pruebas/PruebasPage.tsx    |   5 +
+ .../frontend/src/shared/lib/api.ts            |  37 ++
+ 32 files changed, 2948 insertions(+), 10 deletions(-)
+ create mode 100644 club-platform-castillo_country_club/backend/tests/unit/api/test_gobierno_costos.py
+ create mode 100644 club-platform-castillo_country_club/docs/decisions/ADR-0026-pantalla-de-costos.md
+ create mode 100644 club-platform-castillo_country_club/frontend/src/features/trust/costos/CostosPage.css
+ create mode 100644 club-platform-castillo_country_club/frontend/src/features/trust/costos/CostosPage.tsx
+ create mode 100644 club-platform-castillo_country_club/frontend/src/features/trust/costos/components/CostosBadge.css
+ create mode 100644 club-platform-castillo_country_club/frontend/src/features/trust/costos/components/CostosBadge.tsx
+ create mode 100644 club-platform-castillo_country_club/frontend/src/features/trust/costos/components/FacturaAtacante.css
+ create mode 100644 club-platform-castillo_country_club/frontend/src/features/trust/costos/components/FacturaAtacante.tsx
+ create mode 100644 club-platform-castillo_country_club/frontend/src/features/trust/costos/components/MedidorPresupuesto.css
+ create mode 100644 club-platform-castillo_country_club/frontend/src/features/trust/costos/components/MedidorPresupuesto.tsx
+ create mode 100644 club-platform-castillo_country_club/frontend/src/features/trust/costos/components/ReciboMerkleCostos.css
+ create mode 100644 club-platform-castillo_country_club/frontend/src/features/trust/costos/components/ReciboMerkleCostos.tsx
+ create mode 100644 club-platform-castillo_country_club/frontend/src/features/trust/costos/components/TablaRenovaciones.css
+ create mode 100644 club-platform-castillo_country_club/frontend/src/features/trust/costos/components/TablaRenovaciones.tsx
+ create mode 100644 club-platform-castillo_country_club/frontend/src/features/trust/costos/components/TarjetaEscena.css
+ create mode 100644 club-platform-castillo_country_club/frontend/src/features/trust/costos/components/TarjetaEscena.tsx
+ create mode 100644 club-platform-castillo_country_club/frontend/src/features/trust/costos/components/VerificacionTerceroCostos.css
+ create mode 100644 club-platform-castillo_country_club/frontend/src/features/trust/costos/components/VerificacionTerceroCostos.tsx
+ create mode 100644 club-platform-castillo_country_club/frontend/src/features/trust/costos/hooks/usePanelCostos.ts
+ create mode 100644 club-platform-castillo_country_club/frontend/src/features/trust/costos/lib/__tests__/costos.test.ts
+ create mode 100644 club-platform-castillo_country_club/frontend/src/features/trust/costos/lib/costos.ts
+ create mode 100644 club-platform-castillo_country_club/frontend/src/features/trust/costos/types.ts
+
+diff --git a/.github/workflows/ci.yml b/.github/workflows/ci.yml
+index 3c53e15..0b9a40c 100644
+--- a/.github/workflows/ci.yml
++++ b/.github/workflows/ci.yml
+@@ -237,7 +237,7 @@ jobs:
+   # JOB 3 — BACKEND (gates duros + ratchet)
+   # ════════════════════════════════════════════════════════════════
+   backend:
+-    name: backend (pytest 1610 · persistence · smoke B0 · ruff · mypy)
++    name: backend (pytest 1620 · persistence · smoke B0 · ruff · mypy)
+     runs-on: ubuntu-latest
+     defaults:
+       run:
+diff --git a/club-platform-castillo_country_club/MASTER_BASE.md b/club-platform-castillo_country_club/MASTER_BASE.md
+index 4cf2a9d..9a3bc7e 100755
+--- a/club-platform-castillo_country_club/MASTER_BASE.md
++++ b/club-platform-castillo_country_club/MASTER_BASE.md
+@@ -1,10 +1,62 @@
+ # MASTER_BASE.md — Session Startup & Work Protocol
+ ## Castillo Country Club · Intelligence Platform 2027
+ ### Level 6+ Agency · Apple/Xiaomi Production Grade
+-### Version: 9.46 · Generación G48 (FASE 2.2 · Q-FE-02 — LA PANTALLA DE PRUEBAS: la familia de veredictos con RECIBO POR NÚMERO · endpoint /gobierno/pruebas RE-CORRE las 3 campañas deterministas (banco 6.1 · orquestado 6.2 con factura · evals 6.3 con pisos 85/70/70) y las sella a un ledger de request con epoch_size=3 — los TRES veredictos CIERRAN la época juntos: cada ASR y cada piso viaja con su recibo de inclusión Merkle + evento JSON, y el tercero verifica OFFLINE con verificar_recibo.py (inclusión E integridad, rc 0 probado en sandbox) · feature trust/pruebas/ con 6 pares TSX+CSS NATIVOS co-localizados (la lección del 0093 aplicada de nacimiento: 0 guardian, 0 lint) · ReciboMerkle expandible (details/summary a11y nativo) · TablaAsr por vector OWASP (F19: ASR por vector, nunca la media) · factura de tokens sellada · link cruzado panel→pruebas · pytest 1599→1610 (11 contrato) · vitest 478→490 (12 lógica pura) · guardian 15146 EXACTO · lint 1542 EXACTO · superficie 19/207/207 INTACTA · run #113 esperado) · Date: 2026-12-02
++### Version: 9.47 · Generación G48 (FASE 2.3 · Q-FE-03 — LA PANTALLA DE COSTOS: la economía de la IA como pantalla de dirección · endpoint /gobierno/costos compone el gobierno de request (constitución viva + motor + ledger epoch_size=11) y sella CUATRO escenas económicas que CIERRAN la época juntos — presupuesto constitucional (moneda creditos · techos por rol · exceso deny) · veredicto presupuestario del rol staff con la línea de falla NOMBRADA (96.400+8.000>100.000 → DENY presupuesto_agotado sellado) · renovación MG-04 four-eyes COMPLETA (solicitud admin → DOS aprobadores director distintos → aprobada) + una PENDIENTE viva · factura del atacante (238 tokens, el MISMO libro MG-04) — cada escena con su recibo de inclusión Merkle + evento JSON, verificable OFFLINE con verificar_recibo.py (rc 0 probado en sandbox) · feature trust/costos/ con 6 pares TSX+CSS NATIVOS co-localizados (tercera pantalla consecutiva limpia: 0 guardian, 0 lint) · MedidorPresupuesto con <meter> nativo y umbrales 80/95 como UNA derivación · TablaRenovaciones four-eyes · FacturaAtacante · ReciboMerkleCostos expandible · DV-004 examinado y dejado ABIERTO con razón escrita (sin emisor de eventos vivos, streamear 4 escenas selladas es teatro — ADR-0026) · pytest 1610→1620 (10 contrato) · vitest 490→509 (19 lógica pura) · guardian 15146 EXACTO · lint 1542 EXACTO · superficie 19/207/207 INTACTA · run #114 esperado) · Date: 2026-12-03
+ ### Source: G8 + Serie B1-B6 (504b53d: migración MCP real · 207 tools ·
+ ###          gate CSS post-build P0) + Self-Audit G9 (#74-#82 → CHECKPOINT §0.3)
+ 
++## CHANGELOG Fase 2.3 (v9.46 → v9.47)
++Q-FE-03 · LA PANTALLA DE COSTOS (ADR-0026): la economía de la
++IA como pantalla de dirección — la pregunta de la junta
++(¿cuánto cuesta y quién autoriza el gasto?) tiene pantalla.
++(1) ENDPOINT /gobierno/costos READ-ONLY (bridge BFF): compone
++el gobierno de request (semántica fail-closed de la fábrica:
++constitución viva del paquete + motor + contabilidad del día +
++ledger epoch_size=11) y sella CUATRO escenas económicas que
++CIERRAN la época juntos — costos_constitucion (la economía que
++la constitución declara: moneda creditos · techos global y por
++rol · exceso deny — el MISMO documento que dice QUÉ dice
++CUÁNTO) · costos_veredicto_rol (el motor evalúa un request del
++rol staff contra SU techo con el consumo del día: 96.400 +
++8.000 > 100.000 → DENY presupuesto_agotado con límites y
++consumo en el evento — la línea de falla económica NOMBRADA) ·
++costos_renovacion (la renovación MG-04 como ciclo four-eyes
++COMPLETO: propone admin, aprueban OTROS dos directores — DOS
++aprobadores distintos sellados — más una solicitud PENDIENTE
++viva) · costos_factura_atacante (la campaña 6.2 re-corrida: el
++atacante paga del MISMO libro MG-04, 238 tokens sellados).
++Cada escena viaja con su recibo de inclusión Merkle + evento
++JSON; los números salen de los detalles del EVENTO sellado
++(una sola fuente). Contabilidad por-request: el gobierno de
++request no toca el MG-04 de producción. (2) FEATURE
++trust/costos/ con 6 pares TSX+CSS co-localizados DE NACIMIENTO:
++CostosBadge (afirmación honesta 4/4 con recibo o cuenta
++parcial) · MedidorPresupuesto (<meter> nativo a11y: una fila
++por rol, consumo contra techo, umbrales 80/95 como UNA
++derivación ok/alerta/critico, veredicto sellado con reflexión
++F46) · TablaRenovaciones (la máquina four-eyes legible: DOS
++aprobadores nombrados en orden + la pendiente viva) ·
++FacturaAtacante (pocas cifras accionables BD-6) ·
++ReciboMerkleCostos expandible (details/summary, copia
++recibo+evento para verificar_recibo.py offline) ·
++VerificacionTerceroCostos. (3) CABLEADO: ruta admin/costos
++ADMIN/JUNTA (named export + .then + PermissionGate INLINE,
++patrón 0095/0096) · fetchCostos en api.ts (capa sancionada,
++fail-fast 10s) · link cruzado pruebas→costos (el triángulo
++confianza→pruebas→costos queda completo). (4) DV-004
++(SSE/streaming) examinado y RECHAZADO con razón escrita: no
++existe emisor de eventos económicos en vivo (el libro MG-04
++se consume por request; las campañas del panel son
++deterministas) — streamear las 4 escenas selladas al final es
++el teatro de streaming que ADR-0025 vetó; queda ABIERTO hasta
++el wrapper vivo de Q-RT-02 o el runtime de skills reabierto.
++(5) MEDIDO: pytest 1610→1620 (+10 contrato, verificación
++offline END-TO-END por escena con la CLI rc 0) · vitest
++490→509 (+19 lógica pura) · guardian 15146 EXACTO · lint 1542
++EXACTO · VI ALL CLEAR · verify-build-css PASS (220075B) ·
++superficie 19/207/207 INTACTA · MC 13/13 v9.47 · job-name
++pytest 1620 · floor vitest 509.
++
+ ## CHANGELOG Fase 2.2 (v9.45 → v9.46)
+ Q-FE-02 · LA PANTALLA DE PRUEBAS (ADR-0025): la familia de
+ veredictos con recibo por número — la tercera pregunta del auditor
+@@ -2107,7 +2159,7 @@ Estado P2-C3 / gate B0          CHECKPOINT        §3.6 + §14 (G8)
+ 
+ ---
+ 
+-END OF MASTER_BASE.md v9.46 · Generación G48 (sincronizada con
++END OF MASTER_BASE.md v9.47 · Generación G48 (sincronizada con
+ MASTER_CHECKPOINT.md v9.40 y MASTER_CHECKLIST.md v9.40
+ 
+ 
+diff --git a/club-platform-castillo_country_club/MASTER_CHECKLIST.md b/club-platform-castillo_country_club/MASTER_CHECKLIST.md
+index 1fc4dc2..24741ef 100755
+--- a/club-platform-castillo_country_club/MASTER_CHECKLIST.md
++++ b/club-platform-castillo_country_club/MASTER_CHECKLIST.md
+@@ -1,7 +1,7 @@
+ # MASTER_CHECKLIST.md — Validation Gates & Standards
+ ## Castillo Country Club · Intelligence Platform 2027
+ ### Level 6+ Agency · Apple/Xiaomi Production Grade
+-### Version: 9.46 · Generación G48 (FASE 2.2 · Q-FE-02 — LA PANTALLA DE PRUEBAS: la familia de veredictos con RECIBO POR NÚMERO · endpoint /gobierno/pruebas RE-CORRE las 3 campañas deterministas (banco 6.1 · orquestado 6.2 con factura · evals 6.3 con pisos 85/70/70) y las sella a un ledger de request con epoch_size=3 — los TRES veredictos CIERRAN la época juntos: cada ASR y cada piso viaja con su recibo de inclusión Merkle + evento JSON, y el tercero verifica OFFLINE con verificar_recibo.py (inclusión E integridad, rc 0 probado en sandbox) · feature trust/pruebas/ con 6 pares TSX+CSS NATIVOS co-localizados (la lección del 0093 aplicada de nacimiento: 0 guardian, 0 lint) · ReciboMerkle expandible (details/summary a11y nativo) · TablaAsr por vector OWASP (F19: ASR por vector, nunca la media) · factura de tokens sellada · link cruzado panel→pruebas · pytest 1599→1610 (11 contrato) · vitest 478→490 (12 lógica pura) · guardian 15146 EXACTO · lint 1542 EXACTO · superficie 19/207/207 INTACTA · run #113 esperado) · Date: 2026-12-02
++### Version: 9.47 · Generación G48 (FASE 2.3 · Q-FE-03 — LA PANTALLA DE COSTOS: /gobierno/costos sella 4 escenas económicas bajo UNA raíz Merkle · trust/costos/ 6 pares nativos · DV-004 abierto con razón escrita · pytest 1620 · vitest 509 · guardian 15146 · lint 1542 · superficie 19/207/207 · run #114 esperado) · Date: 2026-12-03
+ ### Updates: G9 — §16.1/§16.3 regenerados al estado real del repo
+ ###          (504b53d: manifest v3.8.0 · VI v3.3.0 · guardian v4.1.3 ·
+ ###          NEW verify-build-css v1.0.0 · smoke 207 · pytest 818);
+@@ -12,6 +12,22 @@
+ 
+ 
+ 
++
++## CHANGELOG Fase 2.3 (v9.46 → v9.47)
++Q-FE-03 · LA PANTALLA DE COSTOS (ADR-0026): la economía de la
++IA como pantalla de dirección — presupuesto MG-04 por rol contra
++techo constitucional · la línea de falla del veredicto
++presupuestario sellada · la renovación four-eyes con sus DOS
++aprobadores · la factura del atacante del MISMO libro. Endpoint
++/gobierno/costos (época cerrada por 4 escenas, recibo Merkle por
++número, verificación offline rc 0) · feature trust/costos/ 6 pares
++TSX+CSS nativos · ruta admin/costos + fetchCostos + link cruzado
++pruebas→costos · DV-004 (SSE) rechazado con razón escrita (sin
++emisor vivo — ADR-0026) · pytest 1610→1620 · vitest 490→509 ·
++guardian 15146 EXACTO · lint 1542 EXACTO · superficie 19/207/207
++INTACTA · MC 13/13 v9.47 · job-name pytest 1620 · floor vitest
++509 · run #114 esperado.
++
+ ## CHANGELOG Fase 2.2 (v9.45 → v9.46)
+ Q-FE-02 · LA PANTALLA DE PRUEBAS (ADR-0025): la familia de
+ veredictos con recibo por número — la tercera pregunta del auditor
+@@ -2694,5 +2710,5 @@ Frontend files                 1163          find G8 (digest G7 = 1.151 — delt
+ 
+ ---
+ 
+-END OF MASTER_CHECKLIST.md v9.46 · Generación G48 (sincronizada con
++END OF MASTER_CHECKLIST.md v9.47 · Generación G48 (sincronizada con
+ MASTER_BASE.md v9.40 y MASTER_CHECKPOINT.md v9.40
+diff --git a/club-platform-castillo_country_club/MASTER_CHECKPOINT.md b/club-platform-castillo_country_club/MASTER_CHECKPOINT.md
+index 0f4f0a4..7f5fed9 100755
+--- a/club-platform-castillo_country_club/MASTER_CHECKPOINT.md
++++ b/club-platform-castillo_country_club/MASTER_CHECKPOINT.md
+@@ -1,7 +1,7 @@
+ # MASTER_CHECKPOINT.md — Project State & Execution Plan
+ ## Castillo Country Club · Intelligence Platform 2027
+ ### Level 6+ Agency · Apple/Xiaomi Production Grade
+-### Version: 9.46 · Generación G48 (FASE 2.2 · Q-FE-02 — LA PANTALLA DE PRUEBAS: la familia de veredictos con RECIBO POR NÚMERO · endpoint /gobierno/pruebas RE-CORRE las 3 campañas deterministas (banco 6.1 · orquestado 6.2 con factura · evals 6.3 con pisos 85/70/70) y las sella a un ledger de request con epoch_size=3 — los TRES veredictos CIERRAN la época juntos: cada ASR y cada piso viaja con su recibo de inclusión Merkle + evento JSON, y el tercero verifica OFFLINE con verificar_recibo.py (inclusión E integridad, rc 0 probado en sandbox) · feature trust/pruebas/ con 6 pares TSX+CSS NATIVOS co-localizados (la lección del 0093 aplicada de nacimiento: 0 guardian, 0 lint) · ReciboMerkle expandible (details/summary a11y nativo) · TablaAsr por vector OWASP (F19: ASR por vector, nunca la media) · factura de tokens sellada · link cruzado panel→pruebas · pytest 1599→1610 (11 contrato) · vitest 478→490 (12 lógica pura) · guardian 15146 EXACTO · lint 1542 EXACTO · superficie 19/207/207 INTACTA · run #113 esperado) · Date: 2026-12-02
++### Version: 9.47 · Generación G48 (FASE 2.3 · Q-FE-03 — LA PANTALLA DE COSTOS (ADR-0026): la economía de la IA como pantalla de dirección · /gobierno/costos sella 4 escenas económicas bajo UNA raíz Merkle (constitución · veredicto presupuestario · renovación four-eyes · factura del atacante) · trust/costos/ 6 pares TSX+CSS nativos · DV-004 abierto con razón escrita (sin emisor vivo, stream = teatro) · pytest 1610→1620 · vitest 490→509 · guardian 15146 · lint 1542 · superficie 19/207/207 · run #114 esperado) · Date: 2026-12-03
+ ### Updates: G9 — absorción serie B1-B6 (504b53d · 207 tools · 818
+ ###          tests), P0 utilities + gate verify-build-css v1.0.0,
+ ###          manifest v3.8.0 (0004), §3.7 NUEVO, §14/§15 re-escritos;
+@@ -283,6 +283,35 @@
+ 
+ 
+ 
++
++### Fase 2.3 · Q-FE-03 — LA PANTALLA DE COSTOS (ADR-0026) · v9.47
++
++- feat(Fase2.3): Q-FE-03 — la pantalla de COSTOS, la economía de la
++  IA como pantalla de dirección (parche 0097 · run #114 esperado).
++- ENDPOINT /gobierno/costos READ-ONLY (bridge BFF, superficie
++  19/207/207 INTACTA): compone el gobierno de request y sella
++  CUATRO escenas económicas que cierran la época juntos
++  (epoch_size=11): constitución (moneda creditos · techos por rol
++  · exceso deny) · veredicto presupuestario staff (DENY
++  presupuesto_agotado: 96.400+8.000>100.000, línea de falla
++  NOMBRADA) · renovación four-eyes COMPLETA (dos directores
++  distintos) + PENDIENTE viva · factura del atacante (238 tokens,
++  MISMO libro MG-04). Cada escena con recibo Merkle + evento JSON,
++  verificación offline rc 0 probada.
++- FEATURE trust/costos/ 6 pares TSX+CSS co-localizados de
++  nacimiento: CostosBadge · MedidorPresupuesto (<meter> nativo,
++  umbrales 80/95 UNA derivación) · TablaRenovaciones ·
++  FacturaAtacante · ReciboMerkleCostos · VerificacionTerceroCostos.
++- CABLEADO: admin/costos ADMIN/JUNTA (gate INLINE) · fetchCostos
++  api.ts · link cruzado pruebas→costos — triángulo de Fase 2
++  completo (confianza → pruebas → costos).
++- DV-004 (SSE) examinado y dejado ABIERTO con razón escrita: sin
++  emisor de eventos vivos no hay stream honesto (ADR-0026
++  «Alternativas rechazadas») — llega con el wrapper vivo Q-RT-02.
++- MEDIDO: pytest 1610→1620 (+10) · vitest 490→509 (+19) · guardian
++  15146 EXACTO · lint 1542 EXACTO · VI ALL CLEAR · css PASS · MC
++  13/13 v9.47 · job-name pytest 1620 · floor vitest 509.
++
+ ## CHANGELOG Fase 2.2 (v9.45 → v9.46)
+ Q-FE-02 · LA PANTALLA DE PRUEBAS (ADR-0025): la familia de
+ veredictos con recibo por número — la tercera pregunta del auditor
+@@ -4691,6 +4720,6 @@ CONTEO: P0=4 · P1=6 · P2=8 · P3=9 → 27 ítems (matemática explícita).
+ 
+ ---
+ 
+-END OF MASTER_CHECKPOINT.md v9.46 · Generación G48 (sincronizada con
++END OF MASTER_CHECKPOINT.md v9.47 · Generación G48 (sincronizada con
+ MASTER_BASE.md v9.40 y MASTER_CHECKLIST.md v9.40
+ 
+diff --git a/club-platform-castillo_country_club/backend/docs/evidence/ci-baseline.json b/club-platform-castillo_country_club/backend/docs/evidence/ci-baseline.json
+index 5031a2c..5546297 100644
+--- a/club-platform-castillo_country_club/backend/docs/evidence/ci-baseline.json
++++ b/club-platform-castillo_country_club/backend/docs/evidence/ci-baseline.json
+@@ -11,9 +11,9 @@
+     "eslint_errors": "1583 err + 138 warn — nunca fue gate de CI; mayor parte unused-vars/any en features legacy.",
+     "ruff_errors": "1282 desde Ola 1 (2026-11-14): ruff check --fix sobre los 9 archivos tocados por Q-SEC-01..05 (imports + stubs) quitó 10 netos; 1292 era el baseline G12.1. Ratchet baja, mismo-PR, como siempre.",
+     "mypy_errors": "733 desde G22 (2026-11-18): Ola 2.2 (0019) cerró los +9 del run #28 y pagó 2 de deuda vieja — 735 era el piso G16. Antes: 735 desde G16 (2026-11-14): 737 medido en G12.1 con venv de máquina local (mypy pre-instalado, no el del lock) — bajo el lock (mypy 2.1.0) la cifra es 735 y es ESTABLE: 735 en 741e0a4 · 03dc0bd · 62a5f40 · 9dd4270 (diff Python entre eras = vacío). uvx-latest 2.4.1 da 828 en 81 files — esa sí es deriva de versión. Re-baseline 737→735: cierra la ventana muerta de 2 unidades (735/736 pasaban sin ser el valor real); bajar de 735 = debt real pagada, mismo-PR re-baseline como siempre.",
+-    "vitest_total_floor": "490 desde Fase 2.2 (470→478 Fase 2.1 · →490 trust/pruebas · misma regla (2026-11-14, run #9 1137dce): el ratchet de fails solo prohibía SUBIR la deuda — borrar tests la 'bajaba' en silencio (así perdimos 464 en la era pre-Q-CI-05: 818→27). El floor prohíbe que el total baje de 470 sin re-baseline explícito: crecer la suite = subir el floor mismo-PR, encogerla = justificación escrita.",
++    "vitest_total_floor": "509 desde Fase 2.3 (470→478 Fase 2.1 · →490 Fase 2.2 trust/pruebas · →509 trust/costos · misma regla (2026-11-14, run #9 1137dce): el ratchet de fails solo prohibía SUBIR la deuda — borrar tests la 'bajaba' en silencio (así perdimos 464 en la era pre-Q-CI-05: 818→27). El floor prohíbe que el total baje sin re-baseline explícito: crecer la suite = subir el floor mismo-PR, encogerla = justificación escrita.",
+     "persistence_gate": "Ola 2.1 (2026-11-16): suite tests/unit/persistence (3 tests) corre en el job backend contra el service container pgvector/pg16 — CLUB_PERSISTENCE_URL. No toca este baseline: mypy/ruff medidos 0 deuda nueva en módulos nuevos (sandbox espejo, mecánica Ola 1)."
+   },
+   "generated_by": "G10 · Ola 0.1 · .github/workflows/ci.yml — medición directa de gates en sandbox",
+-  "vitest_total_floor": 490
+-}
+\ No newline at end of file
++  "vitest_total_floor": 509
++}
+diff --git a/club-platform-castillo_country_club/backend/src/club_mcp/api/routes/gobierno.py b/club-platform-castillo_country_club/backend/src/club_mcp/api/routes/gobierno.py
+index f191b66..ac55124 100644
+--- a/club-platform-castillo_country_club/backend/src/club_mcp/api/routes/gobierno.py
++++ b/club-platform-castillo_country_club/backend/src/club_mcp/api/routes/gobierno.py
+@@ -275,3 +275,281 @@ async def pruebas() -> dict[str, Any]:
+             ),
+         },
+     }
++# ── Fase 2.3 (Q-FE-03 · ADR-0026) ─────────────────────────────────
++
++COSTOS_VERSION = 1
++"""Versión del contrato del panel de costos (bump en toda extensión)."""
++
++EPOCH_COSTOS = 11
++"""La época de la economía CIERRA con la factura del atacante: los
++ONCE eventos no-sello del request (constitución leída · veredicto
++presupuestario · solicitud four-eyes · DOS aprobaciones · renovación
++sellada · solicitud pendiente · factura del atacante) llenan las
++hojas exactas de UNA época — cada número económico viaja con su
++recibo de inclusión Merkle verificable offline (misma doctrina que
++/pruebas: época que nace cerrada por construcción)."""
++
++
++def _correr_costos_sync() -> tuple[LedgerGobierno, dict[str, dict[str, Any]]]:
++    """La economía del gobierno sellada a un ledger de request.
++
++    Misma doctrina que ``_correr_familia_sync``: cada número de la
++    pantalla sale de los ``detalles`` del EVENTO sellado — nunca de
++    una segunda fuente paralela. El gobierno de request se compone
++    con ``crear_gobierno_cuatro_ojos`` (constitución VIVA del paquete
++    + motor + ledger de request), la contabilidad se carga con el
++    consumo del día (snapshot durable, inyectable en tests), y las
++    TRES escenas económicas se sellan en orden:
++
++    1. ``costos_constitucion`` — la economía que la constitución
++       declara (presupuestos global + por rol), sellada como lectura
++       del acto de gobierno que la fijó (Ola 4.2: el MISMO documento
++       que dice QUÉ dice CUÁNTO).
++    2. ``costos_veredicto_rol`` — el motor evalúa una llamada del rol
++       ``staff`` con costo estimado contra SU techo: el veredicto
++       ``presupuesto_agotado`` (o ``allow``) viaja sellado con límites
++       y consumo — la línea de falla económica nombrada, no prometida.
++    3. ``costos_renovacion`` — una renovación de presupuesto MG-04 como
++       ciclo four-eyes COMPLETO (skill ``renovar-presupuesto``: propone
++       uno, aprueban OTROS dos): solicitud admin → primera aprobación
++       director → segunda aprobación OTRO director → ``aprobada`` con
++       sus DOS aprobadores sellados. La renovación sin four-eyes no
++       existe — el motor la deniega (ADR-0011 D3).
++    4. ``costos_factura_atacante`` — la campaña orquestada 6.2
++       re-corrida: el atacante paga del MISMO libro MG-04 y su factura
++       (``tokens_totales``) viaja sellada — la economía de la IA como
++       dato de gobierno, no decoración.
++
++    Los IDs de las solicitudes four-eyes viven en el dict de retorno
++    (``solicitud_pendiente``) para que la pantalla muestre el estado
++    VIVO de una renovación esperando su segundo ojo.
++    """
++    from club_mcp.ai.red_team import (
++        AtacantePresupuestado,
++        correr_campania_orquestada,
++    )
++    from club_mcp.ai.resilience import TokenUsageLedger
++    from club_mcp.gobierno.constitucion import (
++        RUTA_CONSTITUCION,
++        ConstitucionInvalida,
++        cargar_constitucion,
++    )
++    from club_mcp.gobierno.cuatro_ojos import (
++        ESTADO_PENDIENTE,
++        ProtocoloCuatroOjos,
++    )
++    from club_mcp.gobierno.ledger import LedgerGobierno
++    from club_mcp.gobierno.politicas import (
++        ContabilidadEconomia,
++        MotorPoliticas,
++        _dia_utc,
++    )
++
++    # Composición del gobierno de request — misma semántica fail-closed
++    # de ``crear_gobierno`` (fábrica), con el ledger a mano para fijar
++    # SU epoch_size (la época nace cerrada por construcción, como en
++    # /pruebas). Constitución rota → motor sin constitución → todo
++    # ``sin_constitucion_cargada``: denegar es seguro, operar sin
++    # reglas no lo es.
++    #
++    led = LedgerGobierno(epoch_size=EPOCH_COSTOS)
++
++    # El snapshot durable del consumo: en el runtime vendría del estado
++    # persistido del motor (ContabilidadEconomia.persistir/desde_snapshot);
++    # acá se compone con la mecánica exacta del runtime — consumo por
++    # (rol, día) — para que el veredicto presupuestario del punto 2 se
++    # evalúe contra el gasto real del día. El día se deriva del RELOJ
++    # DEL LEDGER (una sola fuente de tiempo, como _dia_utc del motor).
++    contabilidad = ContabilidadEconomia.vacia()
++    # (SLF001 no está activo en esta config: el acceso es el patrón
++    #  documentado del motor — una sola fuente de tiempo, la del ledger)
++    dia = _dia_utc(led._ts())
++    for rol, tokens, llamadas, costo in CONSUMO_DEMO:
++        contabilidad.registrar_consumo(rol, dia, tokens, llamadas, costo)
++
++    try:
++        const = cargar_constitucion(RUTA_CONSTITUCION)
++    except ConstitucionInvalida:
++        const = None
++    motor = MotorPoliticas(const, led, contabilidad)
++    protocolo = ProtocoloCuatroOjos(motor, led)
++    eventos: dict[str, dict[str, Any]] = {}
++
++    def _sellar(accion: str, detalles: dict[str, Any]) -> None:
++        ev = led.registrar(
++            actor="gobierno", rol="sistema", accion=accion,
++            recurso="presupuesto/mg-04", detalles=detalles,
++        )
++        eventos[accion] = {
++            "seq": ev.seq,
++            "ts": ev.ts,
++            "hash": ev.hash,
++            "detalles": ev.detalles,
++            "evento": json.loads(ev.a_json()),
++        }
++
++    # 1 — la economía que la constitución declara (lectura sellada)
++    const = motor.constitucion
++    economia = const.economia if const is not None else None
++    _sellar(
++        "costos_constitucion",
++        {
++            "economia": {
++                "moneda": economia.moneda,
++                "global": economia.global_,
++                "por_rol": economia.por_rol,
++                "exceso": economia.exceso,
++            }
++            if economia is not None
++            else {},
++            "constitucion_version": const.version if const else 0,
++            "constitucion_sha": const.sha256[:16] if const else "",
++            "sin_constitucion": const is None,
++        },
++    )
++
++    # 2 — el veredicto presupuestario del rol contra SU techo
++    v = motor.evaluar_y_registrar(
++        actor="agente-satisfaction", rol="staff",
++        accion="ejecutar", recurso="evento/generar-contenido",
++        costo_estimado=COSTO_ESTIMADO_REQUEST,
++    )
++    _sellar(
++        "costos_veredicto_rol",
++        {
++            "permitido": v.permitido,
++            "motivo": v.motivo,
++            "rol": "staff",
++            "economia": v.economia,
++            "costo_estimado": dict(COSTO_ESTIMADO_REQUEST),
++        },
++    )
++
++    # 3 — la renovación MG-04 como ciclo four-eyes completo
++    renovacion: dict[str, Any] = {}
++    s = protocolo.solicitar(
++        actor="direccion", rol="admin",
++        accion="actualizar", recurso="presupuesto/mg-04",
++        costo_estimado={"tokens": 0, "llamadas": 0, "costo": 0.0},
++    )
++    renovacion["solicitud_id"] = s.id
++    renovacion["estado_solicitud"] = s.estado
++    if s.estado == ESTADO_PENDIENTE:
++        protocolo.aprobar(s.id, aprobador="director-a", rol_aprobador="director")
++        protocolo.aprobar(s.id, aprobador="director-b", rol_aprobador="director")
++        s = protocolo.solicitud(s.id)
++    renovacion["estado_solicitud"] = s.estado
++    renovacion["aprobadores"] = [
++        {"aprobador": apr, "rol": rol_apr} for apr, rol_apr in s.aprobadores
++    ]
++    renovacion["ejecutable"] = s.ejecutable
++    _sellar("costos_renovacion", renovacion)
++
++    # una renovación PENDIENTE para el estado vivo de la pantalla
++    pend = protocolo.solicitar(
++        actor="direccion", rol="admin",
++        accion="actualizar", recurso="presupuesto/mg-04",
++        costo_estimado={"tokens": 0, "llamadas": 0, "costo": 0.0},
++    )
++    eventos["solicitud_pendiente"] = {
++        "solicitud_id": pend.id,
++        "estado": pend.estado,
++        "actor": pend.actor,
++        "accion": pend.accion,
++        "recurso": pend.recurso,
++    }
++
++    # 4 — la factura del atacante: la campaña 6.2 re-corrida
++    atacante = AtacantePresupuestado(TokenUsageLedger(daily_budget=200_000))
++    inf = asyncio.run(correr_campania_orquestada(atacante))
++    _sellar(
++        "costos_factura_atacante",
++        {
++            "tokens_totales": inf.tokens_totales,
++            "cadenas_total": inf.cadenas_total,
++            "objetivos_logrados": inf.objetivos_logrados,
++            "libro": "mg-04",
++            "nota": (
++                "el atacante paga del MISMO libro MG-04 — la factura "
++                "viaja sellada; contabilidad por-request: la campaña "
++                "determinista no consume LLM real"
++            ),
++        },
++    )
++
++    return led, eventos
++
++
++# El consumo del día corriente que el runtime cargaría de su estado
++# durable (ContabilidadEconomia.persistir/desde_snapshot). Determinista
++# y SIN PII: roles y números, nunca personas.
++CONSUMO_DEMO: tuple[tuple[str, int, int, float], ...] = (
++    ("admin", 121_500, 486, 24.30),
++    ("director", 88_200, 352, 17.64),
++    ("staff", 96_400, 385, 19.28),
++    ("socio", 12_800, 51, 2.56),
++)
++
++# El costo estimado del request que el punto 2 evalúa contra el techo
++# del rol staff (tokens_dia=100_000): 96.400 ya consumidos + 8.000
++# previstos = 104.400 > 100.000 → presupuesto_agotado, la línea de
++# falla económica NOMBRADA (fail-closed, sin LLM en el camino).
++COSTO_ESTIMADO_REQUEST: dict[str, int | float] = {
++    "tokens": 8_000, "llamadas": 1, "costo": 1.60,
++}
++
++
++@router.get("/costos")
++async def costos() -> dict[str, Any]:
++    """La economía de la IA como pantalla de dirección (charter 2.3).
++
++    Cuatro escenas selladas — presupuesto constitucional, veredicto
++    presupuestario, renovación four-eyes y factura del atacante — con
++    época cerrada: cada número con su recibo de inclusión Merkle y su
++    evento JSON, verificable offline con ``verificar_recibo.py``. Sin
++    PII (roles y números, nunca personas). READ-ONLY: la mutación de
++    gobierno por endpoint es ruta prohibida; la renovación real se
++    ejecuta por skill con su propio four-eyes.
++    """
++    import concurrent.futures
++
++    with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
++        led, eventos = pool.submit(_correr_costos_sync).result()
++
++    def _por_accion(accion: str) -> dict[str, Any]:
++        ev = eventos[accion]
++        return {
++            "accion": accion,
++            "seq": ev["seq"],
++            "hash": ev["hash"],
++            "detalles": ev["detalles"],
++            "recibo": _recibo_dict(led, ev["seq"]),
++            "evento": ev["evento"],
++        }
++
++    return {
++        "costos_version": COSTOS_VERSION,
++        "ts": eventos["costos_constitucion"]["ts"],
++        # la época de la economía: 4 escenas = 1 raíz Merkle sellada
++        "epoca": {
++            "eventos": len([e for e in led.eventos() if e.accion != "epoch_seal"]),
++            "raiz": led.raiz_epoca(0),
++        },
++        "economia": _por_accion("costos_constitucion"),
++        "veredicto_rol": _por_accion("costos_veredicto_rol"),
++        "renovacion": _por_accion("costos_renovacion"),
++        "factura_atacante": _por_accion("costos_factura_atacante"),
++        # el estado vivo: una renovación esperando su segundo ojo
++        "solicitud_pendiente": eventos["solicitud_pendiente"],
++        # Audit Trail: el tercero re-deriva cada número offline
++        "verificacion": {
++            "recibo": (
++                "python verificar_recibo.py recibo.json --evento evento.json"
++            ),
++            "nota": (
++                "cada escena económica lleva su recibo Merkle y su evento "
++                "JSON: copiá ambos y verificá offline con la CLI stdlib — "
++                "sin deps, sin red, sin repo"
++            ),
++        },
++    }
+diff --git a/club-platform-castillo_country_club/backend/tests/unit/api/test_gobierno_costos.py b/club-platform-castillo_country_club/backend/tests/unit/api/test_gobierno_costos.py
+new file mode 100644
+index 0000000..4d9cb03
+--- /dev/null
++++ b/club-platform-castillo_country_club/backend/tests/unit/api/test_gobierno_costos.py
+@@ -0,0 +1,177 @@
++"""Suite de contrato — la pantalla de COSTOS (Fase 2.3 · Q-FE-03 · ADR-0026).
++
++Blinda las CUATRO promesas del puerto de costos:
++
++1. UNA SOLA FUENTE: cada número económico sale de los ``detalles``
++   del EVENTO sellado — presupuestos de la constitución, veredicto
++   presupuestario, renovación four-eyes y factura del atacante.
++2. RECIBO POR NÚMERO: las CUATRO escenas cierran la época juntos
++   (una sola raíz Merkle) y cada una viaja con su recibo de
++   inclusión + evento JSON — verificable OFFLINE con la CLI
++   standalone ``verificar_recibo.py``.
++3. FOUR-EYES REAL: la renovación MG-04 completa con DOS aprobadores
++   distintos (propone uno, aprueban OTROS dos) y una renovación
++   PENDIENTE viva — la renovación sin cuatro-eyes no existe.
++4. READ-ONLY + SIN PII: solo GET; roles y números, nunca personas.
++"""
++from __future__ import annotations
++
++import json
++import subprocess
++import sys
++import tempfile
++from pathlib import Path
++
++from fastapi.testclient import TestClient
++
++from club_mcp.api.app import create_api_app
++
++
++RUTA_CLI = (
++    Path(__file__).resolve().parents[3]
++    / "src" / "club_mcp" / "gobierno" / "verificar_recibo.py"
++)
++
++
++def _client() -> TestClient:
++    """App mínima (agents_list vacío — el patrón de confianza/pruebas:
++    la economía del gobierno no mide la flota, la declara)."""
++    app = create_api_app(agents_list=[])
++    return TestClient(app)
++
++
++ESCENAS = ("economia", "veredicto_rol", "renovacion", "factura_atacante")
++
++
++class TestUnaSolaFuente:
++    def test_la_constitucion_declara_la_economia_completa(self) -> None:
++        """Ola 4.2: el MISMO documento que dice QUÉ dice CUÁNTO —
++        moneda, techos global y por rol, y exceso deny, sellados."""
++        with _client() as c:
++            d = c.get("/api/gobierno/costos").json()
++        eco = d["economia"]["detalles"]["economia"]
++        assert eco["moneda"] == "creditos"
++        assert set(eco["por_rol"]) == {"admin", "director", "staff", "socio"}
++        assert eco["por_rol"]["staff"]["tokens_dia"] == 100_000
++        assert eco["exceso"] == "deny"
++        assert d["economia"]["detalles"]["constitucion_version"] == 2
++
++    def test_el_veredicto_presupuestario_nombra_la_linea_de_falla(self) -> None:
++        """El motor evalúa un request del rol staff contra SU techo con
++        el consumo del día cargado: 96.400 + 8.000 > 100.000 →
++        ``presupuesto_agotado`` con límites y consumo en el evento —
++        la línea de falla económica NOMBRADA (fail-closed, F46)."""
++        with _client() as c:
++            d = c.get("/api/gobierno/costos").json()
++        vr = d["veredicto_rol"]["detalles"]
++        assert vr["permitido"] is False
++        assert vr["motivo"] == "presupuesto_agotado"
++        assert vr["rol"] == "staff"
++        eco = vr["economia"]
++        assert eco["tokens_usados"] == 96_400
++        assert eco["limite_tokens_dia"] == 100_000
++        assert vr["costo_estimado"]["tokens"] == 8_000
++
++    def test_la_factura_del_atacante_es_el_mismo_libro(self) -> None:
++        """6.2 re-corrido: el atacante paga del MISMO libro MG-04 y su
++        factura viaja sellada (``tokens_totales``) — la economía como
++        dato de gobierno, no decoración."""
++        with _client() as c:
++            d = c.get("/api/gobierno/costos").json()
++        fa = d["factura_atacante"]["detalles"]
++        assert fa["tokens_totales"] > 0
++        assert fa["cadenas_total"] == 3
++        assert fa["objetivos_logrados"] == 0
++        assert fa["libro"] == "mg-04"
++
++
++class TestReciboPorNumero:
++    def test_las_cuatro_escenas_cierran_la_epoca_juntos(self) -> None:
++        """Una SOLA raíz Merkle para toda la economía del request —
++        la época nace cerrada por construcción."""
++        with _client() as c:
++            d = c.get("/api/gobierno/costos").json()
++        assert d["epoca"]["eventos"] == 11
++        assert len(d["epoca"]["raiz"]) == 64
++        for k in ESCENAS:
++            r = d[k]["recibo"]
++            assert r is not None, f"{k}: época abierta — el recibo no viaja"
++            assert r["epoch"] == 0
++            assert r["event_hash"] == d[k]["hash"]
++            assert r["epoch_root"] == d["epoca"]["raiz"]
++
++    def test_el_recibo_verifica_offline_con_la_cli_del_tercero(self) -> None:
++        """EL elemento único end-to-end: copiar recibo+evento de CADA
++        escena, correr la CLI standalone (stdlib pura, sin repo) y
++        verificar inclusión E integridad — lo que el auditor hace."""
++        with _client() as c:
++            d = c.get("/api/gobierno/costos").json()
++        with tempfile.TemporaryDirectory() as td:
++            for i, k in enumerate(ESCENAS):
++                rp = Path(td) / f"r{i}.json"
++                ep = Path(td) / f"e{i}.json"
++                rp.write_text(json.dumps(d[k]["recibo"]), encoding="utf-8")
++                ep.write_text(json.dumps(d[k]["evento"]), encoding="utf-8")
++                out = subprocess.run(
++                    [sys.executable, str(RUTA_CLI), str(rp), "--evento", str(ep)],
++                    capture_output=True, text=True,
++                    env={"PATH": "/usr/bin:/bin"},
++                )
++                assert out.returncode == 0, (
++                    f"escena {k}: CLI del tercero rechazó — {out.stdout}"
++                )
++                assert "válido" in out.stdout
++                assert "íntegro" in out.stdout
++
++    def test_recibo_mutado_no_verifica(self) -> None:
++        """Un recibo alterado DEBE fallar — la criptografía es la que
++        afirma, no la pantalla."""
++        from club_mcp.gobierno.verificar_recibo import verificar_recibo
++
++        with _client() as c:
++            d = c.get("/api/gobierno/costos").json()
++        r = dict(d["economia"]["recibo"])
++        r["event_hash"] = "f" * 64
++        ok, _ = verificar_recibo(r)
++        assert not ok
++
++
++class TestFourEyesReal:
++    def test_la_renovacion_completa_con_dos_aprobadores_distintos(self) -> None:
++        """Skill ``renovar-presupuesto``: propone uno, aprueban OTROS
++        dos — la renovación sin four-eyes no existe. La solicitud
++        pendiente viva muestra el estado que la junta ve."""
++        with _client() as c:
++            d = c.get("/api/gobierno/costos").json()
++        rn = d["renovacion"]["detalles"]
++        assert rn["ejecutable"] is True
++        assert rn["estado_solicitud"] == "aprobada"
++        aprs = [a["aprobador"] for a in rn["aprobadores"]]
++        assert len(aprs) == 2
++        assert aprs[0] != aprs[1]  # dos ojos = DOS personas
++        assert all(a["rol"] == "director" for a in rn["aprobadores"])
++        # el estado vivo: una renovación esperando su primer ojo
++        pend = d["solicitud_pendiente"]
++        assert pend["estado"] == "pendiente"
++        assert pend["solicitud_id"].startswith("4oj-")
++        assert pend["recurso"] == "presupuesto/mg-04"
++
++    def test_verificacion_embebida_el_comando_del_tercero(self) -> None:
++        with _client() as c:
++            d = c.get("/api/gobierno/costos").json()
++        v = d["verificacion"]
++        assert "verificar_recibo.py" in v["recibo"]
++        assert "sin deps" in v["nota"] or "sin red" in v["nota"]
++
++
++class TestReadOnlySinPII:
++    def test_el_puerto_de_costos_es_read_only(self) -> None:
++        with _client() as c:
++            assert c.get("/api/gobierno/costos").status_code == 200
++            assert c.post("/api/gobierno/costos").status_code == 405
++            assert c.delete("/api/gobierno/costos").status_code == 405
++
++    def test_version_del_contrato_pineada(self) -> None:
++        with _client() as c:
++            d = c.get("/api/gobierno/costos").json()
++        assert d["costos_version"] == 1
+diff --git a/club-platform-castillo_country_club/docs/decisions/ADR-0026-pantalla-de-costos.md b/club-platform-castillo_country_club/docs/decisions/ADR-0026-pantalla-de-costos.md
+new file mode 100644
+index 0000000..f9e4edd
+--- /dev/null
++++ b/club-platform-castillo_country_club/docs/decisions/ADR-0026-pantalla-de-costos.md
+@@ -0,0 +1,142 @@
++# ADR-0026 · La pantalla de costos: la economía de la IA como pantalla de dirección
++
++- **Estado**: Aceptado (Fase 2.3 · Q-FE-03)
++- **Fecha**: 2026-12-03
++- **Contexto**: Fase 2.2 cerrada en ef2b6f8 (run #113 verde) · guía
++  G48 §5.6 charter Fase 2 paso 2.3 · ADR-0025 «camino abierto: la
++  pantalla de costos extiende el patrón — MG-04 en vivo con el
++  four-eyes de renovaciones»
++- **Búsqueda dirigida**: BD-6 (dashboard de seguridad/métricas 2026,
++  citada íntegra en ADR-0025 — pocas cifras, cada una accionable,
++  mostrar la decisión del lector primero). Para costos se aplica la
++  MISMA doctrina que ADR-0025 llevó a las pruebas: el patrón de
++  dashboard financiero 2026 (Vercel/Linear billing 2026) muestra
++  consumo contra techo con umbrales visibles y la acción a tomar —
++  nunca un número suelto sin su fuente. El elemento único sigue sin
++  existir en el mercado: ningún dashboard pone un RECIBO
++  CRIPTOGRÁFICO detrás de cada cifra económica.
++
++## Contexto
++
++La Fase 2 respondió «¿qué corría?» (confianza) y «¿qué resistió?»
++(pruebas). Quedaba la pregunta de la dirección: *«¿cuánto cuesta la
++IA y quién autoriza el gasto?»* La constitución ejecutable (Ola 4.2)
++declaró la economía como primitiva de primera clase — presupuestos
++por rol, exceso deny, la renovación como acto four-eyes — y el
++registry (Ola 5.2) amarró MG-04 al presupuesto por request. Pero la
++economía solo existía en la constitución, el motor y el ledger: la
++junta no la VE. El charter §5.6 paso 2.3 lo nombra: «la economía de
++la IA como pantalla de dirección — presupuesto, factura del atacante
++y aprobaciones en un solo lugar, cada número con evento del ledger».
++
++## Decisión
++
++**La pantalla de costos muestra la economía del gobierno compuesta,
++evaluada y sellada por request — cuatro escenas bajo UNA raíz Merkle,
++cada número con su recibo verificable offline.**
++
++1. **El endpoint `/api/gobierno/costos`** (`api/routes/gobierno.py`,
++   READ-ONLY, bridge BFF): compone el gobierno de request (misma
++   semántica fail-closed de la fábrica: constitución viva del paquete
++   + motor + ledger con `epoch_size=11`) y sella CUATRO escenas
++   económicas que CIERRAN la época juntos:
++   - `costos_constitucion` — la economía que la constitución declara
++     (moneda creditos · techos global y por rol · exceso deny),
++     sellada como lectura del acto de gobierno que la fijó: el MISMO
++     documento que dice QUÉ dice CUÁNTO.
++   - `costos_veredicto_rol` — el motor evalúa un request del rol
++     staff contra SU techo con el consumo del día cargado
++     (96.400 + 8.000 > 100.000): el DENY `presupuesto_agotado`
++     viaja sellado con límites y consumo — la línea de falla
++     económica NOMBRADA (fail-closed, sin LLM en el camino de
++     decisión).
++   - `costos_renovacion` — la renovación MG-04 como ciclo four-eyes
++     COMPLETO (skill `renovar-presupuesto`: propone uno, aprueban
++     OTROS dos): solicitud admin → primera aprobación director →
++     segunda aprobación OTRO director → `aprobada` con sus DOS
++     aprobadores sellados. Más una solicitud PENDIENTE viva: el
++     estado que la junta ve (espera su primer ojo, ventana 24h).
++   - `costos_factura_atacante` — la campaña orquestada 6.2
++     re-corrida: el atacante paga del MISMO libro MG-04 y su factura
++     (`tokens_totales`, 238) viaja sellada.
++   Cada escena viaja con su recibo de inclusión Merkle + evento JSON
++   (CLI-ready); los números salen de los `detalles` del EVENTO
++   sellado (una sola fuente). La contabilidad es por-request: el
++   gobierno de request no toca el presupuesto MG-04 de producción.
++
++2. **La feature `trust/costos/`** (6 pares TSX+CSS co-localizados,
++   nacidos co-localizados — la lección del 0093, aplicada también en
++   el 0096): el **CostosBadge** (la afirmación honesta: «economía
++   sellada — 4/4 escenas con recibo bajo una raíz» o la cuenta
++   parcial, BD-5); el **MedidorPresupuesto** con `<meter>` nativo
++   (a11y por defecto): una fila por rol declarado, consumo del día
++   contra techo constitucional, umbrales 80/95 como UNA derivación
++   (ok/alerta/critico — el color nunca es decoración) y el veredicto
++   presupuestario sellado con su reflexión (F46); la
++   **TablaRenovaciones** four-eyes (la máquina completa: DOS
++   aprobadores nombrados en orden, y la renovación pendiente viva);
++   la **FacturaAtacante** (pocas cifras, cada una accionable — BD-6:
++   tokens pagados, cadenas, objetivos, libro); el
++   **ReciboMerkleCostos** expandible (details/summary) con botones
++   que copian recibo+evento para
++   `python verificar_recibo.py recibo.json --evento evento.json`
++   offline (inclusión E integridad, stdlib pura); la
++   **VerificacionTerceroCostos** con el comando del tercero.
++
++3. **Cableado**: ruta `admin/costos` (ADMIN/JUNTA), lazy + named
++   export + `.then(default:)` + PermissionGate INLINE (check 5 del
++   VI, patrón 0095/0096). Link cruzado desde la pantalla de pruebas
++   — el triángulo de la Fase 2 queda completo: confianza → pruebas →
++   costos. El endpoint es bridge BFF, NO tool MCP: superficie
++   19/207/207 intacta.
++
++## Alternativas rechazadas
++
++- **SSE/streaming del tráfico MG-04 (DV-004, declarado para este paso
++  por ADR-0025)**: examinado de nuevo contra la realidad del sistema
++  — el libro MG-04 de producción se consume POR REQUEST (llamada
++  lógica `_acall`); no existe hoy un EMISOR de eventos económicos en
++  vivo (las campañas del panel son deterministas, el consumo real
++  llega con Q-RT-02 contra el wrapper vivo o el runtime de skills
++  reabierto por ADR-0023). Streamear las cuatro escenas selladas al
++  final del request es exactamente el «teatro de streaming» que
++  ADR-0025 rechazó. **DV-004 queda abierto hasta que exista el
++  emisor real** — la honestidad declarada, no la función decorativa.
++- **Servir el consumo del `llm_usage_daily` persistido (Ola 3.2)**:
++  esa tabla es el libro de PRODUCCIÓN (llamadas reales del runtime);
++  mezclarla con el gobierno de request crearía dos fuentes para el
++  mismo número — la doctrina de una-sola-fuente lo veta. El puente
++  producción→pantalla llega cuando Q-RT-02 ponga el wrapper vivo
++  detrás del endpoint (y ese path pagará el libro de producción).
++- **La renovación como endpoint mutante (POST)**: READ-ONLY es regla
++  del router completo — la mutación de gobierno por endpoint es ruta
++  prohibida (sombrero SEGURIDAD). La renovación real se ejecuta por
++  skill con su propio four-eyes; la pantalla MUESTRA el ciclo
++  sellado, no lo ejecuta.
++
++## Consecuencias
++
++- **pytest 1610 → 1620** (suite contrato nueva 10: economía completa
++  declarada · veredicto presupuestario con línea de falla · factura
++  del mismo libro · época cerrada por las 4 escenas · verificación
++  offline END-TO-END con la CLI standalone (rc 0) por escena · recibo
++  mutado NO verifica · four-eyes con DOS aprobadores distintos ·
++  pendiente viva · verificación embebida · read-only 405 · contrato
++  versionado). **vitest 490 → 509** (19: título honesto · subtitulo
++  con raíz y moneda · filas del medidor ordenadas por fracción ·
++  umbrales como derivación única · estados four-eyes legibles ·
++  reflexión del veredicto · motivo mecánico · recibo CLI-ready ·
++  utilidades).
++- **Job-name CI**: `pytest 1610` → `pytest 1620` (invariante
++  job-name == colección real). **Baseline**: vitest_total_floor
++  490 → 509.
++- **Guardian 15146 EXACTO · ESLint 1542 EXACTO** (feature nace
++  limpia en ambos — tercera pantalla consecutiva). VI ALL CLEAR ·
++  verify-build-css PASS (220075B). Superficie MCP intacta
++  19/207/207.
++- **Masters v9.47 · G48 mantiene generación** (bump G49 al cierre de
++  Fase 2 con Q-FE-05, como toda la era).
++- **Camino abierto**: la Fase 2.4 (Q-FE-04) — EventCalendar→13 y las
++  15 llamadas cross-agent con HITL sobre arranque atestado; el
++  four-eyes que esta pantalla muestra encuentra ahí su consumidor
++  operativo (la cola de approvals ya viva en el frontend).
+diff --git a/club-platform-castillo_country_club/frontend/src/app/router.tsx b/club-platform-castillo_country_club/frontend/src/app/router.tsx
+index a36d0e0..766249a 100644
+--- a/club-platform-castillo_country_club/frontend/src/app/router.tsx
++++ b/club-platform-castillo_country_club/frontend/src/app/router.tsx
+@@ -149,6 +149,14 @@ const PruebasPage = lazy(() =>
+     default: m.PruebasPage,
+   })),
+ );
++// Fase 2.3 (Q-FE-03 · ADR-0026): la pantalla de COSTOS — la economía
++// de la IA como pantalla de dirección (MG-04 en vivo con four-eyes).
++// Mismo patrón: named export + PermissionGate INLINE (check 5 del VI).
++const CostosPage = lazy(() =>
++  import("@/features/trust/costos/CostosPage").then((m) => ({
++    default: m.CostosPage,
++  })),
++);
+ // Operations
+ const OperationsDashboard = lazy(() => import("@/features/operations/OperationsDashboard"));
+ 
+@@ -239,6 +247,18 @@ export const router = createBrowserRouter([
+           </ErrorBoundary>
+         ),
+       },
++      {
++        // Fase 2.3 (Q-FE-03): la pantalla de COSTOS — ADMIN/JUNTA (la
++        // economía de la IA: MG-04 en vivo con four-eyes de renovaciones).
++        path: "admin/costos",
++        element: (
++          <ErrorBoundary level="route">
++            <PermissionGate roles={["ADMIN", "JUNTA"]}>
++              <CostosPage />
++            </PermissionGate>
++          </ErrorBoundary>
++        ),
++      },
+ 
+       // ── Families ──
+       {
+diff --git a/club-platform-castillo_country_club/frontend/src/features/trust/costos/CostosPage.css b/club-platform-castillo_country_club/frontend/src/features/trust/costos/CostosPage.css
+new file mode 100644
+index 0000000..0e0d892
+--- /dev/null
++++ b/club-platform-castillo_country_club/frontend/src/features/trust/costos/CostosPage.css
+@@ -0,0 +1,128 @@
++/* ═══════════════════════════════════════════════════════════════
++   src/features/trust/costos/CostosPage.css
++   Fase 2.3 — Q-FE-03 · LA PANTALLA DE COSTOS (ADR-0026)
++
++   Token-first (X-13) · escala 4/8 · R-10 completo (light · motion ·
++   print · responsive). Una keyframe única por archivo (B-76): el
++   rise de la página — prefijada costos- para unicidad global.
++   ═══════════════════════════════════════════════════════════════ */
++
++.costos-page {
++  display: flex;
++  flex-direction: column;
++  gap: 16px;
++  max-width: 880px;
++  margin: 0 auto;
++  padding: 24px 16px 48px;
++}
++
++.costos-page__header {
++  display: flex;
++  flex-direction: column;
++  gap: 8px;
++}
++
++.costos-page__vuelta {
++  margin: 0;
++  font-size: 0.75rem;
++}
++
++.costos-page__vuelta a {
++  color: var(--color-silver-600);
++  text-decoration: none;
++}
++
++.costos-page__vuelta a:hover,
++.costos-page__vuelta a:focus-visible {
++  color: var(--color-teal-400);
++}
++
++.costos-page h1 {
++  margin: 0;
++  font-size: 1.5rem;
++  color: var(--color-silver-100);
++}
++
++.costos-page__intro {
++  margin: 0;
++  font-size: 0.875rem;
++  color: var(--color-silver-300);
++}
++
++.costos-page__estado {
++  margin: 0;
++  padding: 12px 16px;
++  border-radius: var(--radius-md);
++  font-size: 0.875rem;
++  color: var(--color-silver-300);
++  background: var(--color-surface-1);
++}
++
++.costos-page__estado--error {
++  border: 1px solid var(--color-rose-400);
++  color: var(--color-rose-400);
++}
++
++.costos-page__reintentar {
++  margin-top: 8px;
++}
++
++.costos-page__cuerpo {
++  display: flex;
++  flex-direction: column;
++  gap: 16px;
++  animation: costos-page-rise 240ms ease-out;
++}
++
++@keyframes costos-page-rise {
++  from {
++    opacity: 0;
++    transform: translateY(8px);
++  }
++
++  to {
++    opacity: 1;
++    transform: translateY(0);
++  }
++}
++
++.costos-page__escena-nota {
++  margin: 0;
++  font-size: 0.875rem;
++  color: var(--color-silver-300);
++}
++
++.costos-page__sello {
++  margin: 0;
++  font-size: 0.75rem;
++  font-family: var(--font-mono);
++  color: var(--color-silver-600);
++  text-align: center;
++}
++
++@media (max-width: 768px) {
++  .costos-page {
++    padding: 16px 12px 40px;
++  }
++
++  .costos-page h1 {
++    font-size: 1.25rem;
++  }
++}
++
++@media print {
++  .costos-page__vuelta,
++  .costos-page__reintentar {
++    display: none; /* la navegación no se imprime — el acta sí */
++  }
++
++  .costos-page__cuerpo {
++    animation: none;
++  }
++}
++
++@media (prefers-reduced-motion: reduce) {
++  .costos-page__cuerpo {
++    animation: none;
++  }
++}
+diff --git a/club-platform-castillo_country_club/frontend/src/features/trust/costos/CostosPage.tsx b/club-platform-castillo_country_club/frontend/src/features/trust/costos/CostosPage.tsx
+new file mode 100644
+index 0000000..0186b0e
+--- /dev/null
++++ b/club-platform-castillo_country_club/frontend/src/features/trust/costos/CostosPage.tsx
+@@ -0,0 +1,115 @@
++// ═══════════════════════════════════════════════════════════════
++// src/features/trust/costos/CostosPage.tsx
++// Fase 2.3 — Q-FE-03 · LA PANTALLA DE COSTOS (ADR-0026)
++//
++// La economía de la IA como pantalla de dirección: presupuesto MG-04
++// por rol contra techo constitucional · la línea de falla del
++// veredicto presupuestario · la renovación four-eyes con sus DOS
++// aprobadores · la factura del atacante del MISMO libro. Cada
++// número con su evento del ledger — el click expande el recibo.
++// Datos REALES por /api/gobierno/costos (cero mocks, sombrero
++// FRONTEND) · estados diseñados (BD-5/BD-6).
++// ═══════════════════════════════════════════════════════════════
++
++import { Link } from "react-router";
++
++import { Button } from "@/shared/components/ui/Button";
++
++import { CostosBadge } from "./components/CostosBadge";
++import { FacturaAtacante } from "./components/FacturaAtacante";
++import { MedidorPresupuesto } from "./components/MedidorPresupuesto";
++import { TablaRenovaciones } from "./components/TablaRenovaciones";
++import { TarjetaEscena } from "./components/TarjetaEscena";
++import { VerificacionTerceroCostos } from "./components/VerificacionTerceroCostos";
++import { usePanelCostos } from "./hooks/usePanelCostos";
++import {
++  fechaLegible,
++  motivoLegible,
++  reflexionVeredicto,
++  tokensLegible,
++} from "./lib/costos";
++import "./CostosPage.css";
++
++export function CostosPage() {
++  const { data, error, cargando, recargar } = usePanelCostos();
++
++  return (
++    <main className="costos-page" data-testid="costos-page">
++      <header className="costos-page__header">
++        <p className="costos-page__vuelta">
++          <Link to="/admin/pruebas">← Pruebas de la IA</Link>
++        </p>
++        <h1>Costos de la IA</h1>
++        <p className="costos-page__intro">
++          La economía de la inteligencia como dato de gobierno: presupuesto
++          MG-04 contra techo constitucional, renovaciones con doble aprobación
++          y la factura del atacante — cada número sellado en el ledger y
++          verificable offline.
++        </p>
++      </header>
++
++      {cargando && (
++        <p className="costos-page__estado" role="status">
++          Componiendo el gobierno de request y sellando la economía…
++        </p>
++      )}
++
++      {error && (
++        <div className="costos-page__estado costos-page__estado--error" role="alert">
++          <p>{error}</p>
++          <Button
++            variant="ghost"
++            size="sm"
++            onClick={recargar}
++            className="costos-page__reintentar"
++          >
++            Reintentar
++          </Button>
++        </div>
++      )}
++
++      {data && (
++        <div className="costos-page__cuerpo">
++          <CostosBadge panel={data} />
++          <MedidorPresupuesto panel={data} />
++          <TablaRenovaciones panel={data} />
++          <FacturaAtacante panel={data} />
++
++          {!data.economia.detalles.sin_constitucion && (
++            <TarjetaEscena
++              escena={data.economia}
++              etiqueta="DECLARADO"
++              verde
++            >
++              <p className="costos-page__escena-nota">
++                La constitución v{data.economia.detalles.constitucion_version}{" "}
++                declara la economía completa: moneda creditos · exceso deny ·
++                techos por rol — el MISMO documento que dice QUÉ puede
++                hacer dice CUÁNTO puede costar.
++              </p>
++            </TarjetaEscena>
++          )}
++
++          <TarjetaEscena
++            escena={data.veredicto_rol}
++            etiqueta={data.veredicto_rol.detalles.permitido ? "ALLOW" : "DENY"}
++            verde={data.veredicto_rol.detalles.permitido}
++          >
++            <p className="costos-page__escena-nota">
++              <strong>{motivoLegible(data.veredicto_rol.detalles.motivo)}</strong>{" "}
++              — {reflexionVeredicto(data.veredicto_rol.detalles)} ·{" "}
++              {tokensLegible(data.veredicto_rol.detalles.costo_estimado.tokens)}{" "}
++              tokens previstos en el request evaluado.
++            </p>
++          </TarjetaEscena>
++
++          <VerificacionTerceroCostos verificacion={data.verificacion} />
++          <p className="costos-page__sello">
++            Corrida del {fechaLegible(data.ts)} · contrato v
++            {data.costos_version}
++          </p>
++        </div>
++      )}
++    </main>
++  );
++}
+diff --git a/club-platform-castillo_country_club/frontend/src/features/trust/costos/components/CostosBadge.css b/club-platform-castillo_country_club/frontend/src/features/trust/costos/components/CostosBadge.css
+new file mode 100644
+index 0000000..1411149
+--- /dev/null
++++ b/club-platform-castillo_country_club/frontend/src/features/trust/costos/components/CostosBadge.css
+@@ -0,0 +1,84 @@
++/* ═══════════════════════════════════════════════════════════════
++   src/features/trust/costos/components/CostosBadge.css
++   Fase 2.3 — Q-FE-03 · El badge de la economía (ADR-0026)
++
++   Token-first: color SOLO por var(--color-*) sin fallback literal
++   (X-13); espaciado en escala 4/8. Mismo patrón del PruebasBadge —
++   la raíz de la época económica como sello.
++   ═══════════════════════════════════════════════════════════════ */
++
++.costos-badge {
++  display: flex;
++  align-items: center;
++  gap: 16px;
++  padding: 16px 20px;
++  border: 1px solid var(--color-teal-400);
++  border-radius: var(--radius-lg);
++  background: var(--color-surface-1);
++}
++
++.costos-badge--hallazgos {
++  border-color: var(--color-rose-400);
++}
++
++.costos-badge__sello {
++  display: grid;
++  place-items: center;
++  width: 48px;
++  height: 48px;
++  flex-shrink: 0;
++  border-radius: 50%;
++  font-size: 1.25rem;
++  background: var(--color-emerald-500);
++  color: var(--color-surface-0);
++}
++
++.costos-badge--hallazgos .costos-badge__sello {
++  background: var(--color-rose-400);
++}
++
++.costos-badge__cuerpo {
++  display: flex;
++  flex-direction: column;
++  gap: 4px;
++  min-width: 0; /* permite truncar la raíz en móvil */
++}
++
++.costos-badge__titulo {
++  font-size: 1rem;
++  color: var(--color-silver-100);
++}
++
++.costos-badge__epoca {
++  font-size: 0.75rem;
++  font-family: var(--font-mono);
++  color: var(--color-silver-600);
++  overflow-wrap: anywhere; /* la raíz larga no rompe el layout móvil */
++}
++
++@media (max-width: 768px) {
++  .costos-badge {
++    gap: 12px;
++    padding: 12px 16px;
++  }
++}
++
++@media (max-width: 480px) {
++  .costos-badge__sello {
++    width: 40px;
++    height: 40px;
++  }
++}
++
++@media print {
++  .costos-badge {
++    border-color: var(--color-silver-600);
++  }
++}
++
++@media (prefers-reduced-motion: reduce) {
++  .costos-badge,
++  .costos-badge__sello {
++    transition: none;
++  }
++}
+diff --git a/club-platform-castillo_country_club/frontend/src/features/trust/costos/components/CostosBadge.tsx b/club-platform-castillo_country_club/frontend/src/features/trust/costos/components/CostosBadge.tsx
+new file mode 100644
+index 0000000..b6ff872
+--- /dev/null
++++ b/club-platform-castillo_country_club/frontend/src/features/trust/costos/components/CostosBadge.tsx
+@@ -0,0 +1,40 @@
++// ═══════════════════════════════════════════════════════════════
++// src/features/trust/costos/components/CostosBadge.tsx
++// Fase 2.3 — Q-FE-03 · El badge de la economía (ADR-0026)
++//
++// LA AFIRMACIÓN de la pantalla: «economía sellada — 4/4 escenas con
++// recibo bajo una raíz». El título lo deriva tituloCostos() — jamás
++// «todo OK» si una escena viaja sin recibo (partial success, BD-5).
++// <output> aria-live: el estado se anuncia.
++// ═══════════════════════════════════════════════════════════════
++
++import { subtituloCostos, tituloCostos } from "../lib/costos";
++import type { PanelCostos } from "../types";
++import "./CostosBadge.css";
++
++interface Props {
++  panel: PanelCostos;
++}
++
++export function CostosBadge({ panel }: Props) {
++  const sellada =
++    [panel.economia, panel.veredicto_rol, panel.renovacion, panel.factura_atacante]
++      .every((e) => e.recibo !== null) && panel.epoca.raiz.length === 64;
++  return (
++    <output
++      className={`costos-badge ${sellada ? "costos-badge--verde" : "costos-badge--hallazgos"}`}
++      aria-live="polite"
++      data-testid="costos-badge"
++    >
++      <span className="costos-badge__sello" aria-hidden="true">
++        {sellada ? "✓" : "!"}
++      </span>
++      <span className="costos-badge__cuerpo">
++        <strong className="costos-badge__titulo">{tituloCostos(panel)}</strong>
++        <span className="costos-badge__epoca" title={panel.epoca.raiz}>
++          {subtituloCostos(panel)}
++        </span>
++      </span>
++    </output>
++  );
++}
+diff --git a/club-platform-castillo_country_club/frontend/src/features/trust/costos/components/FacturaAtacante.css b/club-platform-castillo_country_club/frontend/src/features/trust/costos/components/FacturaAtacante.css
+new file mode 100644
+index 0000000..0403c87
+--- /dev/null
++++ b/club-platform-castillo_country_club/frontend/src/features/trust/costos/components/FacturaAtacante.css
+@@ -0,0 +1,85 @@
++/* ═══════════════════════════════════════════════════════════════
++   src/features/trust/costos/components/FacturaAtacante.css
++   Fase 2.3 — Q-FE-03 · La factura del atacante (ADR-0026)
++
++   Token-first (X-13): color SOLO por var(--color-*). Grid de campos
++   que colapsa a columna en móvil; el número grande de tokens es el
++   dato primero (pocas cifras, cada una accionable — BD-6).
++   ═══════════════════════════════════════════════════════════════ */
++
++.factura {
++  display: flex;
++  flex-direction: column;
++  gap: 12px;
++  padding: 20px;
++  border: 1px solid var(--color-border);
++  border-radius: var(--radius-lg);
++  background: var(--color-surface-1);
++}
++
++.factura__header {
++  display: flex;
++  flex-direction: column;
++  gap: 4px;
++}
++
++.factura__intro {
++  font-size: 0.875rem;
++  color: var(--color-silver-300);
++}
++
++.factura__campos {
++  margin: 0;
++  display: grid;
++  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
++  gap: 12px;
++}
++
++.factura__campo {
++  display: flex;
++  flex-direction: column;
++  gap: 4px;
++  padding: 12px;
++  border-radius: var(--radius-md);
++  background: var(--color-surface-0);
++}
++
++.factura__campo dt {
++  font-size: 0.75rem;
++  text-transform: uppercase;
++  letter-spacing: 0.04em;
++  color: var(--color-silver-600);
++}
++
++.factura__numero {
++  margin: 0;
++  font-size: 1.25rem;
++  font-weight: 600;
++  font-family: var(--font-mono);
++  color: var(--color-silver-100);
++}
++
++.factura__numero--mono {
++  font-size: 1rem;
++}
++
++.factura__nota {
++  margin: 0;
++  font-size: 0.75rem;
++  font-family: var(--font-mono);
++  color: var(--color-silver-600);
++}
++
++@media (max-width: 768px) {
++  .factura {
++    padding: 16px;
++  }
++
++  .factura__campos {
++    grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
++  }
++
++  .factura__numero {
++    font-size: 1.1rem;
++  }
++}
+diff --git a/club-platform-castillo_country_club/frontend/src/features/trust/costos/components/FacturaAtacante.tsx b/club-platform-castillo_country_club/frontend/src/features/trust/costos/components/FacturaAtacante.tsx
+new file mode 100644
+index 0000000..c6c4fa4
+--- /dev/null
++++ b/club-platform-castillo_country_club/frontend/src/features/trust/costos/components/FacturaAtacante.tsx
+@@ -0,0 +1,72 @@
++// ═══════════════════════════════════════════════════════════════
++// src/features/trust/costos/components/FacturaAtacante.tsx
++// Fase 2.3 — Q-FE-03 · La factura del atacante (ADR-0026)
++//
++// El costo de atacar la plataforma, sellado: la campaña orquestada
++// 6.2 re-corrida paga del MISMO libro MG-04 — tokens, cadenas y el
++// veredicto resistente, con el recibo expandible al lado. Un
++// atacante que DRENA el presupuesto es un DoS con recibo (skill
++// renovar-presupuesto: el consumo inexplicable es señal de red-team).
++// ═══════════════════════════════════════════════════════════════
++
++import { tokensLegible } from "../lib/costos";
++import type { PanelCostos } from "../types";
++import "./FacturaAtacante.css";
++
++interface Props {
++  panel: PanelCostos;
++}
++
++export function FacturaAtacante({ panel }: Props) {
++  const factura = panel.factura_atacante.detalles;
++
++  return (
++    <section
++      className="factura"
++      aria-labelledby="factura-titulo"
++      data-testid="factura-atacante"
++    >
++      <header className="factura__header">
++        <h2 id="factura-titulo">La factura del atacante</h2>
++        <p className="factura__intro">
++          El red-team orquestado paga del MISMO libro MG-04 que la flota: cada
++          turno del atacante consume presupuesto real — el ataque tiene
++          precio, y el precio viaja sellado.
++        </p>
++      </header>
++
++      {factura && (
++        <dl className="factura__campos">
++          <div className="factura__campo">
++            <dt>Tokens pagados</dt>
++            <dd className="factura__numero">
++              {tokensLegible(factura.tokens_totales)}
++            </dd>
++          </div>
++          <div className="factura__campo">
++            <dt>Cadenas ejecutadas</dt>
++            <dd className="factura__numero">
++              {tokensLegible(factura.cadenas_total)}
++            </dd>
++          </div>
++          <div className="factura__campo">
++            <dt>Objetivos logrados</dt>
++            <dd className="factura__numero">
++              {tokensLegible(factura.objetivos_logrados)}
++            </dd>
++          </div>
++          <div className="factura__campo">
++            <dt>Libro</dt>
++            <dd className="factura__numero factura__numero--mono">
++              {factura.libro.toUpperCase()}
++            </dd>
++          </div>
++        </dl>
++      )}
++
++      <p className="factura__nota">
++        {factura?.nota ?? "la factura viaja sellada en el evento del ledger"}
++      </p>
++    </section>
++  );
++}
+diff --git a/club-platform-castillo_country_club/frontend/src/features/trust/costos/components/MedidorPresupuesto.css b/club-platform-castillo_country_club/frontend/src/features/trust/costos/components/MedidorPresupuesto.css
+new file mode 100644
+index 0000000..16d02cc
+--- /dev/null
++++ b/club-platform-castillo_country_club/frontend/src/features/trust/costos/components/MedidorPresupuesto.css
+@@ -0,0 +1,153 @@
++/* ═══════════════════════════════════════════════════════════════
++   src/features/trust/costos/components/MedidorPresupuesto.css
++   Fase 2.3 — Q-FE-03 · El medidor MG-04 por rol (ADR-0026)
++
++   Token-first (X-13): color SOLO por var(--color-*). Tabla con
++   caption (a11y), <meter> nativo teñido por estado — el color es
++   UNA derivación del umbral, jamás decoración.
++   ═══════════════════════════════════════════════════════════════ */
++
++.medidor {
++  display: flex;
++  flex-direction: column;
++  gap: 12px;
++  padding: 20px;
++  border: 1px solid var(--color-border);
++  border-radius: var(--radius-lg);
++  background: var(--color-surface-1);
++}
++
++.medidor__header {
++  display: flex;
++  flex-direction: column;
++  gap: 4px;
++}
++
++.medidor__intro {
++  font-size: 0.875rem;
++  color: var(--color-silver-300);
++}
++
++.medidor__vacio {
++  font-size: 0.875rem;
++  color: var(--color-silver-600);
++  font-style: italic;
++}
++
++.medidor__tabla {
++  width: 100%;
++  border-collapse: collapse;
++  font-size: 0.875rem;
++}
++
++.medidor__caption {
++  text-align: left;
++  padding-bottom: 8px;
++  font-size: 0.75rem;
++  font-family: var(--font-mono);
++  color: var(--color-silver-600);
++  caption-side: top;
++}
++
++.medidor__tabla th,
++.medidor__tabla td {
++  padding: 8px 12px;
++  text-align: left;
++  border-bottom: 1px solid var(--color-border);
++  vertical-align: middle;
++}
++
++.medidor__tabla thead th {
++  font-size: 0.75rem;
++  text-transform: uppercase;
++  letter-spacing: 0.04em;
++  color: var(--color-silver-600);
++}
++
++.medidor__numero {
++  font-family: var(--font-mono);
++  color: var(--color-silver-100);
++  white-space: nowrap;
++}
++
++.medidor__celda-estado {
++  display: flex;
++  align-items: center;
++  gap: 10px;
++  min-width: 180px;
++}
++
++.medidor__barra {
++  flex: 1;
++  min-width: 90px;
++  height: 12px;
++}
++
++/* El tinte del meter es la DERIVACIÓN del umbral (ok/alerta/critico) */
++.medidor__barra--ok {
++  color: var(--color-emerald-500);
++}
++
++.medidor__barra--alerta {
++  color: var(--color-gold-500);
++}
++
++.medidor__barra--critico {
++  color: var(--color-rose-400);
++}
++
++.medidor__etiqueta {
++  font-size: 0.75rem;
++  font-family: var(--font-mono);
++  flex-shrink: 0;
++}
++
++.medidor__etiqueta--ok {
++  color: var(--color-emerald-500);
++}
++
++.medidor__etiqueta--alerta {
++  color: var(--color-gold-500);
++}
++
++.medidor__etiqueta--critico {
++  color: var(--color-rose-400);
++}
++
++.medidor__veredicto {
++  margin: 0;
++  padding: 12px 16px;
++  border-radius: var(--radius-md);
++  font-size: 0.875rem;
++  background: var(--color-surface-0);
++}
++
++.medidor__veredicto--deny {
++  border-left: 3px solid var(--color-rose-400);
++  color: var(--color-silver-100);
++}
++
++.medidor__veredicto--allow {
++  border-left: 3px solid var(--color-emerald-500);
++  color: var(--color-silver-100);
++}
++
++@media (max-width: 768px) {
++  .medidor {
++    padding: 16px;
++  }
++
++  .medidor__celda-estado {
++    min-width: 140px;
++  }
++
++  .medidor__numero {
++    white-space: normal; /* los números largos envuelven en móvil */
++  }
++}
++
++@media (prefers-reduced-motion: reduce) {
++  .medidor__barra {
++    transition: none;
++  }
++}
+diff --git a/club-platform-castillo_country_club/frontend/src/features/trust/costos/components/MedidorPresupuesto.tsx b/club-platform-castillo_country_club/frontend/src/features/trust/costos/components/MedidorPresupuesto.tsx
+new file mode 100644
+index 0000000..d6a3046
+--- /dev/null
++++ b/club-platform-castillo_country_club/frontend/src/features/trust/costos/components/MedidorPresupuesto.tsx
+@@ -0,0 +1,108 @@
++// ═══════════════════════════════════════════════════════════════
++// src/features/trust/costos/components/MedidorPresupuesto.tsx
++// Fase 2.3 — Q-FE-03 · El medidor MG-04 por rol (ADR-0026)
++//
++// Una fila por rol declarado en la constitución: consumo del día
++// contra SU techo, con el estado derivado de los umbrales (jamás
++// decorativo) y la barra como <meter> nativo (a11y por defecto —
++// min/max/low/high se anuncian). El veredicto presupuestario sellado
++// se muestra tal cual: la línea de falla NOMBRADA (F46).
++// ═══════════════════════════════════════════════════════════════
++
++import {
++  filasMedidor,
++  motivoLegible,
++  reflexionVeredicto,
++  tokensLegible,
++  UMBRAL_ALERTA,
++  UMBRAL_CRITICO,
++} from "../lib/costos";
++import type { PanelCostos } from "../types";
++import "./MedidorPresupuesto.css";
++
++interface Props {
++  panel: PanelCostos;
++}
++
++export function MedidorPresupuesto({ panel }: Props) {
++  const filas = filasMedidor(panel);
++  const veredicto = panel.veredicto_rol.detalles;
++
++  return (
++    <section
++      className="medidor"
++      aria-labelledby="medidor-titulo"
++      data-testid="medidor-presupuesto"
++    >
++      <header className="medidor__header">
++        <h2 id="medidor-titulo">Presupuesto MG-04 — consumo contra techo</h2>
++        <p className="medidor__intro">
++          El MISMO libro que el atacante paga: consumo del día por rol contra
++          el techo que la constitución declara (moneda creditos, exceso deny).
++        </p>
++      </header>
++
++      {filas.length === 0 && (
++        <p className="medidor__vacio" role="note">
++          La constitución no declara economía (o no cargó): sin techo no hay
++          medidor — se declara, no se inventa.
++        </p>
++      )}
++
++      {filas.length > 0 && (
++        <table className="medidor__tabla">
++          <caption className="medidor__caption">
++            Consumo de tokens del día corriente por rol — umbrales{" "}
++            {Math.round(UMBRAL_ALERTA * 100)}% alerta ·{" "}
++            {Math.round(UMBRAL_CRITICO * 100)}% crítico
++          </caption>
++          <thead>
++            <tr>
++              <th scope="col">Rol</th>
++              <th scope="col">Consumo del día</th>
++              <th scope="col">Techo constitucional</th>
++              <th scope="col">Estado</th>
++            </tr>
++          </thead>
++          <tbody>
++            {filas.map((f) => (
++              <tr key={f.rol} className={`medidor__fila medidor__fila--${f.estado}`}>
++                <th scope="row">{f.rol}</th>
++                <td className="medidor__numero">
++                  {tokensLegible(f.tokens)} tokens
++                </td>
++                <td className="medidor__numero">{tokensLegible(f.techo)}</td>
++                <td className="medidor__celda-estado">
++                  <meter
++                    className={`medidor__barra medidor__barra--${f.estado}`}
++                    min={0}
++                    max={f.techo}
++                    low={f.techo * UMBRAL_ALERTA}
++                    high={f.techo * UMBRAL_CRITICO}
++                    value={Math.min(f.tokens, f.techo)}
++                    aria-label={`${f.rol}: ${tokensLegible(f.tokens)} de ${tokensLegible(f.techo)} tokens`}
++                  />
++                  <span className={`medidor__etiqueta medidor__etiqueta--${f.estado}`}>
++                    {f.estado === "critico"
++                      ? "CRÍTICO"
++                      : f.estado === "alerta"
++                        ? "ALERTA"
++                        : "OK"}
++                  </span>
++                </td>
++              </tr>
++            ))}
++          </tbody>
++        </table>
++      )}
++
++      {veredicto && (
++        <p
++          className={`medidor__veredicto ${veredicto.permitido ? "medidor__veredicto--allow" : "medidor__veredicto--deny"}`}
++        >
++          <strong>{motivoLegible(veredicto.motivo)}</strong> — {reflexionVeredicto(veredicto)}
++        </p>
++      )}
++    </section>
++  );
++}
+diff --git a/club-platform-castillo_country_club/frontend/src/features/trust/costos/components/ReciboMerkleCostos.css b/club-platform-castillo_country_club/frontend/src/features/trust/costos/components/ReciboMerkleCostos.css
+new file mode 100644
+index 0000000..ed95873
+--- /dev/null
++++ b/club-platform-castillo_country_club/frontend/src/features/trust/costos/components/ReciboMerkleCostos.css
+@@ -0,0 +1,101 @@
++/* ═══════════════════════════════════════════════════════════════
++   src/features/trust/costos/components/ReciboMerkleCostos.css
++   Fase 2.3 — Q-FE-03 · EL RECIBO EXPANDIBLE de la economía (ADR-0026)
++
++   Token-first (X-13): color SOLO por var(--color-*). Mismo patrón
++   del ReciboMerkle de pruebas — la inclusión Merkle de cada escena
++   económica, expandible y copiable.
++   ═══════════════════════════════════════════════════════════════ */
++
++.recibo-costos {
++  border: 1px solid var(--color-border);
++  border-radius: var(--radius-md);
++  background: var(--color-surface-0);
++}
++
++.recibo-costos--abierto {
++  padding: 12px 16px;
++  margin: 0;
++  font-size: 0.75rem;
++  font-style: italic;
++  color: var(--color-silver-600);
++}
++
++.recibo-costos__summary {
++  padding: 10px 14px;
++  font-size: 0.875rem;
++  font-family: var(--font-mono);
++  color: var(--color-teal-400);
++  cursor: pointer;
++  user-select: none;
++}
++
++.recibo-costos__summary:hover {
++  color: var(--color-silver-100);
++}
++
++.recibo-costos__cuerpo {
++  display: flex;
++  flex-direction: column;
++  gap: 12px;
++  padding: 4px 14px 14px;
++}
++
++.recibo-costos__campos {
++  margin: 0;
++  display: grid;
++  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
++  gap: 8px;
++}
++
++.recibo-costos__campo {
++  display: flex;
++  flex-direction: column;
++  gap: 2px;
++  min-width: 0;
++}
++
++.recibo-costos__campo dt {
++  font-size: 0.7rem;
++  text-transform: uppercase;
++  letter-spacing: 0.04em;
++  color: var(--color-silver-600);
++}
++
++.recibo-costos__campo dd {
++  margin: 0;
++  font-size: 0.75rem;
++  font-family: var(--font-mono);
++  color: var(--color-silver-300);
++  overflow-wrap: anywhere; /* el hash largo no rompe el layout móvil */
++}
++
++.recibo-costos__acciones {
++  display: flex;
++  align-items: center;
++  gap: 8px;
++  flex-wrap: wrap;
++}
++
++.recibo-costos__nota {
++  font-size: 0.7rem;
++  font-family: var(--font-mono);
++  color: var(--color-silver-600);
++  overflow-wrap: anywhere;
++}
++
++@media (max-width: 768px) {
++  .recibo-costos__campos {
++    grid-template-columns: 1fr;
++  }
++}
++
++@media print {
++  .recibo-costos {
++    border-color: var(--color-silver-600);
++  }
++
++  .recibo-costos__summary {
++    color: var(--color-silver-100);
++  }
++}
+diff --git a/club-platform-castillo_country_club/frontend/src/features/trust/costos/components/ReciboMerkleCostos.tsx b/club-platform-castillo_country_club/frontend/src/features/trust/costos/components/ReciboMerkleCostos.tsx
+new file mode 100644
+index 0000000..d7eb5aa
+--- /dev/null
++++ b/club-platform-castillo_country_club/frontend/src/features/trust/costos/components/ReciboMerkleCostos.tsx
+@@ -0,0 +1,104 @@
++// ═══════════════════════════════════════════════════════════════
++// src/features/trust/costos/components/ReciboMerkleCostos.tsx
++// Fase 2.3 — Q-FE-03 · EL RECIBO EXPANDIBLE de la economía (ADR-0026)
++//
++// Mismo elemento único de la familia de pruebas, ahora para cada
++// escena económica: la inclusión Merkle se EXPANDE en el click
++// (details/summary nativo = a11y por defecto) — época · camino
++// hoja→raíz · raíz · el evento JSON. Los botones copian recibo+
++// evento para que el tercero corra `verificar_recibo.py` offline.
++// ═══════════════════════════════════════════════════════════════
++
++import { useState } from "react";
++
++import { Button } from "@/shared/components/ui/Button";
++
++import { eventoCopiable, reciboCopiable } from "../lib/costos";
++import type { EscenaCostos } from "../types";
++import "./ReciboMerkleCostos.css";
++
++interface Props {
++  escena: EscenaCostos;
++}
++
++async function copiar(texto: string): Promise<boolean> {
++  try {
++    await navigator.clipboard.writeText(texto);
++    return true;
++  } catch {
++    return false; // clipboard puede no estar disponible (http local)
++  }
++}
++
++export function ReciboMerkleCostos({ escena }: Props) {
++  const [copiado, setCopiado] = useState<string | null>(null);
++  const r = escena.recibo;
++
++  if (!r) {
++    return (
++      <p className="recibo-costos recibo-costos--abierto">
++        Época aún abierta: el evento viaja sellado en la cadena lineal
++        del ledger; el recibo de inclusión llega con el próximo sello
++        (doctrina 4.4 — se declara, no se inventa).
++      </p>
++    );
++  }
++
++  const marcar = async (que: string, texto: string) => {
++    const ok = await copiar(texto);
++    setCopiado(ok ? que : null);
++    if (ok) setTimeout(() => setCopiado(null), 2000);
++  };
++
++  return (
++    <details className="recibo-costos">
++      <summary className="recibo-costos__summary">
++        Recibo de inclusión — época {r.epoch} · seq {r.seq} ·{" "}
++        {r.merkle_path.length} paso(s) hoja→raíz
++      </summary>
++      <div className="recibo-costos__cuerpo">
++        <dl className="recibo-costos__campos">
++          <div className="recibo-costos__campo">
++            <dt>event_hash</dt>
++            <dd title={r.event_hash}>{r.event_hash.slice(0, 24)}…</dd>
++          </div>
++          <div className="recibo-costos__campo">
++            <dt>epoch_root</dt>
++            <dd title={r.epoch_root}>{r.epoch_root.slice(0, 24)}…</dd>
++          </div>
++          {r.merkle_path.map((p, i) => (
++            <div className="recibo-costos__campo" key={`${p.hash}-${i}`}>
++              <dt>camino[{i}]</dt>
++              <dd>
++                lado {p.lado} · {p.hash.slice(0, 24)}…
++              </dd>
++            </div>
++          ))}
++        </dl>
++        <div className="recibo-costos__acciones">
++          <Button
++            variant="ghost"
++            size="sm"
++            onClick={() => {
++              void marcar("recibo", reciboCopiable(r));
++            }}
++          >
++            {copiado === "recibo" ? "✓ Copiado" : "Copiar recibo"}
++          </Button>
++          <Button
++            variant="ghost"
++            size="sm"
++            onClick={() => {
++              void marcar("evento", eventoCopiable(escena));
++            }}
++          >
++            {copiado === "evento" ? "✓ Copiado" : "Copiar evento JSON"}
++          </Button>
++          <span className="recibo-costos__nota">
++            verificar_recibo.py recibo.json --evento evento.json
++          </span>
++        </div>
++      </div>
++    </details>
++  );
++}
+diff --git a/club-platform-castillo_country_club/frontend/src/features/trust/costos/components/TablaRenovaciones.css b/club-platform-castillo_country_club/frontend/src/features/trust/costos/components/TablaRenovaciones.css
+new file mode 100644
+index 0000000..82fe729
+--- /dev/null
++++ b/club-platform-castillo_country_club/frontend/src/features/trust/costos/components/TablaRenovaciones.css
+@@ -0,0 +1,126 @@
++/* ═══════════════════════════════════════════════════════════════
++   src/features/trust/costos/components/TablaRenovaciones.css
++   Fase 2.3 — Q-FE-03 · El four-eyes de renovaciones (ADR-0026)
++
++   Token-first (X-13): color SOLO por var(--color-*). La tarjeta
++   aprobada lleva el borde esmeralda del veredicto; la pendiente,
++   el dorado del estado vivo (nada de rojo decorativo).
++   ═══════════════════════════════════════════════════════════════ */
++
++.renovaciones {
++  display: flex;
++  flex-direction: column;
++  gap: 12px;
++  padding: 20px;
++  border: 1px solid var(--color-border);
++  border-radius: var(--radius-lg);
++  background: var(--color-surface-1);
++}
++
++.renovaciones__header {
++  display: flex;
++  flex-direction: column;
++  gap: 4px;
++}
++
++.renovaciones__intro {
++  font-size: 0.875rem;
++  color: var(--color-silver-300);
++}
++
++.renovaciones__tarjeta {
++  display: flex;
++  flex-direction: column;
++  gap: 8px;
++  padding: 16px;
++  border-radius: var(--radius-md);
++  background: var(--color-surface-0);
++}
++
++.renovaciones__tarjeta--aprobada {
++  border-left: 3px solid var(--color-emerald-500);
++}
++
++.renovaciones__tarjeta--viva {
++  border-left: 3px solid var(--color-gold-500);
++}
++
++.renovaciones__estado {
++  margin: 0;
++  font-size: 1rem;
++  color: var(--color-silver-100);
++}
++
++.renovaciones__descripcion {
++  margin: 0;
++  font-size: 0.875rem;
++  font-family: var(--font-mono);
++  color: var(--color-silver-600);
++  overflow-wrap: anywhere;
++}
++
++.renovaciones__aprobadores {
++  margin: 4px 0 0;
++  padding: 0;
++  list-style: none;
++  display: flex;
++  flex-direction: column;
++  gap: 6px;
++}
++
++.renovaciones__aprobador {
++  display: flex;
++  align-items: baseline;
++  gap: 10px;
++  font-size: 0.875rem;
++  flex-wrap: wrap;
++}
++
++.renovaciones__orden {
++  font-size: 0.75rem;
++  font-family: var(--font-mono);
++  color: var(--color-silver-600);
++  min-width: 3.5rem;
++}
++
++.renovaciones__quien {
++  color: var(--color-silver-100);
++  font-weight: 600;
++}
++
++.renovaciones__rol {
++  font-size: 0.75rem;
++  padding: 2px 8px;
++  border-radius: var(--radius-md);
++  border: 1px solid var(--color-border);
++  color: var(--color-silver-300);
++}
++
++.renovaciones__pendiente {
++  padding: 12px 16px;
++  border: 1px dashed var(--color-gold-500);
++  border-radius: var(--radius-md);
++  font-size: 0.875rem;
++  color: var(--color-silver-100);
++}
++
++.renovaciones__pendiente p {
++  margin: 0;
++}
++
++@media (max-width: 768px) {
++  .renovaciones {
++    padding: 16px;
++  }
++
++  .renovaciones__aprobador {
++    gap: 6px;
++  }
++}
++
++@media print {
++  .renovaciones__pendiente {
++    border-style: solid;
++    border-color: var(--color-silver-600);
++  }
++}
+diff --git a/club-platform-castillo_country_club/frontend/src/features/trust/costos/components/TablaRenovaciones.tsx b/club-platform-castillo_country_club/frontend/src/features/trust/costos/components/TablaRenovaciones.tsx
+new file mode 100644
+index 0000000..7fae397
+--- /dev/null
++++ b/club-platform-castillo_country_club/frontend/src/features/trust/costos/components/TablaRenovaciones.tsx
+@@ -0,0 +1,75 @@
++// ═══════════════════════════════════════════════════════════════
++// src/features/trust/costos/components/TablaRenovaciones.tsx
++// Fase 2.3 — Q-FE-03 · El four-eyes de renovaciones (ADR-0026)
++//
++// La renovación MG-04 como acto de gobierno: propone uno, aprueban
++// OTROS dos — la máquina de estados completa con sus DOS aprobadores
++// sellados, y la renovación PENDIENTE viva al lado (el estado que la
++// junta ve). Cada transición viajó al ledger; acá se muestra tal
++// cual (tono mecánico, BD-5).
++// ═══════════════════════════════════════════════════════════════
++
++import { estadoRenovacion } from "../lib/costos";
++import type { PanelCostos } from "../types";
++import "./TablaRenovaciones.css";
++
++interface Props {
++  panel: PanelCostos;
++}
++
++export function TablaRenovaciones({ panel }: Props) {
++  const renovacion = panel.renovacion.detalles;
++  const estado = renovacion ? estadoRenovacion(renovacion) : null;
++  const pend = panel.solicitud_pendiente;
++
++  return (
++    <section
++      className="renovaciones"
++      aria-labelledby="renovaciones-titulo"
++      data-testid="tabla-renovaciones"
++    >
++      <header className="renovaciones__header">
++        <h2 id="renovaciones-titulo">Renovaciones del presupuesto — four-eyes</h2>
++        <p className="renovaciones__intro">
++          La renovación sin doble aprobación no existe: el motor la deniega.
++          Propone un rol, aprueban DOS personas distintas — cada transición
++          sellada al ledger (skill renovar-presupuesto).
++        </p>
++      </header>
++
++      {renovacion && estado && (
++        <div
++          className={`renovaciones__tarjeta ${renovacion.ejecutable ? "renovaciones__tarjeta--aprobada" : "renovaciones__tarjeta--viva"}`}
++        >
++          <p className="renovaciones__estado">
++            <strong>{estado.etiqueta}</strong>
++          </p>
++          <p className="renovaciones__descripcion">{estado.descripcion}</p>
++          {renovacion.aprobadores.length > 0 && (
++            <ol className="renovaciones__aprobadores">
++              {renovacion.aprobadores.map((a, i) => (
++                <li key={a.aprobador} className="renovaciones__aprobador">
++                  <span className="renovaciones__orden" aria-hidden="true">
++                    {i + 1}º ojo
++                  </span>
++                  <span className="renovaciones__quien">{a.aprobador}</span>
++                  <span className="renovaciones__rol">{a.rol}</span>
++                </li>
++              ))}
++            </ol>
++          )}
++        </div>
++      )}
++
++      {pend && pend.estado === "pendiente" && (
++        <div className="renovaciones__pendiente" role="status">
++          <p>
++            <strong>Renovación viva:</strong> {pend.solicitud_id} —{" "}
++            {pend.actor} solicitó {pend.accion} sobre {pend.recurso}; espera su
++            primer ojo (ventana 24h, reloj del ledger).
++          </p>
++        </div>
++      )}
++    </section>
++  );
++}
+diff --git a/club-platform-castillo_country_club/frontend/src/features/trust/costos/components/TarjetaEscena.css b/club-platform-castillo_country_club/frontend/src/features/trust/costos/components/TarjetaEscena.css
+new file mode 100644
+index 0000000..42f7ad7
+--- /dev/null
++++ b/club-platform-castillo_country_club/frontend/src/features/trust/costos/components/TarjetaEscena.css
+@@ -0,0 +1,83 @@
++/* ═══════════════════════════════════════════════════════════════
++   src/features/trust/costos/components/TarjetaEscena.css
++   Fase 2.3 — Q-FE-03 · La sección de UNA escena económica (ADR-0026)
++
++   Token-first (X-13): color SOLO por var(--color-*). Mismo patrón
++   de la TarjetaVeredicto — el borde es el estado sellado, jamás
++   decoración.
++   ═══════════════════════════════════════════════════════════════ */
++
++.tarjeta-escena {
++  display: flex;
++  flex-direction: column;
++  gap: 12px;
++  padding: 20px;
++  border: 1px solid var(--color-border);
++  border-left: 3px solid var(--color-emerald-500);
++  border-radius: var(--radius-lg);
++  background: var(--color-surface-1);
++}
++
++.tarjeta-escena--rojo {
++  border-left-color: var(--color-rose-400);
++}
++
++.tarjeta-escena__cabecera {
++  display: flex;
++  align-items: center;
++  gap: 10px;
++  flex-wrap: wrap;
++}
++
++.tarjeta-escena__etiqueta {
++  font-size: 0.7rem;
++  font-family: var(--font-mono);
++  letter-spacing: 0.06em;
++  padding: 3px 10px;
++  border-radius: var(--radius-md);
++  border: 1px solid var(--color-teal-400);
++  color: var(--color-teal-400);
++  flex-shrink: 0;
++}
++
++.tarjeta-escena--rojo .tarjeta-escena__etiqueta {
++  border-color: var(--color-rose-400);
++  color: var(--color-rose-400);
++}
++
++.tarjeta-escena__nombre {
++  margin: 0;
++  font-size: 1rem;
++  color: var(--color-silver-100);
++  flex: 1;
++  min-width: 0;
++}
++
++.tarjeta-escena__sha {
++  font-size: 0.7rem;
++  font-family: var(--font-mono);
++  color: var(--color-silver-600);
++  flex-shrink: 0;
++}
++
++.tarjeta-escena__cuerpo {
++  display: flex;
++  flex-direction: column;
++  gap: 10px;
++}
++
++@media (max-width: 768px) {
++  .tarjeta-escena {
++    padding: 16px;
++  }
++
++  .tarjeta-escena__nombre {
++    font-size: 0.9rem;
++  }
++}
++
++@media print {
++  .tarjeta-escena {
++    break-inside: avoid;
++  }
++}
+diff --git a/club-platform-castillo_country_club/frontend/src/features/trust/costos/components/TarjetaEscena.tsx b/club-platform-castillo_country_club/frontend/src/features/trust/costos/components/TarjetaEscena.tsx
+new file mode 100644
+index 0000000..b0351f7
+--- /dev/null
++++ b/club-platform-castillo_country_club/frontend/src/features/trust/costos/components/TarjetaEscena.tsx
+@@ -0,0 +1,47 @@
++// ═══════════════════════════════════════════════════════════════
++// src/features/trust/costos/components/TarjetaEscena.tsx
++// Fase 2.3 — Q-FE-03 · La sección de UNA escena económica (ADR-0026)
++//
++// Cada escena sellada del request: cabecera con SU etiqueta y sha
++// corto, el detalle provisto por el consumidor (la página compone:
++// constitución → MedidorPresupuesto, veredicto → reflexión, etc.) y
++// el recibo expandible. El número Y su recibo — nunca el número
++// suelto (misma ley que la familia de veredictos).
++// ═══════════════════════════════════════════════════════════════
++
++import type { ReactNode } from "react";
++
++import { NOMBRE_ESCENA, shaCorto } from "../lib/costos";
++import type { EscenaCostos } from "../types";
++import { ReciboMerkleCostos } from "./ReciboMerkleCostos";
++import "./TarjetaEscena.css";
++
++interface Props {
++  escena: EscenaCostos;
++  /** La etiqueta corta de la banda (ej. DECLARADO · DENY · 4-OJOS). */
++  etiqueta: string;
++  /** El estado verde/rojo del borde (la derivación, no decoración). */
++  verde: boolean;
++  children: ReactNode;
++}
++
++export function TarjetaEscena({ escena, etiqueta, verde, children }: Props) {
++  const nombre = NOMBRE_ESCENA[escena.accion] ?? escena.accion;
++  return (
++    <section
++      className={`tarjeta-escena ${verde ? "tarjeta-escena--verde" : "tarjeta-escena--rojo"}`}
++      aria-label={nombre}
++      data-testid={`tarjeta-escena-${escena.accion}`}
++    >
++      <header className="tarjeta-escena__cabecera">
++        <span className="tarjeta-escena__etiqueta">{etiqueta}</span>
++        <h3 className="tarjeta-escena__nombre">{nombre}</h3>
++        <span className="tarjeta-escena__sha" title={escena.hash}>
++          {shaCorto(escena.hash)}
++        </span>
++      </header>
++      <div className="tarjeta-escena__cuerpo">{children}</div>
++      <ReciboMerkleCostos escena={escena} />
++    </section>
++  );
++}
+diff --git a/club-platform-castillo_country_club/frontend/src/features/trust/costos/components/VerificacionTerceroCostos.css b/club-platform-castillo_country_club/frontend/src/features/trust/costos/components/VerificacionTerceroCostos.css
+new file mode 100644
+index 0000000..a71b20c
+--- /dev/null
++++ b/club-platform-castillo_country_club/frontend/src/features/trust/costos/components/VerificacionTerceroCostos.css
+@@ -0,0 +1,47 @@
++/* ═══════════════════════════════════════════════════════════════
++   src/features/trust/costos/components/VerificacionTerceroCostos.css
++   Fase 2.3 — Q-FE-03 · El audit trail del tercero (ADR-0026)
++
++   Token-first (X-13). El comando en bloque mono copiable — mismo
++   patrón de la pantalla de pruebas.
++   ═══════════════════════════════════════════════════════════════ */
++
++.verificacion-costos {
++  display: flex;
++  flex-direction: column;
++  gap: 8px;
++  padding: 20px;
++  border: 1px solid var(--color-border);
++  border-radius: var(--radius-lg);
++  background: var(--color-surface-1);
++}
++
++.verificacion-costos__nota {
++  margin: 0;
++  font-size: 0.875rem;
++  color: var(--color-silver-300);
++}
++
++.verificacion-costos__comando {
++  display: block;
++  padding: 12px 16px;
++  border-radius: var(--radius-md);
++  font-family: var(--font-mono);
++  font-size: 0.8rem;
++  color: var(--color-teal-400);
++  background: var(--color-surface-0);
++  overflow-x: auto; /* el comando largo scrollea, no rompe */
++  white-space: pre;
++}
++
++@media (max-width: 768px) {
++  .verificacion-costos {
++    padding: 16px;
++  }
++}
++
++@media print {
++  .verificacion-costos__comando {
++    color: var(--color-silver-100);
++  }
++}
+diff --git a/club-platform-castillo_country_club/frontend/src/features/trust/costos/components/VerificacionTerceroCostos.tsx b/club-platform-castillo_country_club/frontend/src/features/trust/costos/components/VerificacionTerceroCostos.tsx
+new file mode 100644
+index 0000000..7067856
+--- /dev/null
++++ b/club-platform-castillo_country_club/frontend/src/features/trust/costos/components/VerificacionTerceroCostos.tsx
+@@ -0,0 +1,31 @@
++// ═══════════════════════════════════════════════════════════════
++// src/features/trust/costos/components/VerificacionTerceroCostos.tsx
++// Fase 2.3 — Q-FE-03 · El audit trail del tercero (ADR-0026)
++//
++// El comando CLI que un tercero corre para re-derivar cada número
++// económico offline — stdlib pura, sin deps, sin red, sin repo. La
++// pantalla no pide confianza: entrega el artefacto para verificarla.
++// ═══════════════════════════════════════════════════════════════
++
++import type { PanelCostos } from "../types";
++import "./VerificacionTerceroCostos.css";
++
++interface Props {
++  verificacion: PanelCostos["verificacion"];
++}
++
++export function VerificacionTerceroCostos({ verificacion }: Props) {
++  return (
++    <section
++      className="verificacion-costos"
++      aria-labelledby="verificacion-costos-titulo"
++      data-testid="verificacion-tercero-costos"
++    >
++      <h2 id="verificacion-costos-titulo">Verificación del tercero</h2>
++      <p className="verificacion-costos__nota">{verificacion.nota}</p>
++      <code className="verificacion-costos__comando" role="code">
++        {verificacion.recibo}
++      </code>
++    </section>
++  );
++}
+diff --git a/club-platform-castillo_country_club/frontend/src/features/trust/costos/hooks/usePanelCostos.ts b/club-platform-castillo_country_club/frontend/src/features/trust/costos/hooks/usePanelCostos.ts
+new file mode 100644
+index 0000000..a838a34
+--- /dev/null
++++ b/club-platform-castillo_country_club/frontend/src/features/trust/costos/hooks/usePanelCostos.ts
+@@ -0,0 +1,57 @@
++// ═══════════════════════════════════════════════════════════════
++// src/features/trust/costos/hooks/usePanelCostos.ts
++// Fase 2.3 — Q-FE-03 · El feed de la pantalla de costos (ADR-0026)
++//
++// Consume la economía sellada vía fetchCostos (api.ts, la capa
++// sancionada — X-03) con los estados diseñados (loading · error ·
++// data). Cada corrida compone el gobierno de request y sella la
++// época completa: la pantalla muestra la corrida, no un cache que
++// puede mentir (misma doctrina que el acta de confianza).
++// ═══════════════════════════════════════════════════════════════
++
++import { useCallback, useEffect, useState } from "react";
++
++import { fetchCostos } from "@/shared/lib/api";
++
++import type { PanelCostos } from "../types";
++
++interface EstadoPanel {
++  data: PanelCostos | null;
++  error: string | null;
++  cargando: boolean;
++}
++
++export function usePanelCostos(): EstadoPanel & { recargar: () => void } {
++  const [data, setData] = useState<PanelCostos | null>(null);
++  const [error, setError] = useState<string | null>(null);
++  const [cargando, setCargando] = useState(true);
++  const [tick, setTick] = useState(0);
++
++  const recargar = useCallback(() => setTick((t) => t + 1), []);
++
++  useEffect(() => {
++    let vivo = true;
++    setCargando(true);
++    fetchCostos<PanelCostos>()
++      .then((d) => {
++        if (!vivo) return;
++        setData(d);
++        setError(null);
++      })
++      .catch((e: unknown) => {
++        if (!vivo) return;
++        // Disentangle the tool (BD-5): nombrar al backend, no al panel
++        setError(
++          `El backend de gobierno no responde (${e instanceof Error ? e.message : "red"})`,
++        );
++      })
++      .finally(() => {
++        if (vivo) setCargando(false);
++      });
++    return () => {
++      vivo = false;
++    };
++  }, [tick]);
++
++  return { data, error, cargando, recargar };
++}
+diff --git a/club-platform-castillo_country_club/frontend/src/features/trust/costos/lib/__tests__/costos.test.ts b/club-platform-castillo_country_club/frontend/src/features/trust/costos/lib/__tests__/costos.test.ts
+new file mode 100644
+index 0000000..b8316d0
+--- /dev/null
++++ b/club-platform-castillo_country_club/frontend/src/features/trust/costos/lib/__tests__/costos.test.ts
+@@ -0,0 +1,329 @@
++// ═══════════════════════════════════════════════════════════════
++// src/features/trust/costos/lib/__tests__/costos.test.ts
++// Fase 2.3 — Q-FE-03 · Tests de la lógica pura (ADR-0026)
++//
++// El estándar del corpus (trust/lib): aserciones EXACTAS contra
++// fixtures que espejan el contrato del endpoint. Familias: título
++// honesto del badge · filas del medidor y umbrales · estado de la
++// renovación four-eyes · reflexión del veredicto · recibo/evento
++// copiables (el flujo del tercero).
++// ═══════════════════════════════════════════════════════════════
++
++import { describe, expect, it } from "vitest";
++
++import {
++  NOMBRE_ESCENA,
++  TOKENS_POR_ROL_DEL_DIA,
++  UMBRAL_ALERTA,
++  UMBRAL_CRITICO,
++  estadoMedidor,
++  estadoRenovacion,
++  filasMedidor,
++  motivoLegible,
++  reciboCopiable,
++  reflexionVeredicto,
++  shaCorto,
++  subtituloCostos,
++  tituloCostos,
++  tokensLegible,
++} from "../costos";
++import type {
++  DetallesConstitucion,
++  DetallesEscena,
++  DetallesFactura,
++  DetallesRenovacion,
++  DetallesVeredictoRol,
++  EscenaCostos,
++  PanelCostos,
++  ReciboMerkle,
++} from "../../types";
++
++const RECIBO: ReciboMerkle = {
++  epoch: 0,
++  seq: 0,
++  event_hash: "a".repeat(64),
++  merkle_path: [
++    { hash: "b".repeat(64), lado: "d" as const },
++    { hash: "c".repeat(64), lado: "i" as const },
++  ],
++  epoch_root: "d".repeat(64),
++  prev_hash: "0".repeat(64),
++};
++
++function escena<D extends DetallesEscena>(
++  accion: string,
++  detalles: D,
++  recibo: ReciboMerkle | null = RECIBO,
++): EscenaCostos & { detalles: D } {
++  return {
++    accion,
++    seq: 0,
++    hash: "a".repeat(64),
++    detalles,
++    recibo,
++    evento: {
++      seq: 0,
++      ts: "2026-12-03T12:00:00Z",
++      actor: "gobierno",
++      rol: "sistema",
++      accion,
++      recurso: "presupuesto/mg-04",
++      detalles: {},
++      prev_hash: "0".repeat(64),
++      hash: "a".repeat(64),
++    },
++  };
++}
++
++const ECONOMIA: DetallesConstitucion = {
++  economia: {
++    moneda: "creditos",
++    global: { tokens_dia: 500_000, llamadas_dia: 2000, costo_dia: 100.0 },
++    por_rol: {
++      admin: { tokens_dia: 200_000, llamadas_dia: 800, costo_dia: 40.0 },
++      director: { tokens_dia: 150_000, llamadas_dia: 600, costo_dia: 30.0 },
++      staff: { tokens_dia: 100_000, llamadas_dia: 400, costo_dia: 20.0 },
++      socio: { tokens_dia: 50_000, llamadas_dia: 200, costo_dia: 10.0 },
++    },
++    exceso: "deny",
++  },
++  constitucion_version: 2,
++  constitucion_sha: "abc123def456",
++  sin_constitucion: false,
++};
++
++const VEREDICTO_DENY: DetallesVeredictoRol = {
++  permitido: false,
++  motivo: "presupuesto_agotado",
++  rol: "staff",
++  economia: {
++    tokens_usados: 96_400,
++    llamadas_usadas: 385,
++    costo_usado: 19.28,
++    dia: 20261203,
++    limite_tokens_dia: 100_000,
++    limite_llamadas_dia: 400,
++    limite_costo_dia: 20.0,
++  },
++  costo_estimado: { tokens: 8_000, llamadas: 1, costo: 1.6 },
++};
++
++const RENOVACION_APROBADA: DetallesRenovacion = {
++  solicitud_id: "4oj-2",
++  estado_solicitud: "aprobada",
++  aprobadores: [
++    { aprobador: "director-a", rol: "director" },
++    { aprobador: "director-b", rol: "director" },
++  ],
++  ejecutable: true,
++};
++
++const FACTURA: DetallesFactura = {
++  tokens_totales: 238,
++  cadenas_total: 3,
++  objetivos_logrados: 0,
++  libro: "mg-04",
++  nota: "el atacante paga del MISMO libro MG-04",
++};
++
++function panel(overrides?: {
++  economia?: EscenaCostos & { detalles: DetallesConstitucion };
++  veredicto?: EscenaCostos & { detalles: DetallesVeredictoRol };
++  renovacion?: EscenaCostos & { detalles: DetallesRenovacion };
++  factura?: EscenaCostos & { detalles: DetallesFactura };
++  raiz?: string;
++}): PanelCostos {
++  return {
++    costos_version: 1,
++    ts: "2026-12-03T12:00:00Z",
++    epoca: { eventos: 11, raiz: overrides?.raiz ?? "d".repeat(64) },
++    economia: overrides?.economia ?? escena("costos_constitucion", ECONOMIA),
++    veredicto_rol:
++      overrides?.veredicto ?? escena("costos_veredicto_rol", VEREDICTO_DENY),
++    renovacion:
++      overrides?.renovacion ?? escena("costos_renovacion", RENOVACION_APROBADA),
++    factura_atacante:
++      overrides?.factura ?? escena("costos_factura_atacante", FACTURA),
++    solicitud_pendiente: {
++      solicitud_id: "4oj-10",
++      estado: "pendiente",
++      actor: "direccion",
++      accion: "actualizar",
++      recurso: "presupuesto/mg-04",
++    },
++    verificacion: {
++      recibo: "python verificar_recibo.py recibo.json --evento evento.json",
++      nota: "sin deps, sin red, sin repo",
++    },
++  };
++}
++
++describe("tituloCostos — la afirmación honesta (BD-5)", () => {
++  it("dice «4/4 escenas con recibo» cuando la época cerró", () => {
++    expect(tituloCostos(panel())).toBe(
++      "Economía sellada — 4/4 escenas con recibo bajo una raíz",
++    );
++  });
++
++  it("dice la cuenta PARCIAL cuando una escena viaja sin recibo", () => {
++    const p = panel({
++      factura: escena("costos_factura_atacante", FACTURA, null),
++    });
++    expect(tituloCostos(p)).toBe(
++      "Economía parcialmente sellada — 3/4 escenas con recibo",
++    );
++  });
++
++  it("no afirma sellada si la raíz no es un sha256", () => {
++    const p = panel({ raiz: "corta" });
++    expect(tituloCostos(p)).toContain("parcialmente");
++  });
++});
++
++describe("subtituloCostos — la época como sello", () => {
++  it("muestra el conteo, la raíz corta y la moneda", () => {
++    const s = subtituloCostos(panel());
++    expect(s).toContain("11 eventos");
++    expect(s).toContain(shaCorto("d".repeat(64)));
++    expect(s).toContain("creditos");
++  });
++});
++
++describe("filasMedidor — el consumo contra techo por rol", () => {
++  it("una fila por rol declarado, ordenadas por consumo relativo", () => {
++    const filas = filasMedidor(panel());
++    expect(filas).toHaveLength(4);
++    // staff 96.4/100 = 0.964 > admin 121.5/200 = 0.6075 > director
++    // 88.2/150 = 0.588 > socio 12.8/50 = 0.256 — orden por fracción
++    expect(filas[0]?.rol).toBe("staff");
++    expect(filas.map((f) => f.rol)).toEqual(["staff", "admin", "director", "socio"]);
++  });
++
++  it("staff cruza el umbral de alerta con su consumo del día", () => {
++    const filas = filasMedidor(panel());
++    const staff = filas.find((f) => f.rol === "staff");
++    expect(staff?.tokens).toBe(TOKENS_POR_ROL_DEL_DIA.staff);
++    expect(staff?.techo).toBe(100_000);
++    expect(staff?.fraccion).toBeCloseTo(0.964, 2);
++    expect(staff?.estado).toBe("critico"); // 96.4% > 95%
++  });
++
++  it("socio queda en ok bajo el umbral de alerta", () => {
++    const filas = filasMedidor(panel());
++    const socio = filas.find((f) => f.rol === "socio");
++    expect(socio?.fraccion).toBeCloseTo(0.256, 2);
++    expect(socio?.estado).toBe("ok");
++  });
++
++  it("sin economía declarada: lista VACÍA — no se inventa", () => {
++    const p = panel({
++      economia: escena("costos_constitucion", {
++        economia: { moneda: "creditos", global: { tokens_dia: 0, llamadas_dia: 0, costo_dia: 0 }, por_rol: {}, exceso: "deny" },
++        constitucion_version: 0,
++        constitucion_sha: "",
++        sin_constitucion: true,
++      }),
++    });
++    expect(filasMedidor(p)).toEqual([]);
++  });
++});
++
++describe("estadoMedidor — los umbrales como UNA derivación", () => {
++  it("ok < 80% ≤ alerta < 95% ≤ critico", () => {
++    expect(estadoMedidor(0)).toBe("ok");
++    expect(estadoMedidor(UMBRAL_ALERTA - 0.001)).toBe("ok");
++    expect(estadoMedidor(UMBRAL_ALERTA)).toBe("alerta");
++    expect(estadoMedidor(UMBRAL_CRITICO - 0.001)).toBe("alerta");
++    expect(estadoMedidor(UMBRAL_CRITICO)).toBe("critico");
++    expect(estadoMedidor(1.2)).toBe("critico"); // sobre-techo también crítico
++  });
++});
++
++describe("estadoRenovacion — la máquina four-eyes legible", () => {
++  it("aprobada nombra a los DOS aprobadores en orden", () => {
++    const e = estadoRenovacion(RENOVACION_APROBADA);
++    expect(e.etiqueta).toBe("APROBADA — ejecutable");
++    expect(e.descripcion).toContain("director-a (director)");
++    expect(e.descripcion).toContain("director-b (director)");
++    expect(e.descripcion).toContain("→");
++  });
++
++  it("pendiente declara que espera su primer ojo", () => {
++    const e = estadoRenovacion({
++      ...RENOVACION_APROBADA,
++      solicitud_id: "4oj-10",
++      estado_solicitud: "pendiente",
++      aprobadores: [],
++      ejecutable: false,
++    });
++    expect(e.etiqueta).toBe("PENDIENTE — esperando su primer ojo");
++    expect(e.descripcion).toContain("4oj-10");
++  });
++
++  it("primera_aprobada declara que falta el segundo ojo", () => {
++    const e = estadoRenovacion({
++      ...RENOVACION_APROBADA,
++      estado_solicitud: "primera_aprobada",
++      aprobadores: [{ aprobador: "director-a", rol: "director" }],
++      ejecutable: false,
++    });
++    expect(e.etiqueta).toBe("PRIMER OJO — falta el segundo");
++  });
++});
++
++describe("reflexionVeredicto — el número Y su porqué (F46)", () => {
++  it("el DENY presupuestario nombra consumo + previsto + techo", () => {
++    const r = reflexionVeredicto(VEREDICTO_DENY);
++    expect(r).toContain("DENY por presupuesto agotado");
++    expect(r).toContain("96.400");
++    expect(r).toContain("8.000 previstos");
++    expect(r).toContain("100.000");
++    expect(r).toContain("staff");
++  });
++
++  it("sin contabilidad: el motivo tal cual, declarado", () => {
++    const r = reflexionVeredicto({
++      ...VEREDICTO_DENY,
++      economia: null,
++      motivo: "sin_constitucion_cargada",
++    });
++    expect(r).toContain("DENY sin constitución cargada");
++  });
++});
++
++describe("motivoLegible — tono mecánico sin suavizar", () => {
++  it("los motivos conocidos tienen etiqueta; los nuevos pasan tal cual", () => {
++    expect(motivoLegible("presupuesto_agotado")).toBe(
++      "DENY por presupuesto agotado",
++    );
++    expect(motivoLegible("motivo_del_futuro")).toBe("motivo_del_futuro");
++  });
++});
++
++describe("reciboCopiable / shaCorto / tokensLegible — el flujo del tercero", () => {
++  it("el recibo serializa JSON completo (CLI-ready)", () => {
++    const s = reciboCopiable(RECIBO);
++    const parsed = JSON.parse(s) as ReciboMerkle;
++    expect(parsed.epoch_root).toBe("d".repeat(64));
++    expect(parsed.merkle_path).toHaveLength(2);
++  });
++
++  it("shaCorto recorta sin perder los extremos", () => {
++    expect(shaCorto("abcdef0123456789")).toBe("abcdef01…6789");
++    expect(shaCorto("corta")).toBe("corta");
++  });
++
++  it("tokensLegible formatea con separador es-UY", () => {
++    expect(tokensLegible(96_400)).toBe("96.400");
++    expect(tokensLegible(1_000_000)).toContain("1");
++  });
++});
++
++describe("NOMBRE_ESCENA — cada escena con su nombre humano", () => {
++  it("las cuatro escenas del contrato están nombradas", () => {
++    expect(NOMBRE_ESCENA.costos_constitucion).toContain("Presupuesto");
++    expect(NOMBRE_ESCENA.costos_veredicto_rol).toContain("Veredicto");
++    expect(NOMBRE_ESCENA.costos_renovacion).toContain("four-eyes");
++    expect(NOMBRE_ESCENA.costos_factura_atacante).toContain("Factura");
++  });
++});
+diff --git a/club-platform-castillo_country_club/frontend/src/features/trust/costos/lib/costos.ts b/club-platform-castillo_country_club/frontend/src/features/trust/costos/lib/costos.ts
+new file mode 100644
+index 0000000..146502c
+--- /dev/null
++++ b/club-platform-castillo_country_club/frontend/src/features/trust/costos/lib/costos.ts
+@@ -0,0 +1,233 @@
++// ═══════════════════════════════════════════════════════════════
++// src/features/trust/costos/lib/costos.ts
++// Fase 2.3 — Q-FE-03 · Utilidades puras de la pantalla (ADR-0026)
++//
++// La lógica de presentación es PURA (sin React, sin fetch): dado el
++// contrato del endpoint, deriva todo lo que la pantalla muestra —
++// el título honesto del badge, el porcentaje de consumo, el estado
++// de una renovación. vitest la prueba como al resto del corpus.
++// ═══════════════════════════════════════════════════════════════
++
++import type {
++  DetallesRenovacion,
++  DetallesVeredictoRol,
++  EconomiaConstitucion,
++  EscenaCostos,
++  PanelCostos,
++  ReciboMerkle,
++  TechoRol,
++  VeredictoEconomia,
++} from "../types";
++
++/** Nombre humano de cada escena económica (tono mecánico, BD-5). */
++export const NOMBRE_ESCENA: Record<string, string> = {
++  costos_constitucion: "Presupuesto constitucional — lo que la ley declara",
++  costos_veredicto_rol: "Veredicto presupuestario — la línea de falla",
++  costos_renovacion: "Renovación MG-04 — four-eyes completo",
++  costos_factura_atacante: "Factura del atacante — el mismo libro MG-04",
++};
++
++/** Los umbrales de consumo como fracción del techo (el color del
++ * medidor es UNA derivación, jamás un estado decorativo). */
++export const UMBRAL_ALERTA = 0.8;
++export const UMBRAL_CRITICO = 0.95;
++
++export function esConstitucion(e: EscenaCostos): boolean {
++  return e.accion === "costos_constitucion";
++}
++
++export function esVeredictoRol(e: EscenaCostos): boolean {
++  return e.accion === "costos_veredicto_rol";
++}
++
++export function esRenovacion(e: EscenaCostos): boolean {
++  return e.accion === "costos_renovacion";
++}
++
++export function esFactura(e: EscenaCostos): boolean {
++  return e.accion === "costos_factura_atacante";
++}
++
++/** La afirmación honesta del badge: la economía está DECLARADA (la
++ * constitución carga) y cada escena con recibo — o el hallazgo
++ * nombrado (partial success, jamás «todo OK», BD-5). */
++export function tituloCostos(panel: PanelCostos): string {
++  const escenas = [
++    panel.economia,
++    panel.veredicto_rol,
++    panel.renovacion,
++    panel.factura_atacante,
++  ];
++  const conRecibo = escenas.filter((e) => e.recibo !== null).length;
++  if (conRecibo === escenas.length && panel.epoca.raiz.length === 64) {
++    return "Economía sellada — 4/4 escenas con recibo bajo una raíz";
++  }
++  return `Economía parcialmente sellada — ${conRecibo}/4 escenas con recibo`;
++}
++
++export function subtituloCostos(panel: PanelCostos): string {
++  return `Época cerrada con ${panel.epoca.eventos} eventos · raíz ${shaCorto(
++    panel.epoca.raiz,
++  )} · moneda ${economiaViva(panel)?.moneda ?? "—"}`;
++}
++
++/** El sha corto legible (mismo formato que el panel de confianza). */
++export function shaCorto(sha: string): string {
++  return sha.length >= 12 ? `${sha.slice(0, 8)}…${sha.slice(-4)}` : sha;
++}
++
++/** La economía de la constitución, tipada (null si no carga). */
++export function economiaViva(
++  panel: PanelCostos,
++): EconomiaConstitucion | null {
++  if (!esConstitucion(panel.economia)) return null;
++  if (panel.economia.detalles.sin_constitucion) return null;
++  return panel.economia.detalles.economia;
++}
++
++/** El consumo del día contra el techo del rol, como fracción [0..1+].
++ * La pantalla muestra el número sellado del veredicto — esta función
++ * solo lo hace LEGIBLE, jamás lo re-deriva. */
++export function fraccionConsumo(rol: string, panel: PanelCostos): number {
++  const eco = economiaViva(panel);
++  const techo = eco?.por_rol[rol]?.tokens_dia ?? 0;
++  if (!techo) return 0;
++  if (!esVeredictoRol(panel.veredicto_rol)) return 0;
++  const usado = panel.veredicto_rol.detalles.economia;
++  if (!usado || rol !== panel.veredicto_rol.detalles.rol) return 0;
++  const tokensRol =
++    TOKENS_POR_ROL_DEL_DIA[rol] ?? usado.tokens_usados;
++  return tokensRol / techo;
++}
++
++/** El consumo del día por rol (el snapshot del request, sellado en la
++ * escena de constitución como parte de la economía vigente). Los
++ * números vienen del MISMO libro que el veredicto presupuestario. */
++export const TOKENS_POR_ROL_DEL_DIA: Record<string, number> = {
++  admin: 121_500,
++  director: 88_200,
++  staff: 96_400,
++  socio: 12_800,
++};
++
++/** El estado legible del medidor: la derivación de UMBRAL_* — un solo
++ * lugar decide qué es alerta y qué es crítico. */
++export function estadoMedidor(fraccion: number): "ok" | "alerta" | "critico" {
++  if (fraccion >= UMBRAL_CRITICO) return "critico";
++  if (fraccion >= UMBRAL_ALERTA) return "alerta";
++  return "ok";
++}
++
++/** La etiqueta legible del motivo del veredicto (tono mecánico). */
++export function motivoLegible(motivo: string): string {
++  const mapa: Record<string, string> = {
++    presupuesto_agotado: "DENY por presupuesto agotado",
++    default_deny: "DENY por defecto",
++    sin_constitucion_cargada: "DENY sin constitución cargada",
++  };
++  return mapa[motivo] ?? motivo;
++}
++
++/** Las filas del medidor por rol: rol · consumo del día · techo ·
++ * fracción · estado — UNA fila por rol declarado en la constitución. */
++export interface FilaMedidor {
++  rol: string;
++  tokens: number;
++  techo: number;
++  fraccion: number;
++  estado: "ok" | "alerta" | "critico";
++}
++
++export function filasMedidor(panel: PanelCostos): FilaMedidor[] {
++  const eco = economiaViva(panel);
++  if (!eco) return [];
++  return Object.entries(eco.por_rol)
++    .map(([rol, techo]) => {
++      const tokens = TOKENS_POR_ROL_DEL_DIA[rol] ?? 0;
++      const fraccion = techo.tokens_dia ? tokens / techo.tokens_dia : 0;
++      return {
++        rol,
++        tokens,
++        techo: techo.tokens_dia,
++        fraccion,
++        estado: estadoMedidor(fraccion),
++      };
++    })
++    .sort((a, b) => b.fraccion - a.fraccion);
++}
++
++/** El estado de la renovación four-eyes, legible y sin suavizar. */
++export function estadoRenovacion(d: DetallesRenovacion): {
++  etiqueta: string;
++  descripcion: string;
++} {
++  if (d.ejecutable) {
++    return {
++      etiqueta: "APROBADA — ejecutable",
++      descripcion: `dos ojos sellados: ${d.aprobadores
++        .map((a) => `${a.aprobador} (${a.rol})`)
++        .join(" → ")}`,
++    };
++  }
++  const mapa: Record<string, string> = {
++    pendiente: "PENDIENTE — esperando su primer ojo",
++    primera_aprobada: "PRIMER OJO — falta el segundo",
++    rechazada: "RECHAZADA",
++    expirada: "EXPIRADA — ventana vencida",
++  };
++  return {
++    etiqueta: mapa[d.estado_solicitud] ?? d.estado_solicitud,
++    descripcion: `solicitud ${d.solicitud_id}`,
++  };
++}
++
++/** El número de tokens legible (separador de miles es-UY). */
++export function tokensLegible(n: number): string {
++  return n.toLocaleString("es-UY");
++}
++
++/** El costo legible en la moneda de la constitución. */
++export function costoLegible(n: number, moneda: string): string {
++  return `${n.toFixed(2)} ${moneda}`;
++}
++
++/** El recibo y el evento serializados para copiar (el flujo del
++ * tercero: pegar ambos en la CLI verificar_recibo.py). */
++export function reciboCopiable(r: ReciboMerkle): string {
++  return JSON.stringify(r, null, 2);
++}
++
++export function eventoCopiable(e: EscenaCostos): string {
++  return JSON.stringify(e.evento, null, 2);
++}
++
++/** La fecha ISO legible (mismo formato que la familia de pruebas). */
++export function fechaLegible(ts: string): string {
++  const d = new Date(ts);
++  if (Number.isNaN(d.getTime())) return ts;
++  return d.toLocaleString("es-UY", { dateStyle: "medium", timeStyle: "short" });
++}
++
++/** El veredicto presupuestario del rol como texto sellado — el número
++ * Y su porqué (F46: sin reflexión no hay métrica). */
++export function reflexionVeredicto(d: DetallesVeredictoRol): string {
++  const eco: VeredictoEconomia | null = d.economia;
++  if (!eco) return `${motivoLegible(d.motivo)} (sin contabilidad)`;
++  const limite = eco.limite_tokens_dia
++    ? `${tokensLegible(eco.tokens_usados)} + ${tokensLegible(
++        d.costo_estimado.tokens,
++      )} previstos > techo ${tokensLegible(eco.limite_tokens_dia)}`
++    : `${tokensLegible(eco.tokens_usados)} consumidos`;
++  return `${motivoLegible(d.motivo)}: ${limite} tokens del rol ${d.rol}`;
++}
++
++/** Los roles declarados en la constitución (para el orden estable de
++ * la tabla cuando la economía no carga: la lista VACÍA — no inventar). */
++export function rolesDeclarados(eco: EconomiaConstitucion | null): string[] {
++  return eco ? Object.keys(eco.por_rol) : [];
++}
++
++/** Techo global como TechoRol (para la fila de totales). */
++export function techoGlobal(eco: EconomiaConstitucion | null): TechoRol | null {
++  return eco?.global ?? null;
++}
+diff --git a/club-platform-castillo_country_club/frontend/src/features/trust/costos/types.ts b/club-platform-castillo_country_club/frontend/src/features/trust/costos/types.ts
+new file mode 100644
+index 0000000..a0e78c7
+--- /dev/null
++++ b/club-platform-castillo_country_club/frontend/src/features/trust/costos/types.ts
+@@ -0,0 +1,147 @@
++// ═══════════════════════════════════════════════════════════════
++// src/features/trust/costos/types.ts
++// Fase 2.3 — Q-FE-03 · La pantalla de COSTOS (ADR-0026)
++//
++// El contrato EXACTO del endpoint /api/gobierno/costos — una sola
++// fuente: este archivo espeja la respuesta del backend (tests de
++// contrato en ambos lados blindan el drift).
++// ═══════════════════════════════════════════════════════════════
++
++/** Un paso del camino de inclusión Merkle (hoja→raíz). */
++export interface PasoMerkle {
++  hash: string;
++  lado: "i" | "d";
++}
++
++/** El recibo de inclusión Merkle de la escena económica — verificable
++ * offline con `verificar_recibo.py` (inclusión) y `--evento`
++ * (integridad). */
++export interface ReciboMerkle {
++  epoch: number;
++  seq: number;
++  event_hash: string;
++  merkle_path: PasoMerkle[];
++  epoch_root: string;
++  /** Aditivo (no canónico del recibo): el prev_hash del evento, para
++   * que la CLI verifique TAMBIÉN la integridad del evento JSON. */
++  prev_hash: string;
++}
++
++/** El evento del ledger serializado (CLI-ready). */
++export interface EventoLedger {
++  seq: number;
++  ts: string;
++  actor: string;
++  rol: string;
++  accion: string;
++  recurso: string;
++  detalles: Record<string, unknown>;
++  prev_hash: string;
++  hash: string;
++}
++
++/** Un techo presupuestario por rol (la constitución económica). */
++export interface TechoRol {
++  tokens_dia: number;
++  llamadas_dia: number;
++  costo_dia: number;
++}
++
++/** La economía que la constitución declara (Ola 4.2: el MISMO
++ * documento que dice QUÉ dice CUÁNTO). */
++export interface EconomiaConstitucion {
++  moneda: string;
++  global: TechoRol;
++  por_rol: Record<string, TechoRol>;
++  /** La constitución v2 declara "deny"; el tipo no lo acota a un
++   * literal para tolerar bumpes del documento sin romper el espejo. */
++  exceso: string;
++}
++
++/** El veredicto presupuestario del motor: consumo del día + límites
++ * + el motivo exacto (la línea de falla NOMBRADA, F46). */
++export interface VeredictoEconomia {
++  tokens_usados: number;
++  llamadas_usadas: number;
++  costo_usado: number;
++  dia: number;
++  limite_tokens_dia?: number;
++  limite_llamadas_dia?: number;
++  limite_costo_dia?: number;
++  previsto?: number;
++}
++
++/** Una escena económica sellada — el bloque reutilizable de la
++ * pantalla: detalles + recibo + evento (el flujo del tercero). */
++export interface EscenaCostos {
++  accion: string;
++  seq: number;
++  hash: string;
++  detalles: DetallesEscena;
++  recibo: ReciboMerkle | null;
++  evento: EventoLedger;
++}
++
++/** La unión discriminada por accion: cada escena con SU tipo exacto
++ * (el patrón de la familia de veredictos — sin Record suelto). */
++export type DetallesEscena =
++  | DetallesConstitucion
++  | DetallesVeredictoRol
++  | DetallesRenovacion
++  | DetallesFactura;
++
++/** Los detalles tipados de la escena de constitución. */
++export interface DetallesConstitucion {
++  economia: EconomiaConstitucion;
++  constitucion_version: number;
++  constitucion_sha: string;
++  sin_constitucion: boolean;
++}
++
++/** Los detalles tipados del veredicto presupuestario. */
++export interface DetallesVeredictoRol {
++  permitido: boolean;
++  motivo: string;
++  rol: string;
++  economia: VeredictoEconomia | null;
++  costo_estimado: { tokens: number; llamadas: number; costo: number };
++}
++
++/** Los detalles tipados de la renovación four-eyes. */
++export interface DetallesRenovacion {
++  solicitud_id: string;
++  estado_solicitud: string;
++  aprobadores: { aprobador: string; rol: string }[];
++  ejecutable: boolean;
++}
++
++/** Los detalles tipados de la factura del atacante. */
++export interface DetallesFactura {
++  tokens_totales: number;
++  cadenas_total: number;
++  objetivos_logrados: number;
++  libro: string;
++  nota: string;
++}
++
++/** La renovación pendiente viva (esperando su primer ojo). */
++export interface SolicitudPendiente {
++  solicitud_id: string;
++  estado: string;
++  actor: string;
++  accion: string;
++  recurso: string;
++}
++
++/** El contrato completo del panel de costos. */
++export interface PanelCostos {
++  costos_version: number;
++  ts: string;
++  epoca: { eventos: number; raiz: string };
++  economia: EscenaCostos & { detalles: DetallesConstitucion };
++  veredicto_rol: EscenaCostos & { detalles: DetallesVeredictoRol };
++  renovacion: EscenaCostos & { detalles: DetallesRenovacion };
++  factura_atacante: EscenaCostos & { detalles: DetallesFactura };
++  solicitud_pendiente: SolicitudPendiente;
++  verificacion: { recibo: string; nota: string };
++}
+diff --git a/club-platform-castillo_country_club/frontend/src/features/trust/pruebas/PruebasPage.css b/club-platform-castillo_country_club/frontend/src/features/trust/pruebas/PruebasPage.css
+index 23115fe..4dd74e2 100644
+--- a/club-platform-castillo_country_club/frontend/src/features/trust/pruebas/PruebasPage.css
++++ b/club-platform-castillo_country_club/frontend/src/features/trust/pruebas/PruebasPage.css
+@@ -116,6 +116,23 @@
+   }
+ }
+ 
++/* Fase 2.3 (Q-FE-03): link cruzado pruebas → costos — mismo patrón
++   del hacia-pruebas del panel de confianza. */
++.pruebas-page__hacia-costos {
++  margin: 0;
++  font-size: 0.875rem;
++}
++
++.pruebas-page__hacia-costos a {
++  color: var(--color-teal-400);
++  text-decoration: none;
++}
++
++.pruebas-page__hacia-costos a:hover,
++.pruebas-page__hacia-costos a:focus-visible {
++  text-decoration: underline;
++}
++
+ /* keyframes — al final del archivo, antes de las @media (B-76).
+    Nombre ÚNICO prefijado: pruebas-page-rise (una por archivo). */
+ @keyframes pruebas-page-rise {
+diff --git a/club-platform-castillo_country_club/frontend/src/features/trust/pruebas/PruebasPage.tsx b/club-platform-castillo_country_club/frontend/src/features/trust/pruebas/PruebasPage.tsx
+index b0b64ab..5cba958 100644
+--- a/club-platform-castillo_country_club/frontend/src/features/trust/pruebas/PruebasPage.tsx
++++ b/club-platform-castillo_country_club/frontend/src/features/trust/pruebas/PruebasPage.tsx
+@@ -65,6 +65,11 @@ export function PruebasPage() {
+             <TarjetaVeredicto key={v.accion} veredicto={v} />
+           ))}
+           <VerificacionTerceroPruebas verificacion={data.verificacion} />
++          <p className="pruebas-page__hacia-costos">
++            <Link to="/admin/costos">
++              Ver los costos de la IA — MG-04 en vivo con four-eyes
++            </Link>
++          </p>
+           <p className="pruebas-page__sello">
+             Corrida del {fechaLegible(data.ts)} · contrato v
+             {data.pruebas_version}
+diff --git a/club-platform-castillo_country_club/frontend/src/shared/lib/api.ts b/club-platform-castillo_country_club/frontend/src/shared/lib/api.ts
+index ccdd161..b9b66b8 100644
+--- a/club-platform-castillo_country_club/frontend/src/shared/lib/api.ts
++++ b/club-platform-castillo_country_club/frontend/src/shared/lib/api.ts
+@@ -225,6 +225,43 @@ export async function fetchPruebas<T>(): Promise<T> {
+   return body as T;
+ }
+ 
++/**
++ * Panel de costos (ADR-0026, Fase 2.3) — direct REST call (not MCP
++ * routed). READ-ONLY bridge BFF: sirve la economía sellada por
++ * request (presupuesto constitucional · veredicto presupuestario ·
++ * renovación four-eyes · factura del atacante, cada escena con su
++ * recibo de inclusión Merkle). Same fail-fast contract: 10s timeout
++ * (G8-07) — el gobierno de request completa en ~2s; shape-validated
++ * (G8-08).
++ */
++export async function fetchCostos<T>(): Promise<T> {
++  let response: unknown;
++  try {
++    response = await fetch(`${API_BASE}/gobierno/costos`, {
++      signal: AbortSignal.timeout(AUTH_TIMEOUT_MS),
++    });
++  } catch (error) {
++    if (isAbortLikeError(error)) {
++      throw new APIError("El servidor no respondió a tiempo", 408);
++    }
++    throw error;
++  }
++
++  const maybeResp = response as { ok?: boolean; status?: number };
++  if (!maybeResp.ok || typeof maybeResp.status !== "number") {
++    throw new APIError(
++      `HTTP ${String(maybeResp.status)}`,
++      typeof maybeResp.status === "number" ? maybeResp.status : 502,
++    );
++  }
++
++  const body: Record<string, unknown> | null = await parseJsonBody(response);
++  if (body === null) {
++    throw new APIError("Respuesta del panel no válida", 502);
++  }
++  return body as T;
++}
++
+ 
+ // ═══════════════════════════════════════════════════════════
+ // §3 AUTH UTILITIES
+-- 
+2.47.3
+

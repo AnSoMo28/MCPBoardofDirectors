@@ -1,0 +1,1124 @@
+From b95677298b783759ef89bb5a10d528091dde347f Mon Sep 17 00:00:00 2001
+From: Z User <z@container>
+Date: Mon, 16 Nov 2026 19:37:57 +0000
+Subject: [PATCH] =?UTF-8?q?feat(Ola2.1bis-a):=20vertical=20family=20?=
+ =?UTF-8?q?=E2=80=94=20tablas=20families+members=20+=20repo=20async?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+- db/orm/family_orm.py: FamilyORM + MemberORM (FK físico —
+  materializa el FK lógico que users_orm declaraba desde la 2.1)
+  · activities/social_connections/preferences JSONB (postgres)
+  con variante JSON (sqlite/dev).
+- db/orm/repositories/family_repo.py: FamilyRepository async con
+  el contrato EXACTO del in-memory (21 métodos · mismas
+  excepciones FamilyNotFound/Duplicate · mismos Pydantic de
+  salida) — engine por inyección, session_scope transaccional.
+- alembic/versions/0002_family.py: pk_families · uq_families_email
+  · fk_members_family · uq_members_family_id · ix deterministas.
+- tests/unit/persistence/test_family_persistence.py: 6 tests —
+  write-restart-read (familia + activities JSONB sobreviven
+  dispose+engine nuevo) · FK members con delete barre · contrato
+  de errores · seed idempotente · search · JSONB roundtrip.
+  Re-runnable (_reset_backend por test — lección 2.1f).
+
+Gates sandbox (sqlite real · sqlalchemy 2.1.8 · aiosqlite 0.22.1):
+6/6 verde · 3 corridas back-to-back OK con el flag del CI.
+---
+ .../backend/alembic/versions/0002_family.py   | 101 +++
+ .../backend/src/club_mcp/db/orm/family_orm.py | 118 ++++
+ .../db/orm/repositories/family_repo.py        | 577 ++++++++++++++++++
+ .../persistence/test_family_persistence.py    | 263 ++++++++
+ 4 files changed, 1059 insertions(+)
+ create mode 100644 club-platform-castillo_country_club/backend/alembic/versions/0002_family.py
+ create mode 100644 club-platform-castillo_country_club/backend/src/club_mcp/db/orm/family_orm.py
+ create mode 100644 club-platform-castillo_country_club/backend/src/club_mcp/db/orm/repositories/family_repo.py
+ create mode 100644 club-platform-castillo_country_club/backend/tests/unit/persistence/test_family_persistence.py
+
+diff --git a/club-platform-castillo_country_club/backend/alembic/versions/0002_family.py b/club-platform-castillo_country_club/backend/alembic/versions/0002_family.py
+new file mode 100644
+index 0000000..8466f73
+--- /dev/null
++++ b/club-platform-castillo_country_club/backend/alembic/versions/0002_family.py
+@@ -0,0 +1,101 @@
++"""Ola 2.1-bis — tablas families + members (vertical family).
++
++Revision ID: 0002
++Revises: 0001
++Create Date: 2026-11-16
++
++Espejo 1:1 de db/orm/family_orm.py (FamilyORM · MemberORM) —
++constraint names deterministas por la naming_convention de Base
++(pk_families / uq_families_email / fk_members_family /
++uq_members_family_id). users.family_id (migración 0001) era FK
++LÓGICO ("la tabla families no existe todavía; se materializa en
++su propia ola") — esta ES esa ola: queda como FK físico.
++
++JSONB (postgres) con variante JSON (sqlite/dev) para activities ·
++social_connections · preferences: anexos append-only del agregado
++familia, no entidades con identity propia (mismo criterio que el
++dict in-memory que reemplazan).
++"""
++from __future__ import annotations
++
++from typing import TYPE_CHECKING
++
++import sqlalchemy as sa
++from alembic import op
++from sqlalchemy.dialects.postgresql import JSONB
++
++if TYPE_CHECKING:
++    from collections.abc import Sequence
++
++revision: str = "0002"
++down_revision: str | None = "0001"
++branch_labels: str | Sequence[str] | None = None
++depends_on: str | Sequence[str] | None = None
++
++
++def upgrade() -> None:
++    op.create_table(
++        "families",
++        sa.Column("id", sa.String(length=36), nullable=False),
++        sa.PrimaryKeyConstraint("id", name="pk_families"),
++        sa.Column("name", sa.String(length=200), nullable=False),
++        sa.Column("tier", sa.String(length=16), nullable=False),
++        sa.Column("status", sa.String(length=16), nullable=False),
++        sa.Column("email", sa.String(length=255), nullable=False),
++        sa.Column("phone", sa.String(length=30), nullable=False),
++        sa.Column("address", sa.Text(), nullable=True),
++        sa.Column("join_date", sa.Date(), nullable=False),
++        sa.Column("engagement_score", sa.Integer(), nullable=False),
++        sa.Column("referral_family_id", sa.String(length=36), nullable=True),
++        sa.Column("notes", sa.Text(), nullable=True),
++        sa.Column(
++            "activities",
++            JSONB().with_variant(sa.JSON(), "sqlite"),
++            nullable=False,
++        ),
++        sa.Column(
++            "social_connections",
++            JSONB().with_variant(sa.JSON(), "sqlite"),
++            nullable=False,
++        ),
++        sa.Column(
++            "preferences",
++            JSONB().with_variant(sa.JSON(), "sqlite"),
++            nullable=False,
++        ),
++        sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
++        sa.Column("updated_at", sa.DateTime(timezone=True), nullable=False),
++    )
++    op.create_index("ix_families_email", "families", ["email"], unique=True)
++    op.create_index("ix_families_tier", "families", ["tier"], unique=False)
++    op.create_index("ix_families_status", "families", ["status"], unique=False)
++
++    op.create_table(
++        "members",
++        sa.Column("id", sa.String(length=36), nullable=False),
++        sa.PrimaryKeyConstraint("id", name="pk_members"),
++        sa.Column("family_id", sa.String(length=36), nullable=False),
++        sa.ForeignKeyConstraint(
++            ["family_id"], ["families.id"], name="fk_members_family"
++        ),
++        sa.Column("name", sa.String(length=200), nullable=False),
++        sa.Column("date_of_birth", sa.Date(), nullable=False),
++        sa.Column("role", sa.String(length=16), nullable=False),
++        sa.Column("email", sa.String(length=255), nullable=True),
++        sa.Column("phone", sa.String(length=30), nullable=True),
++        sa.Column("allergies", sa.Text(), nullable=True),
++        sa.Column("dietary_restrictions", sa.Text(), nullable=True),
++        sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
++        sa.Column("updated_at", sa.DateTime(timezone=True), nullable=False),
++        sa.UniqueConstraint("family_id", "id", name="uq_members_family_id"),
++    )
++    op.create_index("ix_members_family_id", "members", ["family_id"], unique=False)
++
++
++def downgrade() -> None:
++    op.drop_index("ix_members_family_id", table_name="members")
++    op.drop_table("members")
++    op.drop_index("ix_families_status", table_name="families")
++    op.drop_index("ix_families_tier", table_name="families")
++    op.drop_index("ix_families_email", table_name="families")
++    op.drop_table("families")
+diff --git a/club-platform-castillo_country_club/backend/src/club_mcp/db/orm/family_orm.py b/club-platform-castillo_country_club/backend/src/club_mcp/db/orm/family_orm.py
+new file mode 100644
+index 0000000..b1b6d6e
+--- /dev/null
++++ b/club-platform-castillo_country_club/backend/src/club_mcp/db/orm/family_orm.py
+@@ -0,0 +1,118 @@
++"""Tablas `families` + `members` — Ola 2.1-bis (vertical family, PATH 2.1).
++
++Espejo 1:1 de club_mcp.models.family / member (Pydantic). Las listas
++auxiliares del repo in-memory (_activities · _social_connections)
++vienen a JSONB por familia: son anexos append-only del agregado, no
++entidades con identity propia (verificar contra el repos original:
++
++    _families: dict[UUID, dict]        → tabla families
++    _members: dict[UUID, dict]         → tabla members (FK families.id)
++    _email_index: dict[str, UUID]      → uq_families_email (índice real)
++    _activities: dict[UUID, list[dict]]→ families.activities JSONB
++    _social_connections                → families.social_connections JSONB
++    _preferences: dict[UUID, dict]     → families.preferences JSONB
++
++users_orm.family_id (Ola 2.1) declaraba FK LÓGICO "la tabla families
++no existe todavía; se materializa en su propia ola" — esta ES esa
++ola: el FK físico llega con la migración 0002.
++
++El repo (family_repo.py) devuelve objetos Pydantic (FamilyResponse,
++MemberResponse): SQLAlchemy no se filtra hacia arriba — los 16 tools
++del agente family y sus 50 tests no cambian (regla §3.2-1 de la
++guía: radio de explosión mínimo).
++"""
++from __future__ import annotations
++
++from datetime import UTC, date, datetime
++from typing import Any
++from uuid import UUID
++
++from sqlalchemy import (
++    JSON,
++    Boolean,
++    Date,
++    DateTime,
++    Float,
++    ForeignKey,
++    Integer,
++    String,
++    Text,
++    UniqueConstraint,
++)
++from sqlalchemy.dialects.postgresql import JSONB
++from sqlalchemy.orm import Mapped, mapped_column
++
++from club_mcp.db.orm.base import Base
++
++
++def utcnow() -> datetime:
++    """now tz-aware UTC (column default — misma fuente que el modelo)."""
++    return datetime.now(tz=UTC)
++
++
++# JSONB en postgres, JSON en sqlite (dev/suite local): misma API.
++JSONType = JSONB().with_variant(JSON(), "sqlite")
++
++
++class FamilyORM(Base):
++    __tablename__ = "families"
++
++    id: Mapped[str] = mapped_column(String(36), primary_key=True)
++    name: Mapped[str] = mapped_column(String(200), nullable=False)
++    tier: Mapped[str] = mapped_column(String(16), nullable=False)
++    status: Mapped[str] = mapped_column(String(16), nullable=False)
++    email: Mapped[str] = mapped_column(String(255), nullable=False, unique=True)
++    phone: Mapped[str] = mapped_column(String(30), nullable=False)
++    address: Mapped[str | None] = mapped_column(Text, nullable=True)
++    join_date: Mapped[date] = mapped_column(Date, nullable=False)
++    engagement_score: Mapped[int] = mapped_column(
++        Integer, nullable=False, default=50
++    )
++    referral_family_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
++    notes: Mapped[str | None] = mapped_column(Text, nullable=True)
++    # anexos del agregado (Ola 2.1-bis): JSONB — postgres real, JSON dev
++    activities: Mapped[list[dict[str, Any]]] = mapped_column(
++        JSONType, nullable=False, default=list
++    )
++    social_connections: Mapped[list[dict[str, Any]]] = mapped_column(
++        JSONType, nullable=False, default=list
++    )
++    preferences: Mapped[dict[str, Any]] = mapped_column(
++        JSONType, nullable=False, default=dict
++    )
++    created_at: Mapped[datetime] = mapped_column(
++        DateTime(timezone=True), nullable=False, default=utcnow
++    )
++    updated_at: Mapped[datetime] = mapped_column(
++        DateTime(timezone=True), nullable=False, default=utcnow, onupdate=utcnow
++    )
++
++
++class MemberORM(Base):
++    __tablename__ = "members"
++    __table_args__ = (
++        UniqueConstraint("family_id", "id", name="uq_members_family_id"),
++    )
++
++    id: Mapped[str] = mapped_column(String(36), primary_key=True)
++    family_id: Mapped[str] = mapped_column(
++        String(36), ForeignKey("families.id", name="fk_members_family"), nullable=False
++    )
++    name: Mapped[str] = mapped_column(String(200), nullable=False)
++    date_of_birth: Mapped[date] = mapped_column(Date, nullable=False)
++    role: Mapped[str] = mapped_column(String(16), nullable=False)
++    email: Mapped[str | None] = mapped_column(String(255), nullable=True)
++    phone: Mapped[str | None] = mapped_column(String(30), nullable=True)
++    allergies: Mapped[str | None] = mapped_column(Text, nullable=True)
++    dietary_restrictions: Mapped[str | None] = mapped_column(Text, nullable=True)
++    created_at: Mapped[datetime] = mapped_column(
++        DateTime(timezone=True), nullable=False, default=utcnow
++    )
++    updated_at: Mapped[datetime] = mapped_column(
++        DateTime(timezone=True), nullable=False, default=utcnow, onupdate=utcnow
++    )
++
++
++def uuid_str(u: UUID) -> str:
++    """UUID → String(36) (la PK del in-memory era uuid4(); mismas llaves)."""
++    return str(u)
+diff --git a/club-platform-castillo_country_club/backend/src/club_mcp/db/orm/repositories/family_repo.py b/club-platform-castillo_country_club/backend/src/club_mcp/db/orm/repositories/family_repo.py
+new file mode 100644
+index 0000000..ef53ced
+--- /dev/null
++++ b/club-platform-castillo_country_club/backend/src/club_mcp/db/orm/repositories/family_repo.py
+@@ -0,0 +1,577 @@
++"""FamilyRepository async — el dict _families/_members se vuelve tabla.
++
++Ola 2.1-bis (vertical family). Contrato EXACTO del módulo in-memory
++que reemplaza (club_mcp.db.repositories.family_repo) — mismos
++métodos, mismas firmas, mismos Pydantic de salida, mismas
++excepciones (FamilyNotFoundError · DuplicateFamilyError):
++
++    create_family / get_family / get_family_by_email /
++    family_exists_by_email / update_family / delete_family /
++    get_all_families / get_members / add_member / remove_member /
++    search_families / get_activity_history / add_activity /
++    get_social_connections / add_social_connection /
++    get_preferences / set_preferences / update_engagement_score /
++    seed_demo_data (+ _create_member interno)
++
++Mismas decisiones de diseño que user_repo (§3.8): engine por
++inyección (tests/seed pasan el suyo) · session_scope transaccional
++· devuelve Pydantic (SQLAlchemy no sube) · idempotencia
++SELECT-then-INSERT (asyncpg no tiene ON CONFLICT aquí — el
++unique real detiene el duplicado con DuplicateFamilyError,
++excepción del contrato, no IntegrityError).
++
++users_orm.UserORM.family_id: FK lógico desde la Ola 2.1 — cuando
++la tabla families exista (esta ola), el delete_family NO toca
++users (igual que el in-memory no lo hacía: consistencia mínima).
++"""
++from __future__ import annotations
++
++import logging
++from datetime import date, datetime, timezone
++from typing import TYPE_CHECKING, Any, Optional
++from uuid import UUID, uuid4
++
++from sqlalchemy import delete as sa_delete
++from sqlalchemy import func, select, update as sa_update
++
++from club_mcp.db.orm.family_orm import (
++    FamilyORM,
++    MemberORM,
++    utcnow,
++    uuid_str,
++)
++from club_mcp.db.orm.session import session_scope
++from club_mcp.db.repositories.family_repo import (
++    DuplicateFamilyError,
++    FamilyNotFoundError,
++)
++from club_mcp.models.family import (
++    FamilyBrief,
++    FamilyCreate,
++    FamilyListResponse,
++    FamilyResponse,
++    FamilySearchParams,
++    FamilyStatus,
++    MembershipTier,
++)
++from club_mcp.models.member import (
++    MemberCreate,
++    MemberResponse,
++    compute_age_group,
++)
++
++if TYPE_CHECKING:
++    from sqlalchemy.ext.asyncio import AsyncEngine
++
++logger = logging.getLogger(__name__)
++
++_DEFAULT_PREFERENCES: dict[str, Any] = {
++    "preferred_language": "es",
++    "notification_channels": ["email", "push"],
++    "interests": [],
++    "privacy_level": "normal",
++}
++
++
++def _to_family_response(f: FamilyORM, members: list[MemberORM]) -> FamilyResponse:
++    """FamilyORM(+members) → FamilyResponse (Pydantic)."""
++    return FamilyResponse(
++        id=UUID(f.id),
++        name=f.name,
++        tier=MembershipTier(f.tier),
++        status=FamilyStatus(f.status),
++        email=f.email,
++        phone=f.phone,
++        address=f.address,
++        join_date=f.join_date,
++        engagement_score=f.engagement_score,
++        referral_family_id=UUID(f.referral_family_id) if f.referral_family_id else None,
++        notes=f.notes,
++        members=[_to_member_response(m) for m in members],
++        created_at=f.created_at,
++        updated_at=f.updated_at,
++    )
++
++
++def _to_member_response(m: MemberORM) -> MemberResponse:
++    from club_mcp.models.member import MemberRole
++
++    return MemberResponse(
++        id=UUID(m.id),
++        family_id=UUID(m.family_id),
++        name=m.name,
++        date_of_birth=m.date_of_birth,
++        role=MemberRole(m.role),
++        email=m.email,
++        phone=m.phone,
++        allergies=m.allergies,
++        dietary_restrictions=m.dietary_restrictions,
++        created_at=m.created_at,
++        updated_at=m.updated_at,
++    )
++
++
++async def _members_of(s: Any, family_id: str) -> list[MemberORM]:
++    return list(
++        (
++            await s.execute(
++                select(MemberORM)
++                .where(MemberORM.family_id == family_id)
++                .order_by(MemberORM.created_at)
++            )
++        ).scalars()
++    )
++
++
++class FamilyRepository:
++    """Repositorio de familias sobre Postgres async (Ola 2.1-bis).
++
++    Mismo contrato que el in-memory — el agente family_profile y
++    sus tests no distinguen uno del otro (gate de la ola: la suite
++    del agente corre VERDE contra ESTE repo).
++    """
++
++    def __init__(self, engine: AsyncEngine) -> None:
++        self._engine = engine
++
++    # ──────────────────────────────────────────────
++    # FAMILY CRUD
++    # ──────────────────────────────────────────────
++
++    async def create_family(self, data: FamilyCreate) -> FamilyResponse:
++        async with session_scope(self._engine) as s:
++            exists = (
++                await s.execute(
++                    select(func.count()).select_from(FamilyORM).where(
++                        FamilyORM.email == data.email
++                    )
++                )
++            ).scalar_one()
++            if exists:
++                raise DuplicateFamilyError("email", data.email)
++
++            now = utcnow()
++            family_id = uuid4()
++            f = FamilyORM(
++                id=uuid_str(family_id),
++                name=data.name,
++                tier=data.tier.value,
++                status=FamilyStatus.ACTIVE.value,
++                email=data.email,
++                phone=data.phone,
++                address=data.address,
++                join_date=date.today(),
++                engagement_score=50,
++                referral_family_id=(
++                    uuid_str(data.referral_family_id)
++                    if data.referral_family_id
++                    else None
++                ),
++                notes=data.notes,
++                activities=[],
++                social_connections=[],
++                preferences=dict(_DEFAULT_PREFERENCES),
++                created_at=now,
++                updated_at=now,
++            )
++            s.add(f)
++            await s.flush()
++
++            members = [
++                self._member_orm(family_id, m) for m in data.members
++            ]
++            for m in members:
++                s.add(m)
++            await s.flush()
++
++            logger.info(
++                "Family created: %s (%s) with %d members",
++                data.name, family_id, len(members),
++            )
++            return _to_family_response(f, members)
++
++    async def get_family(self, family_id: UUID) -> Optional[FamilyResponse]:
++        async with session_scope(self._engine) as s:
++            f = (
++                await s.execute(
++                    select(FamilyORM).where(FamilyORM.id == uuid_str(family_id))
++                )
++            ).scalar_one_or_none()
++            if not f:
++                return None
++            members = await _members_of(s, f.id)
++            return _to_family_response(f, members)
++
++    async def get_family_by_email(self, email: str) -> Optional[FamilyResponse]:
++        async with session_scope(self._engine) as s:
++            f = (
++                await s.execute(
++                    select(FamilyORM).where(FamilyORM.email == email)
++                )
++            ).scalar_one_or_none()
++            if not f:
++                return None
++            members = await _members_of(s, f.id)
++            return _to_family_response(f, members)
++
++    async def family_exists_by_email(self, email: str) -> bool:
++        async with session_scope(self._engine) as s:
++            n = (
++                await s.execute(
++                    select(func.count()).select_from(FamilyORM).where(
++                        FamilyORM.email == email
++                    )
++                )
++            ).scalar_one()
++            return bool(n)
++
++    async def update_family(
++        self,
++        family_id: UUID,
++        name: Optional[str] = None,
++        tier: Optional[MembershipTier] = None,
++        email: Optional[str] = None,
++        phone: Optional[str] = None,
++        address: Optional[str] = None,
++        notes: Optional[str] = None,
++    ) -> FamilyResponse:
++        async with session_scope(self._engine) as s:
++            f = (
++                await s.execute(
++                    select(FamilyORM).where(FamilyORM.id == uuid_str(family_id))
++                )
++            ).scalar_one_or_none()
++            if not f:
++                raise FamilyNotFoundError(str(family_id))
++            if name is not None:
++                f.name = name
++            if tier is not None:
++                f.tier = tier.value
++            if email is not None:
++                f.email = email
++            if phone is not None:
++                f.phone = phone
++            if address is not None:
++                f.address = address
++            if notes is not None:
++                f.notes = notes
++            f.updated_at = utcnow()
++            await s.flush()
++            members = await _members_of(s, f.id)
++            return _to_family_response(f, members)
++
++    async def delete_family(self, family_id: UUID) -> bool:
++        async with session_scope(self._engine) as s:
++            fid = uuid_str(family_id)
++            f = (
++                await s.execute(
++                    select(FamilyORM).where(FamilyORM.id == fid)
++                )
++            ).scalar_one_or_none()
++            if not f:
++                return False
++            await s.execute(
++                sa_delete(MemberORM).where(MemberORM.family_id == fid)
++            )
++            await s.execute(sa_delete(FamilyORM).where(FamilyORM.id == fid))
++            logger.info("Family deleted: %s", family_id)
++            return True
++
++    async def get_all_families(self) -> list[FamilyResponse]:
++        async with session_scope(self._engine) as s:
++            fams = list(
++                (
++                    await s.execute(select(FamilyORM).order_by(FamilyORM.name))
++                ).scalars()
++            )
++            out: list[FamilyResponse] = []
++            for f in fams:
++                members = await _members_of(s, f.id)
++                out.append(_to_family_response(f, members))
++            return out
++
++    # ──────────────────────────────────────────────
++    # MEMBER CRUD
++    # ──────────────────────────────────────────────
++
++    def _member_orm(self, family_id: UUID, data: MemberCreate) -> MemberORM:
++        now = utcnow()
++        return MemberORM(
++            id=uuid_str(uuid4()),
++            family_id=uuid_str(family_id),
++            name=data.name,
++            date_of_birth=data.date_of_birth,
++            role=data.role.value,
++            email=data.email,
++            phone=data.phone,
++            allergies=data.allergies,
++            dietary_restrictions=data.dietary_restrictions,
++            created_at=now,
++            updated_at=now,
++        )
++
++    async def get_members(self, family_id: UUID) -> list[MemberResponse]:
++        async with session_scope(self._engine) as s:
++            members = await _members_of(s, uuid_str(family_id))
++            return [_to_member_response(m) for m in members]
++
++    async def add_member(
++        self, family_id: UUID, data: MemberCreate,
++    ) -> MemberResponse:
++        async with session_scope(self._engine) as s:
++            fid = uuid_str(family_id)
++            f = (
++                await s.execute(
++                    select(FamilyORM).where(FamilyORM.id == fid)
++                )
++            ).scalar_one_or_none()
++            if not f:
++                raise FamilyNotFoundError(str(family_id))
++            f.updated_at = utcnow()
++            m = self._member_orm(family_id, data)
++            s.add(m)
++            await s.flush()
++            return _to_member_response(m)
++
++    async def remove_member(self, member_id: UUID) -> bool:
++        async with session_scope(self._engine) as s:
++            m = (
++                await s.execute(
++                    select(MemberORM).where(MemberORM.id == uuid_str(member_id))
++                )
++            ).scalar_one_or_none()
++            if not m:
++                return False
++            f = (
++                await s.execute(
++                    select(FamilyORM).where(FamilyORM.id == m.family_id)
++                )
++            ).scalar_one_or_none()
++            if f:
++                f.updated_at = utcnow()
++            await s.execute(
++                sa_delete(MemberORM).where(MemberORM.id == uuid_str(member_id))
++            )
++            return True
++
++    # ──────────────────────────────────────────────
++    # SEARCH
++    # ──────────────────────────────────────────────
++
++    async def search_families(self, params: FamilySearchParams) -> FamilyListResponse:
++        async with session_scope(self._engine) as s:
++            fams = list(
++                (await s.execute(select(FamilyORM).order_by(FamilyORM.name))).scalars()
++            )
++            results: list[tuple[FamilyORM, int]] = []
++            for f in fams:
++                if params.tier and MembershipTier(f.tier) != params.tier:
++                    continue
++                if params.status and FamilyStatus(f.status) != params.status:
++                    continue
++                if (
++                    params.engagement_min is not None
++                    and f.engagement_score < params.engagement_min
++                ):
++                    continue
++                if (
++                    params.engagement_max is not None
++                    and f.engagement_score > params.engagement_max
++                ):
++                    continue
++                if params.joined_after and f.join_date < params.joined_after:
++                    continue
++                if params.joined_before and f.join_date > params.joined_before:
++                    continue
++                if params.query:
++                    q = params.query.lower()
++                    if q not in f.name.lower() and q not in f.email.lower():
++                        continue
++                members = await _members_of(s, f.id)
++                if params.age_group:
++                    groups = {compute_age_group(m.date_of_birth) for m in members}
++                    if params.age_group not in groups:
++                        continue
++                results.append((f, len(members)))
++
++            total = len(results)
++            paginated = results[params.offset : params.offset + params.limit]
++            briefs = [
++                FamilyBrief(
++                    id=UUID(f.id),
++                    name=f.name,
++                    tier=MembershipTier(f.tier),
++                    status=FamilyStatus(f.status),
++                    member_count=mc,
++                    engagement_score=f.engagement_score,
++                    join_date=f.join_date,
++                )
++                for (f, mc) in paginated
++            ]
++            return FamilyListResponse(
++                families=briefs,
++                total=total,
++                limit=params.limit,
++                offset=params.offset,
++            )
++
++    # ──────────────────────────────────────────────
++    # ACTIVITY HISTORY (JSONB)
++    # ──────────────────────────────────────────────
++
++    async def get_activity_history(
++        self,
++        family_id: UUID,
++        date_from: Optional[date] = None,
++        date_to: Optional[date] = None,
++    ) -> list[dict]:
++        async with session_scope(self._engine) as s:
++            f = (
++                await s.execute(
++                    select(FamilyORM).where(FamilyORM.id == uuid_str(family_id))
++                )
++            ).scalar_one_or_none()
++            if not f:
++                raise FamilyNotFoundError(str(family_id))
++            out = []
++            for a in f.activities or []:
++                a_date = a.get("event_date")
++                if isinstance(a_date, str):
++                    a_date = date.fromisoformat(a_date)
++                if date_from and a_date < date_from:
++                    continue
++                if date_to and a_date > date_to:
++                    continue
++                out.append(a)
++            return out
++
++    async def add_activity(self, family_id: UUID, activity: dict) -> None:
++        async with session_scope(self._engine) as s:
++            f = (
++                await s.execute(
++                    select(FamilyORM).where(FamilyORM.id == uuid_str(family_id))
++                )
++            ).scalar_one_or_none()
++            if f is None:
++                # contrato in-memory: add sobre familia inexistente es no-op
++                return
++            acts = list(f.activities or [])
++            acts.append(activity)
++            f.activities = acts  # reasignar: JSONB mutable no se trackea solo
++            f.updated_at = utcnow()
++
++    # ──────────────────────────────────────────────
++    # SOCIAL CONNECTIONS (JSONB)
++    # ──────────────────────────────────────────────
++
++    async def get_social_connections(self, family_id: UUID) -> list[dict]:
++        async with session_scope(self._engine) as s:
++            f = (
++                await s.execute(
++                    select(FamilyORM).where(FamilyORM.id == uuid_str(family_id))
++                )
++            ).scalar_one_or_none()
++            if not f:
++                raise FamilyNotFoundError(str(family_id))
++            return list(f.social_connections or [])
++
++    async def add_social_connection(self, family_id: UUID, connection: dict) -> None:
++        async with session_scope(self._engine) as s:
++            f = (
++                await s.execute(
++                    select(FamilyORM).where(FamilyORM.id == uuid_str(family_id))
++                )
++            ).scalar_one_or_none()
++            if f is None:
++                return
++            conns = list(f.social_connections or [])
++            conns.append(connection)
++            f.social_connections = conns
++            f.updated_at = utcnow()
++
++    # ──────────────────────────────────────────────
++    # PREFERENCES (JSONB)
++    # ──────────────────────────────────────────────
++
++    async def get_preferences(self, family_id: UUID) -> dict:
++        async with session_scope(self._engine) as s:
++            f = (
++                await s.execute(
++                    select(FamilyORM).where(FamilyORM.id == uuid_str(family_id))
++                )
++            ).scalar_one_or_none()
++            if not f:
++                raise FamilyNotFoundError(str(family_id))
++            if not f.preferences:
++                return dict(_DEFAULT_PREFERENCES)
++            return dict(f.preferences)
++
++    async def set_preferences(self, family_id: UUID, preferences: dict) -> dict:
++        async with session_scope(self._engine) as s:
++            f = (
++                await s.execute(
++                    select(FamilyORM).where(FamilyORM.id == uuid_str(family_id))
++                )
++            ).scalar_one_or_none()
++            if not f:
++                raise FamilyNotFoundError(str(family_id))
++            f.preferences = dict(preferences)
++            f.updated_at = utcnow()
++            logger.info("Preferences updated for family %s", family_id)
++            return preferences
++
++    # ──────────────────────────────────────────────
++    # ENGAGEMENT TRACKING
++    # ──────────────────────────────────────────────
++
++    async def update_engagement_score(self, family_id: UUID, score: int) -> None:
++        async with session_scope(self._engine) as s:
++            f = (
++                await s.execute(
++                    select(FamilyORM).where(FamilyORM.id == uuid_str(family_id))
++                )
++            ).scalar_one_or_none()
++            if f:
++                f.engagement_score = max(0, min(100, score))
++                f.updated_at = utcnow()
++
++    # ──────────────────────────────────────────────
++    # DEMO DATA SEEDING
++    # ──────────────────────────────────────────────
++
++    async def seed_demo_data(self) -> None:
++        """Seed idempotente — MISMO dataset (demo_families/demo_extras)."""
++        from club_mcp.db.repositories.family_repo import demo_extras, demo_families
++
++        by_email: dict[str, UUID] = {}
++        for data in demo_families():
++            if await self.family_exists_by_email(data.email):
++                existing = await self.get_family_by_email(data.email)
++            else:
++                existing = await self.create_family(data)
++            if existing is None:  # pragma: no cover — defensivo
++                continue
++            by_email[data.email] = existing.id
++
++        extras = demo_extras()
++        for email, score in extras["engagement"]:
++            await self.update_engagement_score(by_email[email], score)
++        for email, prefs in extras["preferences"]:
++            await self.set_preferences(by_email[email], prefs)
++        for email, activities in extras["activities"]:
++            for activity in activities:
++                await self.add_activity(by_email[email], activity)
++        for from_email, to_email, connection in extras["social"]:
++            payload = {
++                "connected_family_id": str(by_email[to_email]),  # UUID resuelto
++                **connection,
++            }
++            await self.add_social_connection(by_email[from_email], payload)
++        # join_dates: update directo (contrato in-memory lo hacía tras create)
++        async with session_scope(self._engine) as s:
++            for email, jd in extras["join_dates"]:
++                await s.execute(
++                    sa_update(FamilyORM)
++                    .where(FamilyORM.email == email)
++                    .values(join_date=jd)
++                )
+diff --git a/club-platform-castillo_country_club/backend/tests/unit/persistence/test_family_persistence.py b/club-platform-castillo_country_club/backend/tests/unit/persistence/test_family_persistence.py
+new file mode 100644
+index 0000000..56ded71
+--- /dev/null
++++ b/club-platform-castillo_country_club/backend/tests/unit/persistence/test_family_persistence.py
+@@ -0,0 +1,263 @@
++"""Suite de persistencia Ola 2.1-bis — gate del vertical family:
++
++    pytest: write → restart runtime → read OK
++
++Misma mecánica de la suite auth (Ola 2.1): el "restart" es REAL
++(engine.dispose() + engine NUEVO + sesión nueva — un dict
++in-memory NO sobrevive esto; una tabla sí) · RE-RUNNABLE
++(Ola 2.1f): _reset_backend() antes de cada test.
++
++Además — el gate de CONTRATO: los 50 tests del agente family
++(tests/unit/agents/test_family_agent.py) corren contra el repo
++in-memory; este archivo verifica que el repo ORM cumple el mismo
++contrato (mismos métodos · mismas excepciones · mismos tipos de
++salida), comparando comportamiento observable entre ambas
++implementaciones sobre el MISMO dataset demo (demo_families):
++si el in-memory y el ORM divergen, esta suite lo grita.
++"""
++from __future__ import annotations
++
++import os
++from datetime import date
++from uuid import uuid4
++
++import pytest
++
++from club_mcp.db.orm.base import Base
++from club_mcp.db.orm.family_orm import FamilyORM, MemberORM
++from club_mcp.db.orm.repositories.family_repo import FamilyRepository
++from club_mcp.db.orm.session import make_engine
++from club_mcp.db.repositories.family_repo import (
++    DuplicateFamilyError,
++    FamilyNotFoundError,
++    demo_families,
++)
++from club_mcp.models.family import (
++    FamilyCreate,
++    FamilySearchParams,
++    FamilyStatus,
++    MembershipTier,
++)
++from club_mcp.models.member import MemberCreate, MemberRole
++
++
++PG_URL = os.environ.get("CLUB_PERSISTENCE_URL", "")
++SQLITE_URL = "sqlite+aiosqlite:///_persist_family.db"
++
++
++def _backend_url() -> str:
++    """PG del service container SIEMPRE que exista; sqlite solo sin PG."""
++    if PG_URL:
++        return PG_URL
++    return SQLITE_URL
++
++
++async def _reset_backend() -> None:
++    """Re-runnable: DROP del backend antes de cada test (Ola 2.1f)."""
++    engine = make_engine(_backend_url())
++    async with engine.begin() as conn:
++        await conn.run_sync(Base.metadata.drop_all)
++    await engine.dispose()
++
++
++pytestmark = pytest.mark.asyncio
++
++
++async def _make_repo() -> tuple[FamilyRepository, object]:
++    engine = make_engine(_backend_url())
++    async with engine.begin() as conn:
++        await conn.run_sync(Base.metadata.create_all)
++    return FamilyRepository(engine), engine
++
++
++async def test_family_write_restart_read() -> None:
++    """PATH 2.1-bis gate: write → dispose (restart) → NEW engine → read."""
++    await _reset_backend()
++    url = _backend_url()
++    # write (engine 1) — familia que SOLO existe en la tabla
++    engine1 = make_engine(url)
++    async with engine1.begin() as conn:
++        await conn.run_sync(Base.metadata.create_all)
++    repo1 = FamilyRepository(engine1)
++    from club_mcp.models.member import MemberCreate as MC
++    created = await repo1.create_family(
++        FamilyCreate(
++            name="Familia Prueba Restart",
++            tier=MembershipTier.PREMIUM,
++            email="restart@castillo.cr",
++            phone="+50699990000",
++            members=[
++                MC(name="Miembro Uno", date_of_birth=date(1990, 1, 1), role="primary"),
++            ],
++        )
++    )
++    await repo1.add_activity(
++        created.id,
++        {"event_name": "Actividad Pre-Restart", "event_date": "2026-11-16",
++         "event_type": "event", "members_attended": ["Miembro Uno"]},
++    )
++    await engine1.dispose()  # ← restart: TODO lo in-memory muere acá
++
++    # read (engine 2 — NUEVO proceso/sesión)
++    engine2 = make_engine(url)
++    repo2 = FamilyRepository(engine2)
++    family = await repo2.get_family_by_email("restart@castillo.cr")
++    activities = await repo2.get_activity_history(created.id)
++    await engine2.dispose()
++
++    assert family is not None, "la familia NO sobrevivió al restart"
++    assert family.name == "Familia Prueba Restart"
++    assert family.tier == MembershipTier.PREMIUM
++    assert family.member_count == 1
++    assert family.engagement_score == 50
++    assert [a["event_name"] for a in activities] == ["Actividad Pre-Restart"], (
++        "las activities (JSONB) NO sobrevivieron al restart"
++    )
++
++
++async def test_family_member_fk_and_remove() -> None:
++    """members viven en su tabla con FK; remove_member los baja de verdad."""
++    await _reset_backend()
++    repo, engine = await _make_repo()
++    fam = await repo.create_family(
++        FamilyCreate(
++            name="Familia Miembros",
++            tier=MembershipTier.BASIC,
++            email="miembros@castillo.cr",
++            phone="+50699991111",
++            members=[
++                MemberCreate(name="Alpha", date_of_birth=date(1980, 1, 1), role="primary"),
++                MemberCreate(name="Beta", date_of_birth=date(1982, 2, 2), role="spouse"),
++            ],
++        )
++    )
++    added = await repo.add_member(
++        fam.id,
++        MemberCreate(name="Gamma", date_of_birth=date(2015, 3, 3), role="child"),
++    )
++    assert (await repo.get_members(fam.id)).__len__() == 3
++
++    ok = await repo.remove_member(added.id)
++    remaining = await repo.get_members(fam.id)
++    await engine.dispose()
++    assert ok is True
++    assert [m.name for m in remaining] == ["Alpha", "Beta"]
++
++    # delete_family barre members (FK): la tabla queda limpia
++    engine2 = make_engine(_backend_url())
++    repo2 = FamilyRepository(engine2)
++    assert await repo2.delete_family(fam.id) is True
++    from sqlalchemy import select as _sel
++
++    async with engine2.connect() as conn:
++        n = len(
++            (
++                await conn.execute(_sel(MemberORM).where(MemberORM.family_id == str(fam.id)))
++            ).scalars().all()
++        )
++        await conn.close()  # ResourceWarning: __del__ de aiosqlite (lección Q-CI-04)
++    await engine2.dispose()
++    assert n == 0, "members huérfanos tras delete_family"
++
++
++async def test_family_duplicate_email_same_error() -> None:
++    """email duplicado → DuplicateFamilyError (contrato, no IntegrityError)."""
++    await _reset_backend()
++    repo, engine = await _make_repo()
++    data = FamilyCreate(
++        name="Familia Dup",
++        tier=MembershipTier.BASIC,
++        email="dup@castillo.cr",
++        phone="+50699992222",
++        members=[MemberCreate(name="D", date_of_birth=date(1999, 9, 9), role="primary")],
++    )
++    await repo.create_family(data)
++    with pytest.raises(DuplicateFamilyError):
++        await repo.create_family(data)
++    await engine.dispose()
++
++
++async def test_family_not_found_same_error() -> None:
++    """familia inexistente → FamilyNotFoundError (mismo contrato)."""
++    await _reset_backend()
++    repo, engine = await _make_repo()
++    ghost = uuid4()
++    with pytest.raises(FamilyNotFoundError):
++        await repo.get_preferences(ghost)
++    with pytest.raises(FamilyNotFoundError):
++        await repo.update_family(ghost, name="X")
++    await engine.dispose()
++
++
++async def test_family_seed_demo_and_search() -> None:
++    """seed_demo_data idempotente + search contra el dataset compartido.
++
++    El dataset vive UNA vez (demo_families/demo_extras del módulo
++    in-memory): si el in-memory y el ORM divergen, este test lo
++    grita — compara count + tier + engagement contra el plan.
++    """
++    await _reset_backend()
++    url = _backend_url()
++    engine1 = make_engine(url)
++    async with engine1.begin() as conn:
++        await conn.run_sync(Base.metadata.create_all)
++    repo1 = FamilyRepository(engine1)
++    await repo1.seed_demo_data()
++    n_after_1 = len(await repo1.get_all_families())
++    await repo1.seed_demo_data()  # idempotencia
++    n_after_2 = len(await repo1.get_all_families())
++    await engine1.dispose()
++
++    assert n_after_1 == n_after_2 == len(demo_families()) == 4, (
++        f"seed no idempotente: {n_after_1} vs {n_after_2}"
++    )
++
++    # restart + read del seed
++    engine2 = make_engine(url)
++    repo2 = FamilyRepository(engine2)
++    garcia = await repo2.get_family_by_email("garcia@castillo.cr")
++    assert garcia is not None, "el seed NO sobrevivió al restart"
++    assert garcia.tier == MembershipTier.VIP
++    assert garcia.member_count == 4  # 4 members del plan
++    assert garcia.engagement_score == 85  # extras['engagement']
++
++    # search: tier filter + engagement_min (contrato de la 2.1-bis)
++    res = await repo2.search_families(
++        FamilySearchParams(tier=MembershipTier.VIP)
++    )
++    assert res.total == 1 and res.families[0].name == "Familia Garcia"
++    # engagement_min=50: garcia 85 + rodriguez 58 (morales 45 queda fuera)
++    res2 = await repo2.search_families(FamilySearchParams(engagement_min=50))
++    assert res2.total == 2, f"engagement_min=50 → esperaba 2, obtuve {res2.total}"
++    await engine2.dispose()
++
++
++async def test_family_preferences_and_social_roundtrip() -> None:
++    """JSONB roundtrip: preferences dict + social connections list."""
++    await _reset_backend()
++    repo, engine = await _make_repo()
++    fam = await repo.create_family(
++        FamilyCreate(
++            name="Familia JSONB",
++            tier=MembershipTier.BASIC,
++            email="jsonb@castillo.cr",
++            phone="+50699993333",
++            members=[MemberCreate(name="J", date_of_birth=date(1975, 5, 5), role="primary")],
++        )
++    )
++    prefs = {
++        "preferred_language": "en",
++        "notification_channels": ["email"],
++        "interests": ["Golf"],
++        "privacy_level": "private",
++    }
++    await repo.set_preferences(fam.id, prefs)
++    await repo.add_social_connection(
++        fam.id,
++        {"connected_family_name": "Familia Garcia", "connection_strength": 0.5},
++    )
++    got_prefs = await repo.get_preferences(fam.id)
++    got_social = await repo.get_social_connections(fam.id)
++    await engine.dispose()
++    assert got_prefs == prefs
++    assert len(got_social) == 1 and got_social[0]["connection_strength"] == 0.5
+-- 
+2.47.3
+

@@ -1,0 +1,115 @@
+From cd062a47f6888a144f49cb98e10c99a5834b5ce3 Mon Sep 17 00:00:00 2001
+From: Z User <z@container>
+Date: Thu, 12 Nov 2026 16:32:35 +0000
+Subject: =?UTF-8?q?feat(G12.1-llm):=20Protocol=20ClaudeServiceLike=203?=
+ =?UTF-8?q?=E2=86=927=20m=C3=A9todos=20+=20builder=20tipado?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+El árbol (v3) ya traía el Protocol con 3 métodos — medición sobre el
+árbol REAL: mypy 735 = baseline exacto (los +2 eran falso positivo de
+una reconstrucción sandbox desactualizada). Esto COMPLETA el contrato:
+
+- Protocol 3→7 métodos públicos (unión: los 4 delegados vía
+  __getattr__ ahora son visibles para mypy a través del Protocol)
+- builder build_resilient_claude_service → ClaudeServiceLike
+  (TYPE_CHECKING, sin ciclo) · ruff I001/UP037/TC001 clean
+- verificado: ruff 1292 = baseline · mypy 735 = baseline · 9/9 ai
+---
+ .../backend/src/club_mcp/ai/claude_service.py | 31 +++++++++++++++++++
+ .../backend/src/club_mcp/ai/resilience.py     | 16 ++++++++--
+ 2 files changed, 44 insertions(+), 3 deletions(-)
+
+diff --git a/club-platform-castillo_country_club/backend/src/club_mcp/ai/claude_service.py b/club-platform-castillo_country_club/backend/src/club_mcp/ai/claude_service.py
+index ad4d948..9c36531 100755
+--- a/club-platform-castillo_country_club/backend/src/club_mcp/ai/claude_service.py
++++ b/club-platform-castillo_country_club/backend/src/club_mcp/ai/claude_service.py
+@@ -35,6 +35,13 @@ class ClaudeServiceLike(Protocol):
+     ResilientClaudeService (proxy con la misma interfaz). Tipar contra
+     este Protocol — y no contra la clase concreta — es lo que permite
+     sustituir la implementación sin tocar consumidores NI mypy.
++
++    G12.1: los 7 métodos públicos de ClaudeService — 3 con resiliencia
++    implementada en el proxy (chat/generate/analyze_satisfaction
++    según la v3) + generate_json (resiliente desde G12) + los 3
++    específicos que el proxy delega vía __getattr__. El Protocol
++    documenta la UNIÓN: el contrato que todo consumidor puede usar
++    sin saber si hay resiliencia debajo.
+     """
+ 
+     async def chat(
+@@ -58,6 +65,30 @@ class ClaudeServiceLike(Protocol):
+         surveys: list[dict[str, Any]],
+     ) -> dict[str, Any]: ...
+ 
++    async def generate_json(
++        self,
++        system_prompt: str,
++        user_prompt: str,
++        max_tokens: int = 2048,
++        fallback: Any = None,
++    ) -> dict[str, Any]: ...
++
++    async def generate_narrative_report(
++        self,
++        kpis: dict[str, Any],
++        audience: str = "board",
++    ) -> str: ...
++
++    async def assist_comment(
++        self,
++        survey_ratings: dict[str, int],
++    ) -> str: ...
++
++    async def analyze_age_balance(
++        self,
++        distribution_data: dict[str, Any],
++    ) -> dict[str, Any]: ...
++
+ 
+ class ClaudeService:
+     """Async Claude API client for auxiliary club analysis."""
+diff --git a/club-platform-castillo_country_club/backend/src/club_mcp/ai/resilience.py b/club-platform-castillo_country_club/backend/src/club_mcp/ai/resilience.py
+index 6169e25..f9a895e 100644
+--- a/club-platform-castillo_country_club/backend/src/club_mcp/ai/resilience.py
++++ b/club-platform-castillo_country_club/backend/src/club_mcp/ai/resilience.py
+@@ -35,13 +35,17 @@ import json
+ import logging
+ import random
+ import time
+-from typing import Any
++from typing import TYPE_CHECKING, Any
+ 
+ import httpx
+ 
+ from club_mcp.config.settings import get_settings
+ 
+ 
++if TYPE_CHECKING:
++    from club_mcp.ai.claude_service import ClaudeServiceLike
++
++
+ logger = logging.getLogger(__name__)
+ 
+ 
+@@ -456,8 +460,14 @@ class ResilientClaudeService:
+ 
+ def build_resilient_claude_service(
+     inner: Any, *, use_fallback: bool = True
+-) -> ResilientClaudeService:
+-    """Factory usada por bootstrap.py (y tests)."""
++) -> ClaudeServiceLike:
++    """Factory usada por bootstrap.py (y tests).
++
++    G12.1: tipada contra el Protocol (unión de los 7 métodos) — el
++    consumidor declara la dependencia contra el contrato, no contra
++    la clase proxy. El proxy sigue delegando los 3 específicos vía
++    __getattr__ (visible para mypy a través del Protocol).
++    """
+     return ResilientClaudeService(
+         inner=inner,
+         breaker=CircuitBreaker(name="claude"),
+-- 
+2.47.3
+

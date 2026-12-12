@@ -1,0 +1,362 @@
+From 649cf2a425cadb755eff38223c1c7c1e9e03499f Mon Sep 17 00:00:00 2001
+From: Castillo AI <ai@castillo.cr>
+Date: Mon, 23 Nov 2026 02:56:43 +0000
+Subject: [PATCH] =?UTF-8?q?refactor(Ola2.1-decimoctava-pre):=20contrato=20?=
+ =?UTF-8?q?RAG=20p=C3=BAblico=20del=20repo=20=E2=80=94=207=20t=C3=BAneles?=
+ =?UTF-8?q?=20agente=20self.repo.rag.*=20(2=20bloques=20ChromaDB=20duplica?=
+ =?UTF-8?q?dos=20absorbidos)=20+=202=20auto-t=C3=BAneles=20repo=20+=20Q-SE?=
+ =?UTF-8?q?C-04=20cierre=20(defaults=20admin=E2=86=92socio=20=C3=972)=20+?=
+ =?UTF-8?q?=20bootstrap=20=5Frag=5Fservice=E2=86=92rag=5Fservice=5Fready?=
+ =?UTF-8?q?=20(0055=20=C2=B7=200=20cambio=20de=20comportamiento=20=C2=B7?=
+ =?UTF-8?q?=20pytest=2048/48=20=C2=B7=20mypy=20719=20=3D=20baseline=20?=
+ =?UTF-8?q?=C2=B7=20ruff=201189=20BAJA=207=20=C2=B7=20AST=2015=E2=86=9219?=
+ =?UTF-8?q?=20p=C3=BAblicos=200=20remociones)?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ .../agents/document_intelligence_agent.py     |  55 ++------
+ .../backend/src/club_mcp/bootstrap.py         |   5 +-
+ .../document_intelligence_repo.py             | 119 +++++++++++++++++-
+ .../backend/src/club_mcp/rag/rag_service.py   |   5 +
+ .../backend/src/club_mcp/rag/vectorstore.py   |  25 +++-
+ 5 files changed, 159 insertions(+), 50 deletions(-)
+
+diff --git a/club-platform-castillo_country_club/backend/src/club_mcp/agents/document_intelligence_agent.py b/club-platform-castillo_country_club/backend/src/club_mcp/agents/document_intelligence_agent.py
+index 769a903..c091ccf 100644
+--- a/club-platform-castillo_country_club/backend/src/club_mcp/agents/document_intelligence_agent.py
++++ b/club-platform-castillo_country_club/backend/src/club_mcp/agents/document_intelligence_agent.py
+@@ -171,8 +171,8 @@ class DocumentIntelligenceAgent(BaseAgent):
+             }
+ 
+         try:
+-            # Use hybrid search directly
+-            candidates = await self.repo.rag.search_engine.search(
++            # 0055: hybrid search via repo contract (was self.repo.rag.* tunnel).
++            candidates = await self.repo.search_chunks(
+                 query=query,
+                 # Q-SEC-04: rol del caller (router lo inyecta del JWT);
+                 # socio default = least privilege sin caller conocido.
+@@ -181,10 +181,6 @@ class DocumentIntelligenceAgent(BaseAgent):
+                 category=category_filter or None,
+                 document_type=document_type_filter or None,
+             )
+-            # b0v: la búsqueda híbrida devuelve content="" — poblar desde
+-            # el vectorstore, igual que RAGService.search_documents hace
+-            # internamente (sin esto el caller recibía fragments vacíos).
+-            candidates = self.repo.rag.populate_content(candidates)
+ 
+             if not candidates:
+                 return {
+@@ -464,24 +460,9 @@ class DocumentIntelligenceAgent(BaseAgent):
+             "status": "published",
+         })
+ 
+-        # Update ChromaDB metadata
+-        try:
+-            from club_mcp.rag.vectorstore import ACCESS_HIERARCHY
+-
+-            chunks = self.repo.rag.vectorstore._collection.get(
+-                where={"document_id": doc_id},
+-            )
+-            if chunks.get("ids"):
+-                updated_metas = []
+-                for meta in chunks["metadatas"]:
+-                    meta["access_level"] = ACCESS_HIERARCHY.get(access_level, 1)
+-                    updated_metas.append(meta)
+-                self.repo.rag.vectorstore.update(
+-                    ids=chunks["ids"],
+-                    metadatas=updated_metas,
+-                )
+-        except Exception as exc:
+-            logger.warning("[document_intelligence] ChromaDB metadata update failed: %s", exc)
++        # 0055: propagate access level to RAG chunk metadata via repo
++        # contract (was the duplicated ChromaDB tunnel block).
++        self.repo.update_access_metadata(document_id=doc_id, access_level=access_level)
+ 
+         logger.info("[document_intelligence] Document approved: %s (%s)", file_name, doc_id)
+ 
+@@ -575,8 +556,10 @@ class DocumentIntelligenceAgent(BaseAgent):
+         user_role: str = "socio",
+     ) -> dict[str, Any]:
+         """Genera el reporte tras aprobación HITL usando RAG."""
+-        # Use RAG to get relevant content
+-        rag_response = await self.repo.rag.query_rag(
++        # 0055: RAG conversational response via repo contract (was
++        # self.repo.rag.query_rag tunnel) — the report needs sources and
++        # answer separately, so the raw RAGResponse object is returned.
++        rag_response = await self.repo.query_knowledge_rag(
+             question=f"Genera un reporte sobre: {topic}",
+             # Q-SEC-04: HITL executor — corre tras aprobación; el rol
+             # del caller original se reinyecta desde la capa HTTP.
+@@ -780,23 +763,9 @@ class DocumentIntelligenceAgent(BaseAgent):
+                 "message": f"Documento {document_id} no encontrado.",
+             }
+ 
+-        # Update ChromaDB metadata
+-        try:
+-            from club_mcp.rag.vectorstore import ACCESS_HIERARCHY
+-            chunks = self.repo.rag.vectorstore._collection.get(
+-                where={"document_id": document_id},
+-            )
+-            if chunks.get("ids"):
+-                updated_metas = []
+-                for meta in chunks["metadatas"]:
+-                    meta["access_level"] = ACCESS_HIERARCHY.get(new_access_level, 1)
+-                    updated_metas.append(meta)
+-                self.repo.rag.vectorstore.update(
+-                    ids=chunks["ids"],
+-                    metadatas=updated_metas,
+-                )
+-        except Exception as exc:
+-            logger.warning("[document_intelligence] ChromaDB access update failed: %s", exc)
++        # 0055: propagate the new access level to RAG chunk metadata via
++        # repo contract (was the duplicated ChromaDB tunnel block).
++        self.repo.update_access_metadata(document_id=document_id, access_level=new_access_level)
+ 
+         logger.info("[document_intelligence] Access changed: %s → %s", doc.file_name, new_access_level)
+ 
+diff --git a/club-platform-castillo_country_club/backend/src/club_mcp/bootstrap.py b/club-platform-castillo_country_club/backend/src/club_mcp/bootstrap.py
+index d58af70..fb26e7f 100755
+--- a/club-platform-castillo_country_club/backend/src/club_mcp/bootstrap.py
++++ b/club-platform-castillo_country_club/backend/src/club_mcp/bootstrap.py
+@@ -374,7 +374,10 @@ def build_runtime() -> Runtime:
+ 
+     # rag_service comes from the document repo (single CommunicationAgent, W-2b)
+     doc_repo = repo_for("document_intelligence_repo")
+-    rag_service = getattr(doc_repo, "_rag_service", None)
++    # 0055: public contract — same semantics as the old
++    # getattr(doc_repo, "_rag_service", None): None WITHOUT triggering
++    # the lazy RAG build (loading bge-m3 at bootstrap is a behavior change).
++    rag_service = doc_repo.rag_service_ready
+ 
+     agents: list[BaseAgent] = []
+     for module_name in _AGENT_MODULES:
+diff --git a/club-platform-castillo_country_club/backend/src/club_mcp/db/repositories/document_intelligence_repo.py b/club-platform-castillo_country_club/backend/src/club_mcp/db/repositories/document_intelligence_repo.py
+index 69d9c53..14d0c62 100644
+--- a/club-platform-castillo_country_club/backend/src/club_mcp/db/repositories/document_intelligence_repo.py
++++ b/club-platform-castillo_country_club/backend/src/club_mcp/db/repositories/document_intelligence_repo.py
+@@ -65,6 +65,18 @@ class DocumentIntelligenceRepository:
+             self._rag_service = self._build_rag_service()
+         return self._rag_service
+ 
++    @property
++    def rag_service_ready(self) -> Any:
++        """
++        RAG service if ALREADY built, else None (0055, W-2b).
++
++        Bootstrap needs the instance WITHOUT triggering the lazy build
++        (loading bge-m3 at bootstrap is a behavior change). Same semantics
++        as the old getattr(doc_repo, "_rag_service", None), but as public
++        contract: a 2.2 pgvector repo exposes the same property.
++        """
++        return self._rag_service
++
+     def _build_rag_service(self) -> Any:
+         """Build and connect all RAG components."""
+         from club_mcp.rag.embeddings import EmbeddingService
+@@ -174,6 +186,94 @@ class DocumentIntelligenceRepository:
+         logger.info("[doc_repo] Document deleted: %s", doc_id)
+         return True
+ 
++    # ══════════════════════════════════════════════════════
++    # RAG CONTRACT (0055) — public delegation, no tunneling
++    #
++    # Pre-contrato (patrón 0039/0042): el agente atraviesaba
++    # self.repo.rag.* en 7 sitios (incl. _collection.get ×2 y
++    # vectorstore.update ×2) y el propio repo se auto-tunelaba
++    # ×2. El repo ORM de la Ola 2.1-decimoctava no tendrá .rag
++    # con esa forma: la superficie RAG del agente pasa a ser
++    # ESTOS métodos. Cero cambio de comportamiento: cada
++    # método delega exactamente en lo que el túnel hacía.
++    # ══════════════════════════════════════════════════════
++
++    async def search_chunks(
++        self,
++        query: str,
++        user_role: str = "socio",
++        top_k: int = 20,
++        category: str | None = None,
++        document_type: str | None = None,
++    ) -> list[Any]:
++        """
++        Hybrid search over chunks (BM25 + vector + RRF) with populated content.
++
++        Exactly what query_documents' tunnel did: search_engine.search +
++        populate_content (content="" from hybrid search is filled from
++        the vectorstore — b0v). Q-SEC-04: least privilege default.
++        """
++        candidates = await self.rag.search_engine.search(
++            query=query,
++            user_role=user_role,
++            top_k=top_k,
++            category=category,
++            document_type=document_type,
++        )
++        populated: list[Any] = self.rag.populate_content(candidates)
++        return populated
++
++    def update_access_metadata(
++        self,
++        document_id: str,
++        access_level: str,
++    ) -> None:
++        """
++        Propagate an access-level change to the RAG chunks' metadata.
++
++        Exactly what the HITL executors' duplicated ChromaDB block did
++        (execute_ingest_document + execute_document_access_change —
++        absorbed once): fetch chunks by document_id, rewrite
++        access_level, update. Sits on vectorstore public API only.
++        Failure is logged and swallowed (best-effort, as before).
++        """
++        from club_mcp.rag.vectorstore import ACCESS_HIERARCHY
++
++        try:
++            chunks = self.rag.vectorstore.get_chunks_by_document(document_id)
++            if chunks.get("ids"):
++                updated_metas: list[dict[str, Any]] = []
++                for meta in chunks["metadatas"]:
++                    meta["access_level"] = ACCESS_HIERARCHY.get(access_level, 1)
++                    updated_metas.append(meta)
++                self.rag.vectorstore.update(
++                    ids=chunks["ids"],
++                    metadatas=updated_metas,
++                )
++        except Exception as exc:
++            logger.warning("[doc_repo] RAG access metadata update failed for '%s': %s", document_id, exc)
++
++    async def query_knowledge_rag(
++        self,
++        question: str,
++        user_role: str = "socio",
++        conversation_id: str | None = None,
++        max_sources: int = 5,
++    ) -> Any:
++        """
++        Raw RAGResponse from the conversational pipeline.
++
++        execute_knowledge_report needs sources + answer separately
++        (dict-typed query_knowledge loses the response object).
++        Q-SEC-04: least privilege default.
++        """
++        return await self.rag.query_rag(
++            question=question,
++            user_role=user_role,
++            conversation_id=conversation_id,
++            max_sources=max_sources,
++        )
++
+     # ══════════════════════════════════════════════════════
+     # RAG DELEGATION
+     # ══════════════════════════════════════════════════════
+@@ -181,7 +281,12 @@ class DocumentIntelligenceRepository:
+     async def search_documents_rag(
+         self,
+         query: str,
+-        user_role: str = "admin",
++        # Q-SEC-04 (Ola 1.2 · cierre 0055): least privilege — el default
++        # del repo pasa de "admin" a "socio". El default anterior solo era
++        # seguro si TODOS los callers pasaban rol explícito; un caller que
++        # olvidara el parámetro obtenía acceso admin. La capa agente ya
++        # endureció en Ola 1.2; este es el residuo del repo.
++        user_role: str = "socio",
+         document_types: list[str] | None = None,
+         category: str | None = None,
+         limit: int = 24,
+@@ -206,7 +311,9 @@ class DocumentIntelligenceRepository:
+     async def query_knowledge(
+         self,
+         question: str,
+-        user_role: str = "admin",
++        # Q-SEC-04 (Ola 1.2 · cierre 0055): mismo least-privilege que
++        # search_documents_rag — el default del repo es socio.
++        user_role: str = "socio",
+         conversation_id: str | None = None,
+         max_sources: int = 5,
+     ) -> dict[str, Any]:
+@@ -326,8 +433,8 @@ class DocumentIntelligenceRepository:
+         # ValueError "Cannot embed empty query"; search_similar never worked).
+         source_text: str | None = None
+         try:
+-            fetched = self.rag.vectorstore._collection.get(
+-                where={"document_id": document_id},
++            fetched = self.rag.vectorstore.get_chunks_by_document(
++                document_id=document_id,
+                 limit=1,
+                 include=["documents"],
+             )
+@@ -361,7 +468,9 @@ class DocumentIntelligenceRepository:
+             }
+ 
+         # Use the source document's embedding to find similar
+-        source_embedding = self.rag._embeddings.embed_query(
++        # (0055: RAGService._embeddings via the public property —
++        # the pgvector swap of 2.2 replaces these internals in ONE file.)
++        source_embedding = self.rag.embeddings.embed_query(
+             source_text[:500]
+         )
+ 
+diff --git a/club-platform-castillo_country_club/backend/src/club_mcp/rag/rag_service.py b/club-platform-castillo_country_club/backend/src/club_mcp/rag/rag_service.py
+index 6a43e5b..f4a992c 100644
+--- a/club-platform-castillo_country_club/backend/src/club_mcp/rag/rag_service.py
++++ b/club-platform-castillo_country_club/backend/src/club_mcp/rag/rag_service.py
+@@ -736,6 +736,11 @@ Responde basándote EXCLUSIVAMENTE en el contexto documental proporcionado. Cita
+         """Access vector store (for stats, etc.)."""
+         return self._vectorstore
+ 
++    @property
++    def embeddings(self) -> EmbeddingService:
++        """Access embeddings (0055 — for similar-doc search, etc.)."""
++        return self._embeddings
++
+     @property
+     def search_engine(self) -> HybridSearchEngine:
+         """Access search engine (for index management)."""
+diff --git a/club-platform-castillo_country_club/backend/src/club_mcp/rag/vectorstore.py b/club-platform-castillo_country_club/backend/src/club_mcp/rag/vectorstore.py
+index f45106c..e9a0d00 100644
+--- a/club-platform-castillo_country_club/backend/src/club_mcp/rag/vectorstore.py
++++ b/club-platform-castillo_country_club/backend/src/club_mcp/rag/vectorstore.py
+@@ -16,7 +16,7 @@ Usage:
+ from __future__ import annotations
+ 
+ import logging
+-from typing import Any
++from typing import Any, cast
+ 
+ logger = logging.getLogger(__name__)
+ 
+@@ -218,6 +218,29 @@ class ChromaVectorStore:
+         if ids:
+             self._collection.delete(ids=ids)
+ 
++    def get_chunks_by_document(
++        self,
++        document_id: str,
++        limit: int | None = None,
++        include: list[str] | None = None,
++    ) -> dict[str, Any]:
++        """
++        Raw chunks of a document by metadata (0055 public API).
++
++        Returns the store's native get() payload (ids/documents/metadatas).
++        Consumed by DocumentIntelligenceRepository.search_similar_rag
++        (source-chunk fetch) and update_access_metadata (rewrite). A
++        pgvector store exposes the same shape — ids may be str there.
++        """
++        kwargs: dict[str, Any] = {"where": {"document_id": document_id}}
++        if limit is not None:
++            kwargs["limit"] = limit
++        if include is not None:
++            kwargs["include"] = include
++        # chromadb tipa get() como GetResult (TypedDict): mismas llaves,
++        # pero mypy no acepta la equivalencia implícita — cast documentado.
++        return cast(dict[str, Any], self._collection.get(**kwargs))
++
+     # ── Access control helpers ────────────────────────────
+ 
+     def query_with_access(
+-- 
+2.47.3
+

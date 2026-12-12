@@ -1,0 +1,162 @@
+From a1c92c87c838d4b15a1b7b8739a51de8b0d12533 Mon Sep 17 00:00:00 2001
+From: Castillo AI <ai@castillo.cr>
+Date: Fri, 20 Nov 2026 22:10:26 +0000
+Subject: [PATCH] =?UTF-8?q?refactor(Ola2.1-decima-tercera-pre):=20contrato?=
+ =?UTF-8?q?=20age=5Fgroup=20=E2=80=94=20agente=20desacoplado=20de=20privad?=
+ =?UTF-8?q?os=20(3=20p=C3=BAblicos=20observables=20=C2=B7=20output=20byte?=
+ =?UTF-8?q?=20a=20byte)?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Regla §3.2.7 + hallazgo §5.3 (guía G24): el agente age_group
+tocaba 6 privados del repo (acoplamiento a la implementación,
+no contrato) — refactor ANTES de la decimotercera vertical.
+
+REPO (age_group_repo.py) — 3 públicos nuevos (contrato
+observable · lecturas):
+  · get_distribution() → list[AgeGroupDistribution] — delega en
+    _compute_distribution (cero lógica duplicada)
+  · get_activity_enrollment(activity_id) → list[dict] — copia
+    superficial del _enrollment por actividad ([] si no hay)
+  · get_monthly_snapshots() → dict — copia superficial del
+    month -> {age_group: metrics}
+
+AGENTE (age_group.py) — 6 sitios self.repo._* → públicos:
+  · age_group_list: _compute_distribution → get_distribution
+  · age_group_get_activities: _enrollment.get → get_activity_enrollment
+  · age_group_get_demographics: _compute_distribution → get_distribution
+  · age_group_get_participation: _monthly_snapshots ×3 → get_monthly_snapshots (1 await, snapshot local)
+
+SIN TOCAR: tests (26 intactos — el fixture siembra _member_counts/
+_family_counts sobre el repo in-memory igual) · modelos · otros
+agentes (sports_recreation tiene 27 sitios — SU propia refactora,
+no aquí) · server · bootstrap.
+
+GATES (sandbox bajo el lock del CI · uv sync --frozen --extra dev):
+  · pytest 908/908 (0 tests ajustados)
+  · CONTRATO BYTE A BYTE: los 4 métodos con output JSON idéntico
+    pre/post refactor (3288 bytes · mismo seed demo · cmp == 0)
+  · ruff global 1265 = baseline pristine a4f105c (0 deuda nueva)
+  · mypy global 704 ≤ 733 (estable = baseline)
+  · smoke B0 VERDE (19 agentes · 207 tools · RBAC 207/207)
+  · dry-run git am sobre a4f105c pristine
+
+Con esto la decimotercera vertical (age_group → ORM) queda como
+drop-in: el contrato observable del agente YA no depende de los
+internos del repo — el repo ORM solo tiene que implementar los
+3 públicos + los 15 existentes (AST contrato 18/18).
+---
+ .../backend/src/club_mcp/agents/age_group.py  | 15 +++++---
+ .../db/repositories/age_group_repo.py         | 38 +++++++++++++++++++
+ 2 files changed, 47 insertions(+), 6 deletions(-)
+
+diff --git a/club-platform-castillo_country_club/backend/src/club_mcp/agents/age_group.py b/club-platform-castillo_country_club/backend/src/club_mcp/agents/age_group.py
+index 9707451..8eb5d37 100644
+--- a/club-platform-castillo_country_club/backend/src/club_mcp/agents/age_group.py
++++ b/club-platform-castillo_country_club/backend/src/club_mcp/agents/age_group.py
+@@ -70,7 +70,7 @@ class AgeGroupAgent(BaseAgent):
+         """List all age groups with member counts, activity counts,
+         and balance status."""
+         groups = await self.repo.list_age_groups()
+-        distribution = self.repo._compute_distribution()
++        distribution = await self.repo.get_distribution()
+         total_members = sum(g.member_count for g in groups)
+         total_activities = sum(g.activity_count for g in groups)
+ 
+@@ -141,7 +141,9 @@ class AgeGroupAgent(BaseAgent):
+ 
+         enriched = []
+         for act in activities:
+-            enrollments = self.repo._enrollment.get(act.id, [])
++            enrollments = await self.repo.get_activity_enrollment(
++                act.id
++            )
+             active_enr = [
+                 e for e in enrollments if e["status"] == "active"
+             ]
+@@ -292,7 +294,7 @@ class AgeGroupAgent(BaseAgent):
+         demographics = await self.repo.get_demographics(
+             age_group
+         )
+-        distribution = self.repo._compute_distribution()
++        distribution = await self.repo.get_distribution()
+         total = sum(d.total_members for d in demographics)
+ 
+         balance_map = {
+@@ -402,19 +404,20 @@ class AgeGroupAgent(BaseAgent):
+             gm["enrolled"] += p.total_enrolled
+ 
+         # Compute trend per group from monthly snapshots
+-        sorted_m = sorted(self.repo._monthly_snapshots.keys())
++        snapshots = await self.repo.get_monthly_snapshots()
++        sorted_m = sorted(snapshots.keys())
+         group_trends: dict[str, str] = {}
+         if len(sorted_m) >= 2:
+             last2 = sorted_m[-2:]
+             for ag in AgeGroupCategory:
+                 gv = ag.value
+                 v1 = (
+-                    self.repo._monthly_snapshots[last2[0]]
++                    snapshots[last2[0]]
+                     .get(gv, {})
+                     .get("enrolled", 0)
+                 )
+                 v2 = (
+-                    self.repo._monthly_snapshots[last2[1]]
++                    snapshots[last2[1]]
+                     .get(gv, {})
+                     .get("enrolled", 0)
+                 )
+diff --git a/club-platform-castillo_country_club/backend/src/club_mcp/db/repositories/age_group_repo.py b/club-platform-castillo_country_club/backend/src/club_mcp/db/repositories/age_group_repo.py
+index 2754783..454ca0b 100644
+--- a/club-platform-castillo_country_club/backend/src/club_mcp/db/repositories/age_group_repo.py
++++ b/club-platform-castillo_country_club/backend/src/club_mcp/db/repositories/age_group_repo.py
+@@ -354,6 +354,44 @@ class AgeGroupRepository:
+ 
+     # ── Age Group Summaries (async) ────────────────────────
+ 
++    # ── Contract surface (refactor 0039: observable reads over
++    # privates — the agent consumes these instead of reaching into
++    # internals; outputs identical to the private state) ──────
++
++    async def get_distribution(
++        self,
++    ) -> list[AgeGroupDistribution]:
++        """Public demographic distribution with balance analysis.
++
++        Contract surface for the agent: exposes _compute_distribution
++        as an observable read. Returns the same list the internal
++        analytics use.
++        """
++        return self._compute_distribution()
++
++    async def get_activity_enrollment(
++        self, activity_id: str
++    ) -> list[dict[str, Any]]:
++        """Enrollment records for one activity (observable read).
++
++        Returns a shallow copy of the internal enrollment list for
++        the activity ([] when the activity has no enrollments).
++        """
++        return list(self._enrollment.get(activity_id, []))
++
++    async def get_monthly_snapshots(
++        self,
++    ) -> dict[str, dict[str, Any]]:
++        """Monthly snapshots by group (observable read).
++
++        Returns a shallow copy of the internal monthly snapshots
++        mapping month -> {age_group: metrics}.
++        """
++        return {
++            month: dict(snap)
++            for month, snap in self._monthly_snapshots.items()
++        }
++
+     async def get_age_group_summary(
+         self, age_group: str
+     ) -> AgeGroupSummary | None:
+-- 
+2.47.3
+

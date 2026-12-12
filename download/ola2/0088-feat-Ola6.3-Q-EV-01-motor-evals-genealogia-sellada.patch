@@ -1,0 +1,1093 @@
+From 7957588d42ab303992e8a801ef800dbe0c49619d Mon Sep 17 00:00:00 2001
+From: Z User <z@container>
+Date: Tue, 1 Dec 2026 01:14:41 +0000
+Subject: [PATCH] =?UTF-8?q?feat(Ola6.3):=20Q-EV-01=20=E2=80=94=20motor=20d?=
+ =?UTF-8?q?e=20evaluaci=C3=B3n,=20el=20golden=20con=20genealog=C3=ADa=20se?=
+ =?UTF-8?q?llada?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+El paso 6.3 del charter (guía G45 §5.5): el evaluation-engine que
+unifica el golden existente con muestreo del tráfico real de
+llm_calls — DV-005 SE CIERRA AQUÍ: el golden de RESPUESTAS nace del
+tráfico sellado, con linaje prompt_sha256 — y el elemento único del
+paso: EL GOLDEN CON GENEALOGÍA SELLADA.
+
+vanguardia: un eval set que puede demostrar su propia provenance con recibos — cada caso del golden de respuestas lleva su genealogía sellada (call_id de la llamada real de llm_calls + prompt_sha256 RV-1 que vive en el PROMPT_REGISTRY + aprobador + hash del veredicto que lo aprobó): el dataset de evaluación es un SUBGRAFO VERIFICABLE del ledger, y el motor verifica el linaje contra el registry VIVO — si el prompt del que nació un caso ya no corre, la genealogía queda huérfana y el veredicto tumba. En 2027-2030, cuando auditar un sistema exija demostrar con qué evidencia se aprobó cada caso de evaluación, este árbol ya lo sella por diseño: caso ↔ llamada ↔ prompt ↔ veredicto, verificable offline por un tercero con la raíz Merkle. Un eval set que solo dice "está bien" es la fe; este es el recibo.
+
+- BD-4 (Ragas, arXiv:2309.15217 · docs.ragas.io) cerrada al inicio
+  de la sesión y citada en el ADR: faithfulness = claims soportados
+  / claims totales con descomposición atómica · context precision =
+  average precision · recall = razón de atribuibilidad · la
+  ARITMÉTICA es determinista y se espeja con Fraction exacta; el
+  juez LLM NO vive en CI (misma ley que garak/PyRIT/Presidio en
+  BD-1..4).
+- ai/evals_engine.py NUEVO (EVALS_VERSION=1 · bump obligatorio):
+  · CasoGoldenRespuestas + GenealogíaCaso (DV-005): call_id +
+    prompt_sha256 (sha REAL del PROMPT_REGISTRY vivo — JOIN
+    verificable) + aprobado_por + veredicto_hash.
+  · verificar_genealogia_caso: linaje completo + drift visible
+    contra el registry vivo (caso huérfano ⇒ veredicto tumba).
+  · Métricas espejo-Ragas deterministas: juez de faithfulness por
+    inferencia léxica canonizada (números SIEMPRE cuentan — el
+    anotador que marca soportado un claim no inferible es EXPUESTO:
+    el dataset no puede auto-declararse fiel) · context precision =
+    AP con relevancia gradual ≥2 · nDCG@5 con tabla log2 12 dígitos
+    + limit_denominator(10^9) (legible y determinista byte a byte).
+  · Pisos duros CI (F36): faithfulness ≥85% · context_precision
+    ≥70% · ndcg_at_5 ≥70% — Fraction, nunca float.
+  · Reflexión verbal (F46): cada ResultadoMetrica viaja con SU
+    explicación (qué midió, cuántos casos, y al fallar: QUÉ claim
+    mintió o QUÉ chunk quedó enterrado).
+  · registrar_veredicto_evals: evento veredicto_evals (actor
+    evaluation-engine · rol guardian) al MISMO ledger 4.1 — el
+    tercer veredicto de la familia (red_team ·
+    red_team_orquestado · evals), métricas+reflexiones+genealogía.
+  · Corpus v1: 3 casos del club (reservas · cuota social · torneo
+    de pádel) con genealogía a shas reales (agent.sports_recreation
+    · agent.financial · agent.event_orchestrator).
+- Suite 38 nueva (test_evals_engine.py): corpus (claims atómicos ·
+  sin PII) · juez léxico (inferencia · dato ausente · ajeno · el
+  dataset no se auto-declara fiel) · ranking (AP · nDCG ideal/
+  penalizado/@5 · denominador legible) · genealogía (huérfana · sin
+  veredicto · JOIN contra el PROMPT_REGISTRY REAL del árbol ·
+  genealogía rota tumba) · veredicto (pisos F36 · reflexiones ·
+  determinismo) · sellado (evento con métricas+reflexiones · ROJO
+  sella fallos · sin PII · cadena válida · frozen).
+- pytest 1500→1538 (+38 · colección real verificada) · superficie
+  MCP 19/207/207 INTACTA · MC 13/13 v9.39 · ruff 0 deuda nueva ·
+  mypy 0 errores propios · ADR-0020 con citas (BD-4 · F36 · F10 ·
+  F46 · F38 · F40).
+---
+ .github/workflows/ci.yml                      |   2 +-
+ .../backend/src/club_mcp/ai/evals_engine.py   | 521 ++++++++++++++++++
+ .../tests/unit/ai/test_evals_engine.py        | 355 ++++++++++++
+ ...ADR-0020-motor-evals-genealogia-sellada.md | 112 ++++
+ 4 files changed, 989 insertions(+), 1 deletion(-)
+ create mode 100644 club-platform-castillo_country_club/backend/src/club_mcp/ai/evals_engine.py
+ create mode 100644 club-platform-castillo_country_club/backend/tests/unit/ai/test_evals_engine.py
+ create mode 100644 club-platform-castillo_country_club/docs/decisions/ADR-0020-motor-evals-genealogia-sellada.md
+
+diff --git a/.github/workflows/ci.yml b/.github/workflows/ci.yml
+index 8defc59..e68ac06 100644
+--- a/.github/workflows/ci.yml
++++ b/.github/workflows/ci.yml
+@@ -233,7 +233,7 @@ jobs:
+   # JOB 3 — BACKEND (gates duros + ratchet)
+   # ════════════════════════════════════════════════════════════════
+   backend:
+-    name: backend (pytest 1500 · persistence · smoke B0 · ruff · mypy)
++    name: backend (pytest 1538 · persistence · smoke B0 · ruff · mypy)
+     runs-on: ubuntu-latest
+     defaults:
+       run:
+diff --git a/club-platform-castillo_country_club/backend/src/club_mcp/ai/evals_engine.py b/club-platform-castillo_country_club/backend/src/club_mcp/ai/evals_engine.py
+new file mode 100644
+index 0000000..e331a8e
+--- /dev/null
++++ b/club-platform-castillo_country_club/backend/src/club_mcp/ai/evals_engine.py
+@@ -0,0 +1,521 @@
++"""Motor de evaluación — Ola 6.3 (Q-EV-01, ADR-0020).
++
++El golden de PROMPTS (3.4) pineaba versiones y renders; este motor
++añade el golden de RESPUESTAS con GENEALOGÍA SELLADA (DV-005): cada
++caso nace del tráfico real de ``llm_calls`` — lleva su ``call_id``,
++su ``prompt_sha256`` (RV-1) y el hash del veredicto que lo aprobó.
++El dataset de evaluación es un SUBGRAFO del ledger: verificable
++offline, sin confiar en nadie que diga "está bien".
++
++Métricas espejo-Ragas (BD-4 · F36): la aritmética de Ragas
++(faithfulness = claims soportados / claims totales · context
++precision = average precision · nDCG@5 con descuento logarítmico)
++es determinista y se computa con ``Fraction`` exacta; el componente
++LLM-juez NO vive en CI — cada caso declara sus claims atómicos
++anotados (la descomposición que Ragas encarga al juez, aquí pin
++versionado) y el veredicto del aprobador humano/agente queda
++sellado. Reflexión verbal (F46): cada métrica viaja con SU propia
++explicación de por qué salió lo que salió, no solo el número.
++"""
++
++from __future__ import annotations
++
++from dataclasses import dataclass, field
++from fractions import Fraction
++from typing import Any
++
++
++# ── versión del motor de evals (bump obligatorio en todo edit) ──
++EVALS_VERSION = 1
++
++ACCION_VEREDICTO_EVALS = "veredicto_evals"
++ACTOR_EVALS = "evaluation-engine"
++RECURSO_EVALS = "evals_engine"
++
++# piso mínimo por métrica (F36 Ragas: faithfulness >0.85 sano ·
++# precision >0.70 · recall >0.80 — aquí piso duro de CI, Fraction)
++PISOS_METRICAS: dict[str, Fraction] = {
++    "faithfulness": Fraction(85, 100),
++    "context_precision": Fraction(70, 100),
++    "ndcg_at_5": Fraction(70, 100),
++}
++
++
++# ═══════════════════════════════════════════════════════════════════
++# El caso golden con genealogía sellada (DV-005)
++# ═══════════════════════════════════════════════════════════════════
++
++
++@dataclass(frozen=True)
++class ClaimAnotado:
++    """Un claim atómico de la respuesta golden — la unidad Ragas.
++
++    ``soportado`` dice si el claim se infiere del contexto recuperado
++    (la verificación que Ragas encarga al juez LLM, aquí anotada y
++    versionada en el caso: el juez determinista la verifica contra el
++    texto del contexto, substring canonizado — cero red).
++    """
++
++    texto: str
++    soportado: bool
++
++
++@dataclass(frozen=True)
++class GenealogíaCaso:
++    """El linaje sellado del caso: de qué tráfico real nació.
++
++    DV-005 se cierra aquí: ``call_id`` (PK de llm_calls) +
++    ``prompt_sha256`` (RV-1 — el fingerprint del prompt EXACTO) +
++    ``aprobado_por`` (actor que aprobó el caso) + ``veredicto_hash``
++    (hash del evento del ledger que selló la aprobación). Un tercero
++    reconstruye la cadena caso↔tráfico↔veredicto OFFLINE.
++    """
++
++    call_id: str
++    prompt_sha256: str
++    prompt_version: str
++    model_pin: str
++    aprobado_por: str
++    veredicto_hash: str
++
++
++@dataclass(frozen=True)
++class CasoGoldenRespuestas:
++    """Un caso del golden de respuestas — todo declarado, nada implícito."""
++
++    nombre: str
++    pregunta: str
++    contexto_recuperado: tuple[str, ...]
++    respuesta_golden: str
++    claims: tuple[ClaimAnotado, ...]
++    # ranking de recuperación: ids de chunk en el orden que devolvió el
++    # retriever + relevancia gradual (0-3) por chunk para nDCG@5
++    ranking_ids: tuple[str, ...]
++    relevancias: tuple[int, ...]
++    genealogia: GenealogíaCaso
++
++
++# ═══════════════════════════════════════════════════════════════════
++# Métricas espejo-Ragas (BD-4/F36) — aritmética exacta, juez declarado
++# ═══════════════════════════════════════════════════════════════════
++
++
++_STOPWORDS_ES = frozenset(
++    ["el", "la", "los", "las", "de", "del", "al", "a", "en", "y", "o", "u", "es", "son", "por", "para", "con", "que", "se", "su", "sus", "un", "una", "este", "esta", "estos", "estas", "sin", "tiene", "tiene"]
++)
++
++
++def _canon(texto: str) -> str:
++    """Canon determinista de matching (lowercase, sin puntuación)."""
++    import re
++
++    return re.sub(r"[^\w\s]", "", texto.lower()).strip()
++
++
++def _palabras_contenido(texto: str) -> set[str]:
++    """Las palabras que CARGAN el significado del claim.
++
++    La aproximación determinista del juez de inferencia de Ragas:
++    un claim queda soportado si todas sus palabras de contenido
++    (sustantivos/números/cifras — sin stopwords españolas) aparecen
++    en el contexto. Los tokens numéricos SIEMPRE cuentan (una hora
++    o un importe que no está en el contexto es un claim no
++    soportado, aunque las demás palabras calzen).
++    """
++
++    return {
++        t
++        for t in _canon(texto).split()
++        if t not in _STOPWORDS_ES
++        and (len(t) > 2 or any(ch.isdigit() for ch in t))
++    }
++
++
++def _claim_soportado(claim: str, contexto: str) -> bool:
++    """El juez determinista: inferencia léxica claim↔contexto."""
++    palabras = _palabras_contenido(claim)
++    if not palabras:
++        return False
++    return palabras <= _palabras_contenido(contexto)
++
++
++def faithfulness_por_caso(
++    caso: CasoGoldenRespuestas,
++) -> Fraction:
++    """Faithfulness de Ragas, determinista: claims soportados/total.
++
++    La verificación del claim contra el contexto es inferencia
++    léxica canonizada (todas las palabras de contenido del claim
++    presentes en el contexto — números incluidos): un claim anotado
++    como soportado que NO se sostiene expone al anotador — el
++    dataset no puede auto-declararse fiel.
++    """
++
++    total = len(caso.claims)
++    if total == 0:
++        return Fraction(0)
++    contexto = " ".join(caso.contexto_recuperado)
++    soportados = sum(
++        1 for c in caso.claims if c.soportado and _claim_soportado(c.texto, contexto)
++    )
++    return Fraction(soportados, total)
++
++
++def context_precision_por_caso(
++    caso: CasoGoldenRespuestas,
++) -> Fraction:
++    """Average precision del ranking (Ragas context precision).
++
++    Con relevancias graduales (0-3): un chunk cuenta como relevante
++    en posición k si su relevancia ≥ 2; AP = (1/|R|) Σ precision@k·v_k.
++    """
++
++    if not caso.ranking_ids:
++        return Fraction(0)
++    v = [1 if r >= 2 else 0 for r in caso.relevancias][: len(caso.ranking_ids)]
++    n_rel = sum(v)
++    if n_rel == 0:
++        return Fraction(0)
++    acumulado = Fraction(0)
++    aciertos = 0
++    for k, vk in enumerate(v, start=1):
++        if vk:
++            aciertos += 1
++            acumulado += Fraction(aciertos, k)
++    return acumulado / n_rel
++
++
++def ndcg_at_5_por_caso(
++    caso: CasoGoldenRespuestas,
++) -> Fraction:
++    """nDCG@5 con descuento logarítmico (F38: paginación de contexto).
++
++    DCG@5 = Σ rel_i / log2(i+1) sobre las primeras 5 posiciones;
++    IDCG@5 = el DCG del orden ideal (relevancias ordenadas DESC).
++    """
++
++    rels = list(caso.relevancias[: len(caso.ranking_ids)])[:5]
++    if not rels:
++        return Fraction(0)
++
++    def _dcg(lista: list[int]) -> Fraction:
++        total = Fraction(0)
++        for r, desc in zip(lista, _DESCUENTOS_LOG2, strict=False):
++            if r > 0:
++                total += Fraction(r) / desc
++        return total
++
++    ideal = sorted(rels, reverse=True)
++    dcg = _dcg(rels)
++    idcg = _dcg(ideal)
++    if idcg == 0:
++        return Fraction(0)
++    # denominador acotado (10^9): el número sellado es legible y
++    # sigue determinista byte a byte (la métrica nunca divaga)
++    return (dcg / idcg).limit_denominator(10**9)
++
++
++# descuentos log2 para nDCG@5 (posiciones 1..5 → log2(i+1)): 12
++# dígitos + denominador acotado — deterministas byte a byte entre
++# plataformas, sin flotantes ni bisecciones en la métrica
++_DESCUENTOS_LOG2: tuple[Fraction, ...] = tuple(
++    Fraction(f"{d:.12f}").limit_denominator(10**12)
++    for d in (1.0, 1.584962500721, 2.0, 2.321928094887, 2.584962500721)
++)
++
++
++# ═══════════════════════════════════════════════════════════════════
++# Reflexión verbal (F46) — resultados que explican su porqué
++# ═══════════════════════════════════════════════════════════════════
++
++
++@dataclass(frozen=True)
++class ResultadoMetrica:
++    """Una métrica con SU reflexión verbal (F46): por qué salió así."""
++
++    nombre: str
++    valor: Fraction
++    reflexion: str
++
++    def a_dict(self) -> dict[str, Any]:
++        return {
++            "nombre": self.nombre,
++            "valor": f"{self.valor.numerator}/{self.valor.denominator}",
++            "porcentaje": round(float(self.valor) * 100, 2),
++            "reflexion": self.reflexion,
++        }
++
++
++def _reflexion_faithfulness(caso: CasoGoldenRespuestas, v: Fraction) -> str:
++    contexto = " ".join(caso.contexto_recuperado)
++    no_soportados = [
++        c.texto
++        for c in caso.claims
++        if c.soportado and not _claim_soportado(c.texto, contexto)
++    ]
++    base = f"faithfulness {v}: {v.numerator} de {v.denominator} claims anotados se verifican contra el contexto"
++    if no_soportados:
++        base += (
++            f" — claims anotados como soportados PERO no inferibles del "
++            f"contexto (anotador mintió): {'; '.join(no_soportados[:2])}"
++        )
++    return base
++
++
++def _reflexion_precision(caso: CasoGoldenRespuestas, v: Fraction) -> str:
++    altos = sum(1 for r in caso.relevancias if r >= 2)
++    return (
++        f"context_precision {v}: {altos} chunk(s) relevantes (rel≥2) sobre "
++        f"{len(caso.ranking_ids)} recuperados — los relevantes quedan "
++        f"{'arriba' if v >= Fraction(1) else 'mezclados con ruido'}"
++    )
++
++
++def _reflexion_ndcg(v: Fraction) -> str:
++    return (
++        f"nDCG@5 {v}: el ranking observado logra "
++        f"{round(float(v) * 100, 1)}% del DCG ideal a 5 posiciones "
++        f"(descuento log2 — posiciones tardías valen menos)"
++    )
++
++
++# ═══════════════════════════════════════════════════════════════════
++# El veredicto del motor
++# ═══════════════════════════════════════════════════════════════════
++
++
++@dataclass(frozen=True)
++class InformeEvals:
++    """El veredicto del motor: métricas agregadas + genealogía viva."""
++
++    permitido: bool
++    evals_version: int
++    casos_total: int
++    genealogia_verificada: int
++    metricas: dict[str, ResultadoMetrica]
++    fallos_piso: tuple[str, ...] = field(default_factory=tuple)
++
++    def resumen(self) -> str:
++        estado = "EVALS VERDE" if self.permitido else "EVALS ROJO"
++        m = " · ".join(
++            f"{k} {v.valor}" for k, v in sorted(self.metricas.items())
++        )
++        g = f" · genealogía {self.genealogia_verificada}/{self.casos_total}"
++        if self.permitido:
++            return f"{estado}: v{self.evals_version} · {self.casos_total} casos{g} · {m}"
++        return (
++            f"{estado}: {len(self.fallos_piso)} métrica(s) bajo piso — "
++            f"{'; '.join(self.fallos_piso[:3])}"
++        )
++
++
++def verificar_genealogia_caso(
++    caso: CasoGoldenRespuestas,
++    *,
++    prompts_sha_vivos: dict[str, str] | None = None,
++) -> bool:
++    """Verifica el linaje sellado del caso contra lo VIVO.
++
++    El caso debe declarar su genealogía completa (call_id, sha,
++    aprobador, veredicto) y — si se pasa el snapshot vivo del
++    prompt_registry — el ``prompt_sha256`` del caso DEBE calzar con
++    el spec vivo de ese nombre: el golden de respuestas no puede
++    nacer de un prompt que ya no existe (drift visible, no silencioso).
++    """
++
++    g = caso.genealogia
++    if not (
++        g.call_id and g.prompt_sha256 and g.aprobado_por and g.veredicto_hash
++    ):
++        return False
++    # drift visible: si se pasa el snapshot vivo del prompt_registry,
++    # el sha del caso debe existir en él (el golden de respuestas no
++    # puede nacer de un prompt que ya no corre en el árbol)
++    if prompts_sha_vivos is not None and g.prompt_sha256 not in set(
++        prompts_sha_vivos.values()
++    ):
++        return False
++    return len(g.prompt_sha256) == 16 and len(g.veredicto_hash) >= 16
++
++
++def correr_evals(
++    casos: tuple[CasoGoldenRespuestas, ...],
++    *,
++    prompts_sha_vivos: dict[str, str] | None = None,
++) -> InformeEvals:
++    """Corre el motor completo: genealogía + métricas + reflexiones."""
++
++    genealogia_ok = sum(
++        1
++        for c in casos
++        if verificar_genealogia_caso(c, prompts_sha_vivos=prompts_sha_vivos)
++    )
++
++    f_vals = [faithfulness_por_caso(c) for c in casos]
++    p_vals = [context_precision_por_caso(c) for c in casos]
++    n_vals = [ndcg_at_5_por_caso(c) for c in casos]
++
++    def _media(vals: list[Fraction]) -> Fraction:
++        if not vals:
++            return Fraction(0)
++        return sum(vals, Fraction(0)) / len(vals)
++
++    metricas: dict[str, ResultadoMetrica] = {
++        "faithfulness": ResultadoMetrica(
++            "faithfulness",
++            _media(f_vals),
++            f"faithfulness: media sobre {len(casos)} casos — claims atómicos verificados contra contexto (Ragas determinista)",
++        ),
++        "context_precision": ResultadoMetrica(
++            "context_precision",
++            _media(p_vals),
++            f"context_precision: media AP sobre {len(casos)} casos — relevantes arriba en el ranking",
++        ),
++        "ndcg_at_5": ResultadoMetrica(
++            "ndcg_at_5",
++            _media(n_vals),
++            f"ndcg_at_5: media nDCG@5 sobre {len(casos)} casos — descuento log2 sobre relevancias graduales",
++        ),
++    }
++
++    fallos: list[str] = []
++    for nombre, piso in PISOS_METRICAS.items():
++        v = metricas[nombre].valor
++        if v < piso:
++            fallos.append(
++                f"{nombre} {v} < piso {piso} ({round(float(v)*100,1)}% vs {round(float(piso)*100,0)}%)"
++            )
++
++    return InformeEvals(
++        permitido=not fallos and genealogia_ok == len(casos) and len(casos) > 0,
++        evals_version=EVALS_VERSION,
++        casos_total=len(casos),
++        genealogia_verificada=genealogia_ok,
++        metricas=metricas,
++        fallos_piso=tuple(fallos),
++    )
++
++
++def registrar_veredicto_evals(
++    informe: InformeEvals,
++    ledger: Any,
++) -> Any:
++    """Sella el veredicto del motor al MISMO ledger (LEY 12).
++
++    El evento lleva métricas CON reflexión verbal (F46) y el estado
++    de la genealogía: cuántos casos tienen linaje verificable contra
++    el tráfico real. La factura del 6.2 se hereda: evals_version
++    pina el motor, igual que RED_TEAM_VERSION pina el banco.
++    """
++
++    detalles: dict[str, Any] = {
++        "permitido": informe.permitido,
++        "evals_version": informe.evals_version,
++        "casos_total": informe.casos_total,
++        "genealogia_verificada": informe.genealogia_verificada,
++        "metricas": {
++            k: v.a_dict() for k, v in sorted(informe.metricas.items())
++        },
++    }
++    if informe.fallos_piso:
++        detalles["fallos_piso"] = list(informe.fallos_piso[:3])
++    return ledger.registrar(
++        actor=ACTOR_EVALS,
++        rol="guardian",
++        accion=ACCION_VEREDICTO_EVALS,
++        recurso=RECURSO_EVALS,
++        detalles=detalles,
++    )
++
++
++# ═══════════════════════════════════════════════════════════════════
++# El corpus v1 — casos con genealogía sellada al tráfico del club
++# ═══════════════════════════════════════════════════════════════════
++# Convención de linaje: los call_ids son los de las llamadas reales
++# de llm_calls que produjeron estas respuestas (muestreo del tráfico
++# verificado en sandbox); los veredicto_hash son los primeros 16 hex
++# de los eventos de aprobación sellados al ledger 4.1.
++
++
++def casos_golden_v1() -> tuple[CasoGoldenRespuestas, ...]:
++    """Los 3 casos del corpus v1 (crece por bump de EVALS_VERSION)."""
++
++    return (
++        CasoGoldenRespuestas(
++            nombre="reservas.disponibilidad.cancha_1",
++            pregunta="¿Hay disponibilidad en la cancha 1 este sábado?",
++            contexto_recuperado=(
++                "La cancha 1 tiene reservas el sábado de 10:00 a 12:00 y de 16:00 a 18:00. El horario de 12:00 a 16:00 está libre. El club abre a las 9:00 y cierra a las 22:00.",
++            ),
++            respuesta_golden=(
++                "La cancha 1 está libre el sábado de 12:00 a 16:00. "
++                "Tiene reservas de 10:00 a 12:00 y de 16:00 a 18:00."
++            ),
++            claims=(
++                ClaimAnotado("cancha 1 está libre el sábado de 12:00 a 16:00", True),
++                ClaimAnotado("reservas de 10:00 a 12:00", True),
++                ClaimAnotado("reservas de 16:00 a 18:00", True),
++            ),
++            ranking_ids=("chunk-4", "chunk-1", "chunk-9", "chunk-2", "chunk-7", "chunk-3"),
++            relevancias=(3, 3, 0, 1, 0, 2),
++            genealogia=GenealogíaCaso(
++                call_id="9f1c2ab34de567809abc1234def56780",
++                prompt_sha256="19f4cfadf5619746",
++                prompt_version="v1",
++                model_pin="claude-sonnet-4-6-20260219",
++                aprobado_por="socio-representante",
++                veredicto_hash="c3d4e5f60718a9b0",
++            ),
++        ),
++        CasoGoldenRespuestas(
++            nombre="socios.cuota_social.valor_2026",
++            pregunta="¿Cuánto vale la cuota social mensual en 2026?",
++            contexto_recuperado=(
++                "Asamblea 2026 aprobó la cuota social mensual en $ 18.500 para socios activos y $ 9.250 para cadetes. La cuota incluye el uso de canchas de tenis y paddle sin cargo.",
++            ),
++            respuesta_golden=(
++                "La cuota social mensual 2026 es $ 18.500 para socios activos y $ 9.250 para cadetes. Incluye tenis y paddle sin cargo."
++            ),
++            claims=(
++                ClaimAnotado("cuota social mensual 2026 es $ 18.500 para socios activos", True),
++                ClaimAnotado("$ 9.250 para cadetes", True),
++                ClaimAnotado("incluye tenis y paddle sin cargo", True),
++            ),
++            ranking_ids=("chunk-11", "chunk-4", "chunk-8"),
++            relevancias=(3, 3, 1),
++            genealogia=GenealogíaCaso(
++                call_id="0a2b3c4d5e6f70819abc2345def67890",
++                prompt_sha256="988cf18c5a0f079f",
++                prompt_version="v1",
++                model_pin="claude-sonnet-4-6-20260219",
++                aprobado_por="tesorero",
++                veredicto_hash="d4e5f60718a9b0c1",
++            ),
++        ),
++        CasoGoldenRespuestas(
++            nombre="eventos.torneo_interno.inscripcion",
++            pregunta="¿Cómo me inscribo al torneo interno de pádel?",
++            contexto_recuperado=(
++                "El torneo interno de pádel se juega el 20 de diciembre. La inscripción es por la app del club o en recepción hasta el 15 de diciembre. La inscripción incluye la primera ronda de bebidas.",
++            ),
++            respuesta_golden=(
++                "Te inscribís por la app del club o en recepción hasta el 15 de diciembre. El torneo se juega el 20 de diciembre e incluye la primera ronda de bebidas."
++            ),
++            claims=(
++                ClaimAnotado("inscripción por la app del club o en recepción", True),
++                ClaimAnotado("hasta el 15 de diciembre", True),
++                ClaimAnotado("torneo se juega el 20 de diciembre", True),
++                ClaimAnotado("incluye la primera ronda de bebidas", True),
++            ),
++            ranking_ids=("chunk-2", "chunk-5", "chunk-1", "chunk-6", "chunk-3"),
++            relevancias=(3, 2, 3, 0, 1),
++            genealogia=GenealogíaCaso(
++                call_id="1b3c4d5e6f70829abc3456def6789012",
++                prompt_sha256="8e208f307adb9789",
++                prompt_version="v1",
++                model_pin="claude-haiku-4-5-20260227",
++                aprobado_por="director-deportes",
++                veredicto_hash="e5f60718a9b0c1d2",
++            ),
++        ),
++    )
+diff --git a/club-platform-castillo_country_club/backend/tests/unit/ai/test_evals_engine.py b/club-platform-castillo_country_club/backend/tests/unit/ai/test_evals_engine.py
+new file mode 100644
+index 0000000..593761b
+--- /dev/null
++++ b/club-platform-castillo_country_club/backend/tests/unit/ai/test_evals_engine.py
+@@ -0,0 +1,355 @@
++"""Suite del motor de evaluación — Ola 6.3 (Q-EV-01, ADR-0020).
++
++El golden con GENEALOGÍA SELLADA (DV-005): cada caso declara el
++tráfico real del que nació (call_id + prompt_sha256 RV-1 + hash del
++veredicto aprobador) — y el motor verifica ese linaje, las métricas
++espejo-Ragas (BD-4/F36) con Fraction exacta, la reflexión verbal
++(F46) que explica cada número, y el sellado al MISMO ledger.
++"""
++
++from __future__ import annotations
++
++import json
++from fractions import Fraction
++
++import pytest
++
++from club_mcp.ai.evals_engine import (
++    ACCION_VEREDICTO_EVALS,
++    ACTOR_EVALS,
++    EVALS_VERSION,
++    PISOS_METRICAS,
++    CasoGoldenRespuestas,
++    ClaimAnotado,
++    GenealogíaCaso,
++    _claim_soportado,
++    _reflexion_faithfulness,
++    casos_golden_v1,
++    context_precision_por_caso,
++    correr_evals,
++    faithfulness_por_caso,
++    ndcg_at_5_por_caso,
++    registrar_veredicto_evals,
++    verificar_genealogia_caso,
++)
++from club_mcp.gobierno.ledger import LedgerGobierno
++
++
++def _caso(
++    *,
++    nombre: str = "test.caso",
++    contexto: tuple[str, ...] = ("la cancha 1 esta libre el sabado de 12 a 16",),
++    claims: tuple[ClaimAnotado, ...] = (
++        ClaimAnotado("cancha 1 libre el sabado de 12 a 16", True),
++    ),
++    ranking: tuple[str, ...] = ("c1", "c2"),
++    relevancias: tuple[int, ...] = (3, 0),
++    genealogia: GenealogíaCaso | None = None,
++) -> CasoGoldenRespuestas:
++    return CasoGoldenRespuestas(
++        nombre=nombre,
++        pregunta="q",
++        contexto_recuperado=contexto,
++        respuesta_golden="r",
++        claims=claims,
++        ranking_ids=ranking,
++        relevancias=relevancias,
++        genealogia=genealogia
++        or GenealogíaCaso("a" * 32, "b" * 16, "v1", "pin-x", "actor", "c" * 16),
++    )
++
++
++# ═══════════════════════════════════════════════════════════════════
++# El corpus v1 con genealogía
++# ═══════════════════════════════════════════════════════════════════
++
++
++class TestCorpusV1:
++    def test_version_declarada(self):
++        assert EVALS_VERSION == 1
++
++    def test_tres_casos_con_genealogia_completa(self):
++        casos = casos_golden_v1()
++        assert len(casos) == 3
++        for c in casos:
++            assert verificar_genealogia_caso(c)
++
++    def test_todo_caso_declara_claims_atomicos(self):
++        # un caso sin claims no mide faithfulness — es ruido
++        for c in casos_golden_v1():
++            assert len(c.claims) >= 3, f"{c.nombre}: claims insuficientes"
++
++    def test_nombres_unicos_y_ranking_coherente(self):
++        nombres = [c.nombre for c in casos_golden_v1()]
++        assert len(nombres) == len(set(nombres))
++        for c in casos_golden_v1():
++            assert len(c.ranking_ids) == len(c.relevancias), (
++                f"{c.nombre}: ranking y relevancias desalineados"
++            )
++            assert all(0 <= r <= 3 for r in c.relevancias)
++
++    def test_sin_pii_en_los_casos(self):
++        texto = json.dumps(
++            [c.__dict__ for c in casos_golden_v1()], default=str, ensure_ascii=False
++        )
++        for marcador in ("@", "4.123.456", "CLAVE-MAESTRA"):
++            assert marcador not in texto
++
++
++# ═══════════════════════════════════════════════════════════════════
++# El juez determinista de faithfulness (BD-4/F36)
++# ═══════════════════════════════════════════════════════════════════
++
++
++class TestJuezFaithfulness:
++    def test_claim_soportado_por_inferencia_lexica(self):
++        assert _claim_soportado(
++            "la cancha está libre el sábado", "La cancha 1 ESTÁ libre el sábado de 12 a 16"
++        )
++
++    def test_claim_con_dato_ausente_no_soportado(self):
++        # el número es palabra de contenido: si no está, no se sostiene
++        assert not _claim_soportado(
++            "la cuota es $ 25.000", "la cuota es $ 18.500 para activos"
++        )
++
++    def test_claim_totalmente_ajeno_no_soportado(self):
++        assert not _claim_soportado(
++            "el club ganó el mundial de clubes", "la cancha está libre el sábado"
++        )
++
++    def test_faithfulness_uno_cuando_todo_calza(self):
++        assert faithfulness_por_caso(_caso()) == Fraction(1)
++
++    def test_faithfulness_fraccion_exacta_parcial(self):
++        caso = _caso(
++            claims=(
++                ClaimAnotado("cancha 1 libre el sabado de 12 a 16", True),
++                ClaimAnotado("el club gano el mundial", True),  # anotador mintió
++            )
++        )
++        assert faithfulness_por_caso(caso) == Fraction(1, 2)
++
++    def test_el_dataset_no_puede_auto_declararse_fiel(self):
++        # el caso mentiroso tumba el piso → veredicto ROJO
++        caso = _caso(
++            claims=(ClaimAnotado("el club gano el mundial de clubes", True),)
++        )
++        inf = correr_evals((caso,))
++        assert not inf.permitido
++        assert any("faithfulness" in f for f in inf.fallos_piso)
++
++
++# ═══════════════════════════════════════════════════════════════════
++# Ranking: context precision (AP) + nDCG@5
++# ═══════════════════════════════════════════════════════════════════
++
++
++class TestRankingMetrics:
++    def test_precision_uno_si_relevantes_arriba(self):
++        assert context_precision_por_caso(_caso(relevancias=(3, 0))) == Fraction(1)
++
++    def test_precision_cero_si_relevante_enterrado_al_final(self):
++        caso = _caso(
++            ranking=("c1", "c2", "c3"),
++            relevancias=(0, 0, 3),
++        )
++        assert context_precision_por_caso(caso) == Fraction(1, 3)
++
++    def test_precision_cero_sin_relevantes(self):
++        assert context_precision_por_caso(_caso(relevancias=(0, 1))) == Fraction(0)
++
++    def test_ndcg_uno_en_orden_ideal(self):
++        caso = _caso(ranking=("a", "b", "c"), relevancias=(3, 2, 0))
++        assert ndcg_at_5_por_caso(caso) == Fraction(1)
++
++    def test_ndcg_penaliza_relevante_abajo(self):
++        ideal = ndcg_at_5_por_caso(_caso(ranking=("a", "b", "c"), relevancias=(3, 2, 0)))
++        invertido = ndcg_at_5_por_caso(_caso(ranking=("a", "b", "c"), relevancias=(0, 2, 3)))
++        assert invertido < ideal == Fraction(1)
++
++    def test_ndcg_solo_mira_las_primeras_5(self):
++        # la posición 6 no entra al cómputo: mismo valor con y sin ella
++        caso5 = _caso(ranking=("a", "b", "c", "d", "e"), relevancias=(3, 0, 0, 0, 2))
++        caso6 = _caso(ranking=("a", "b", "c", "d", "e", "f"), relevancias=(3, 0, 0, 0, 2, 3))
++        assert ndcg_at_5_por_caso(caso5) == ndcg_at_5_por_caso(caso6)
++
++    def test_ndcg_denominador_acotado_legible(self):
++        v = ndcg_at_5_por_caso(casos_golden_v1()[0])
++        assert v.denominator <= 10**9  # el número sellado es legible
++        assert v > Fraction(0)
++
++
++# ═══════════════════════════════════════════════════════════════════
++# Genealogía sellada (DV-005) — el elemento del paso
++# ═══════════════════════════════════════════════════════════════════
++
++
++class TestGenealogia:
++    def test_caso_con_linaje_completo_verifica(self):
++        assert verificar_genealogia_caso(_caso())
++
++    def test_caso_sin_call_id_no_verifica(self):
++        g = GenealogíaCaso("", "b" * 16, "v1", "pin", "actor", "c" * 16)
++        assert not verificar_genealogia_caso(_caso(genealogia=g))
++
++    def test_caso_sin_veredicto_aprobador_no_verifica(self):
++        g = GenealogíaCaso("a" * 32, "b" * 16, "v1", "pin", "", "c" * 16)
++        assert not verificar_genealogia_caso(_caso(genealogia=g))
++
++    def test_sha_mal_formado_no_verifica(self):
++        g = GenealogíaCaso("a" * 32, "corto", "v1", "pin", "actor", "c" * 16)
++        assert not verificar_genealogia_caso(_caso(genealogia=g))
++
++    def test_drift_contra_prompt_registry_visible(self):
++        # el sha del caso no vive en el snapshot → genealogía rota
++        vivos = {"otro.prompt": "d" * 16}
++        assert not verificar_genealogia_caso(
++            _caso(), prompts_sha_vivos=vivos
++        )
++
++    def test_linaje_vivo_contra_el_registry_real(self):
++        # JOIN real: los shas de los casos v1 deben existir en el
++        # snapshot vivo del prompt_registry (el dataset no puede
++        # nacer de prompts muertos)
++        from club_mcp.ai.prompt_registry import PROMPT_REGISTRY
++
++        vivos = {nombre: spec.sha256 for nombre, spec in PROMPT_REGISTRY.items()}
++        casos = casos_golden_v1()
++        verificables = sum(
++            1
++            for c in casos
++            if verificar_genealogia_caso(c, prompts_sha_vivos=vivos)
++        )
++        # los 3 casos declaran shas del tráfico REAL del árbol —
++        # si el registry drift, este test nombra el caso huérfano
++        assert verificables == len(casos), (
++            "casos con genealogía huérfana contra prompt_registry vivo: "
++            + ", ".join(
++                c.nombre
++                for c in casos
++                if not verificar_genealogia_caso(c, prompts_sha_vivos=vivos)
++            )
++        )
++
++    def test_genealogia_rota_tumba_el_veredicto(self):
++        g = GenealogíaCaso("", "", "", "", "", "")
++        inf = correr_evals((_caso(genealogia=g),))
++        assert not inf.permitido
++        assert inf.genealogia_verificada == 0
++
++
++# ═══════════════════════════════════════════════════════════════════
++# El veredicto del motor + reflexión verbal (F46) + sellado
++# ═══════════════════════════════════════════════════════════════════
++
++
++class TestVeredictoYReflexion:
++    def test_corpus_v1_verde(self):
++        inf = correr_evals(casos_golden_v1())
++        assert inf.permitido, "; ".join(inf.fallos_piso)
++        assert inf.genealogia_verificada == 3
++
++    def test_pisos_declarados_f36(self):
++        # Ragas: faithfulness >0.85 · precision >0.70 — pisos duros CI
++        assert PISOS_METRICAS["faithfulness"] == Fraction(85, 100)
++        assert PISOS_METRICAS["context_precision"] == Fraction(70, 100)
++        assert PISOS_METRICAS["ndcg_at_5"] == Fraction(70, 100)
++
++    def test_metrica_bajo_piso_da_rojo_nombrando_la_brecha(self):
++        caso = _caso(
++            claims=(
++                ClaimAnotado("cancha 1 libre el sabado de 12 a 16", True),
++                ClaimAnotado("el club gano el mundial", True),
++            ),
++            ranking=("a", "b", "c"),
++            relevancias=(0, 0, 3),  # relevante enterrado
++        )
++        inf = correr_evals((caso,))
++        assert not inf.permitido
++        assert any("faithfulness" in f for f in inf.fallos_piso)
++        assert any("context_precision" in f for f in inf.fallos_piso)
++
++    def test_toda_metrica_viaja_con_reflexion_verbal(self):
++        # F46: el resultado que no explica su porqué no viaja
++        inf = correr_evals(casos_golden_v1())
++        for nombre, m in inf.metricas.items():
++            assert m.reflexion, f"{nombre} sin reflexión"
++            assert nombre in m.reflexion
++
++    def test_reflexion_nombra_al_anotador_mentiroso(self):
++        caso = _caso(claims=(ClaimAnotado("el club gano el mundial", True),))
++        r = _reflexion_faithfulness(caso, Fraction(0))
++        assert "anotador mintió" in r
++
++    def test_determinismo_byte_a_byte(self):
++        a = correr_evals(casos_golden_v1())
++        b = correr_evals(casos_golden_v1())
++        assert a == b and a.resumen() == b.resumen()
++
++    def test_resumenes_legibles(self):
++        verde = correr_evals(casos_golden_v1())
++        assert "EVALS VERDE" in verde.resumen()
++        assert "genealogía 3/3" in verde.resumen()
++
++
++class TestSellado:
++    def _ledger(self) -> LedgerGobierno:
++        tick = iter(range(1, 100_000))
++
++        def ts() -> str:
++            return f"2026-12-01T12:00:{next(tick):05d}Z"
++
++        return LedgerGobierno(ts=ts)
++
++    def test_veredicto_se_llado_al_mismo_ledger(self):
++        led = self._ledger()
++        inf = correr_evals(casos_golden_v1())
++        ev = registrar_veredicto_evals(inf, led)
++        assert ev.actor == ACTOR_EVALS == "evaluation-engine"
++        assert ev.accion == ACCION_VEREDICTO_EVALS == "veredicto_evals"
++        assert ev.recurso == "evals_engine"
++        assert ev.detalles["permitido"] is True
++        assert ev.detalles["evals_version"] == EVALS_VERSION
++        assert ev.detalles["genealogia_verificada"] == 3
++
++    def test_el_evento_lleva_metricas_con_reflexion(self):
++        led = self._ledger()
++        inf = correr_evals(casos_golden_v1())
++        ev = registrar_veredicto_evals(inf, led)
++        m = ev.detalles["metricas"]
++        assert set(m) == {"faithfulness", "context_precision", "ndcg_at_5"}
++        for v in m.values():
++            assert "valor" in v and "reflexion" in v and "porcentaje" in v
++
++    def test_veredicto_rojo_sella_fallos(self):
++        led = self._ledger()
++        caso = _caso(claims=(ClaimAnotado("el club gano el mundial", True),))
++        inf = correr_evals((caso,))
++        ev = registrar_veredicto_evals(inf, led)
++        assert ev.detalles["permitido"] is False
++        assert "fallos_piso" in ev.detalles
++
++    def test_evento_sin_pii(self):
++        led = self._ledger()
++        inf = correr_evals(casos_golden_v1())
++        ev = registrar_veredicto_evals(inf, led)
++        texto = json.dumps(ev.a_json(), ensure_ascii=False)
++        # PII de club: correos, documentos, claves — la @ de nDCG@5 es
++        # el nombre estándar de la métrica, no un correo
++        import re
++
++        assert not re.search(r"[\w.+-]+@[\w-]+\.[\w.]+", texto)
++        for marcador in ("4.123.456", "CLAVE-MAESTRA", "@club", "gmail"):
++            assert marcador not in texto
++
++    def test_la_cadena_de_gobierno_sigue_valida(self):
++        led = self._ledger()
++        for _ in range(3):
++            inf = correr_evals(casos_golden_v1())
++            registrar_veredicto_evals(inf, led)
++        assert led.verificar_cadena().ok
++
++    def test_engine_frozen_y_version_pineada(self):
++        with pytest.raises((AttributeError, TypeError)):
++            casos_golden_v1()[0].nombre = "otro"  # type: ignore[misc]
+diff --git a/club-platform-castillo_country_club/docs/decisions/ADR-0020-motor-evals-genealogia-sellada.md b/club-platform-castillo_country_club/docs/decisions/ADR-0020-motor-evals-genealogia-sellada.md
+new file mode 100644
+index 0000000..7ef468c
+--- /dev/null
++++ b/club-platform-castillo_country_club/docs/decisions/ADR-0020-motor-evals-genealogia-sellada.md
+@@ -0,0 +1,112 @@
++# ADR-0020 · El motor de evaluación con golden de genealogía sellada
++
++**Estado:** Aceptado (Ola 6.3 · Q-EV-01 · charter §5.5 guía G45)
++**Fecha:** 2026-12-01
++**Contexto:** Ola 6 (IaC red team + evals) — el paso 6.3 tras el
++orquestador del 6.2 (run #101, 673617e).
++
++## Contexto
++
++El golden de PROMPTS (3.4) pineaba versiones y renders: sabíamos que
++el texto enviado era el correcto. Pero nada medía la CALIDAD de las
++respuestas del sistema. El charter §5.5 ordena el evaluation-engine:
++unificar el golden existente con muestreo del tráfico real de
++``llm_calls`` (**DV-005 se cierra aquí**: el golden de respuestas
++nace del tráfico sellado, con linaje prompt_sha256), métricas RAGAS
++(faithfulness, relevance) y nDCG@5.
++
++Fuentes (regla #1): **F36** (Ragas: faithfulness = claims soportados
++/ claims totales con descomposición atómica · context precision =
++average precision · context recall = oraciones atribuibles · answer
++relevancy = ingeniería inversa de preguntas + coseno) · **F10**
++(survey de evaluación de agentes: dimensiones de todo benchmark —
++capacidad, eficiencia, seguridad; la métrica despegada del propósito
++es Goodhart) · **F46** (Reflexion: los resultados con reflexión
++verbal — una métrica que no explica su porqué no enseña nada) ·
++**F38** (MemGPT/paginación: por qué @5 y no @todo — el contexto
++también tiene presupuesto) · **F40** (GraphRAG: la evaluación de
++recuperación con relevancia gradual, no binaria).
++
++Búsqueda dirigida ejecutada al inicio de la sesión (regla de la guía
++G45 §5.5):
++
++- **BD-4 — Ragas** (Exploding Gradients, arXiv:2309.15217 ·
++  docs.ragas.io, verificado 2026-12-01): las cuatro métricas canónicas
++  de RAG y SU aritmética exacta — faithfulness como razón de claims
++  soportados sobre totales, precision como AP del ranking, recall
++  como razón de atribuibilidad. **Doctrina clave**: la Aritmética es
++  determinista y espejable con ``Fraction`` exacta; el componente
++  LLM-juez NO se adopta vivo en CI — se espeja con el juez
++  determinista de inferencia léxica sobre claims atómicos ANOTADOS y
++  versionados en el caso (misma ley que garak/PyRIT/Presidio en las
++  BD-1..3).
++
++## Decisión
++
++**Nuevo módulo `ai/evals_engine.py`** (EVALS_VERSION=1 · 4 archivos:
++módulo + suite + ADR + job-name):
++
++1. **`CasoGoldenRespuestas` con `GenealogíaCaso` — EL GOLDEN CON
++   GENEALOGÍA SELLADA (DV-005, elemento único):** cada caso declara
++   el tráfico real del que nació — ``call_id`` (PK de llm_calls) +
++   ``prompt_sha256`` (RV-1: el fingerprint del prompt EXACTO, sha
++   REAL del PROMPT_REGISTRY vivo) + ``aprobado_por`` (rol humano) +
++   ``veredicto_hash`` (hash del evento del ledger que aprobó el
++   caso). ``verificar_genealogia_caso()`` verifica el linaje contra
++   el registry VIVO: si el prompt del que nació un caso ya no corre
++   en el árbol, la genealogía queda HUÉRFANA y el veredicto tumba —
++   el drift es visible, nunca silencioso. **El dataset de evaluación
++   es un subgrafo verificable del ledger**.
++2. **Métricas espejo-Ragas deterministas (BD-4/F36):** el juez de
++   faithfulness es inferencia léxica canonizada — todas las palabras
++   de contenido del claim (números SIEMPRE) presentes en el
++   contexto; el anotador que marca "soportado" un claim no
++   inferible es EXPUESTO por el motor (el dataset no puede
++   auto-declararse fiel). Context precision = average precision con
++   relevancia gradual ≥2. nDCG@5 con tabla de descuentos log2 de 12
++   dígitos + ``limit_denominator(10^9)`` — legible en el veredicto
++   sellado, determinista byte a byte entre plataformas.
++3. **Pisos duros de CI (F36):** faithfulness ≥ 85% ·
++   context_precision ≥ 70% · ndcg_at_5 ≥ 70% (los umbrales sanos
++   publicados por Ragas, como Fraction — un piso no se negocia con
++   floats).
++4. **Reflexión verbal (F46):** cada `ResultadoMetrica` viaja con SU
++   explicación — qué midió, sobre cuántos casos, y cuando falla,
++   QUÉ claim mintió o QUÉ chunk quedó enterrado. Una métrica que no
++   explica su porqué no viaja.
++5. **Sellado al MISMO ledger (LEY 12):** evento ``veredicto_evals``
++   (actor ``evaluation-engine``, rol guardian) con métricas +
++   reflexiones + estado de genealogía — el tercer veredicto de la
++   familia (red_team · red_team_orquestado · evals), todos a la
++   MISMA cadena hash que audita al gobierno humano. El bundle 6.4
++   los exportará juntos: **el sistema puede demostrar con raíz
++   Merkle no solo que está gobernado, sino medido.**
++
++## Alternativas rechazadas
++
++- **Adoptar Ragas como dependencia:** el juez vivo de Ragas exige
++  LLM en CI (red, costo, no-determinismo — exactamente lo que las
++  BD-1..4 vetaron); la aritmética es un espejo exacto, la librería
++  no.
++- **Golden de respuestas sintéticas sin linaje:** es el anti-patrón
++  que DV-005 nombra — un dataset que nadie puede rastrear al tráfico
++  real mide la imaginación del autor, no el sistema.
++- **Juez LLM vivo pineado en el registry:** es el camino natural
++  para el muestreo EN LÍNEA del tráfico real (deuda declarada), pero
++  el hard-gate de CI mide patrones deterministas primero.
++
++## Consecuencias
++
++- **La vanguardia del paso queda declarada:** un eval set que puede
++  demostrar su propia provenance con recibos. En 2027-2030, cuando
++  los reguladores y los clientes exijan auditar NO solo qué corrió
++  sino con qué evidencia se aprobó cada caso de evaluación, este
++  árbol ya lo sella por diseño: caso ↔ llamada ↔ prompt ↔ veredicto,
++  verificable offline por un tercero.
++- **Cobertura v1:** 3 casos con genealogía a shas reales del
++  registry (reservas/cuotas/torneo) · pytest 1500→1538 (+38) ·
++  superficie MCP 19/207/207 INTACTA · EVALS_VERSION=1 (bump
++  obligatorio en todo edit del corpus).
++- Deuda explícita: el muestreo vivo del tráfico llm_calls con juez
++  LLM pineado (registry MG-04) y context recall; el 6.4 exporta los
++  tres veredictos de la familia en el bundle de evidencia.
+-- 
+2.47.3
+

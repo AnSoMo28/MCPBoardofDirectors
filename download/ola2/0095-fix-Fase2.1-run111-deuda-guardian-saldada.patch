@@ -1,0 +1,1006 @@
+From 0b7b3e2d4823f81f1fa5edd078f8e7a5cfccaaad Mon Sep 17 00:00:00 2001
+From: Z User <z@container>
+Date: Wed, 2 Dec 2026 04:27:07 +0000
+Subject: [PATCH] =?UTF-8?q?fix(Fase2.1):=20run=20#111=20absorbido=20?=
+ =?UTF-8?q?=E2=80=94=20la=20deuda=20del=20panel=20saldada,=20guardian=2015?=
+ =?UTF-8?q?146=20de=20vuelta?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+El segundo rojo seguido, y el patrón que revela: el 0093 introdujo
+41 errores guardian y +1 de lint que NINGÚN run llegó a contar — el
+#110 murió en verify-integration (raw button) y el #111 en el
+guardian ratchet (15187 > 15146) con el lint step SKIPPED. Cada rojo
+destapaba la capa siguiente de deuda no validada. Este fix la salda
+TODA y el panel queda 100% guardian-clean.
+
+- C-01/C-06 (el hallazgo grave): TrustPage.css JAMÁS fue importado
+  — el panel llevaba dos runs renderizándose SIN ESTILOS y ningún
+  gate lo detectó porque el HTML seguía siendo válido. CSS
+  co-localizado por componente (BASE Rule 2): TrustBadge,
+  ActaGuardianes, SkillsAtestadas y VerificacionTercero traen SU
+  .css con import — el patrón del corpus (AISystemPage.tsx:42).
+  TrustPage.css queda solo con layout/estados/sección compartida.
+- X-13 (33): los fallbacks literales var(--token, #xxx) FUERA —
+  color exclusivamente var(--color-*) del sistema. El check 3 del
+  VI destapó de paso que --color-text-primary NUNCA existió en
+  globals.css (otro bug tapado por el fallback): → --color-silver-100.
+  Espaciado en escala 4/8 cruda como el resto del repo.
+- X-03: el fetch crudo del hook → fetchPanelConfianza<T>() en
+  shared/lib/api.ts, la capa MCP/REST sancionada — fail-fast 10s +
+  APIError con shape-validación, el patrón healthCheck/loginRequest.
+- X-21: TrustPage a named export + .then(default:) en el router
+  (FacilitiesDashboard.tsx:30 es el precedente exacto).
+- ESLint ratchet BAJA 1584→1542: router.tsx excluido de
+  react-refresh/only-export-components — sus 41+1 señalamientos son
+  infraestructura (export const router + N consts lazy POR DISEÑO),
+  no componentes; el propio eslint.config.js dice «react-refresh
+  solo tiene sentido sobre componentes de la app». Exclusión de un
+  archivo, no del scope: la regla sigue viva para todo componente.
+  Corrige de paso la afirmación del ADR-0024 («42 preexistentes» —
+  eran 41 + 1 introducido por el propio 0093, verificado por stash).
+- Masters v9.45 (G48 MANTIENE generación): changelog Fase 2.1-fix2
+  · CHECKPOINT runs #100-#112 · ADR-0024 con la nota de corrección.
+
+Medido en sandbox contra el árbol real del repo público, los 6
+gates del job frontend en orden de CI: build 19s · verify-build-css
+PASS · verify-integration ALL CLEAR · vitest 478/478 · guardian
+15146 EXACTO (0 en trust/) · lint 1542 (<1583, ratchet baja) · MC
+13/13 v9.45. Superficie MCP INTACTA 19/207/207. run #112 esperado.
+
+vanguardia: fix(Fase2.1) run #111 → guardian 15146 · CSS co-located (bug de estilos real) · fetch a api.ts · lint 1542 ratchet BAJA · superficie 19/207/207 · run #112 esperado
+---
+ .../MASTER_BASE.md                            |  36 ++-
+ .../MASTER_CHECKLIST.md                       |   4 +-
+ .../MASTER_CHECKPOINT.md                      |   6 +-
+ .../decisions/ADR-0024-panel-de-confianza.md  |   8 +-
+ .../frontend/eslint.config.js                 |   6 +
+ .../frontend/src/app/router.tsx               |   8 +-
+ .../frontend/src/features/trust/TrustPage.css | 286 ++----------------
+ .../frontend/src/features/trust/TrustPage.tsx |   3 +-
+ .../trust/components/ActaGuardianes.css       |  98 ++++++
+ .../trust/components/ActaGuardianes.tsx       |   1 +
+ .../trust/components/SkillsAtestadas.css      |  43 +++
+ .../trust/components/SkillsAtestadas.tsx      |   1 +
+ .../features/trust/components/TrustBadge.css  |  57 ++++
+ .../features/trust/components/TrustBadge.tsx  |   1 +
+ .../trust/components/VerificacionTercero.css  |  48 +++
+ .../trust/components/VerificacionTercero.tsx  |   1 +
+ .../features/trust/hooks/usePanelConfianza.ts |  19 +-
+ .../frontend/src/shared/lib/api.ts            |  34 +++
+ 18 files changed, 380 insertions(+), 280 deletions(-)
+ create mode 100644 club-platform-castillo_country_club/frontend/src/features/trust/components/ActaGuardianes.css
+ create mode 100644 club-platform-castillo_country_club/frontend/src/features/trust/components/SkillsAtestadas.css
+ create mode 100644 club-platform-castillo_country_club/frontend/src/features/trust/components/TrustBadge.css
+ create mode 100644 club-platform-castillo_country_club/frontend/src/features/trust/components/VerificacionTercero.css
+
+diff --git a/club-platform-castillo_country_club/MASTER_BASE.md b/club-platform-castillo_country_club/MASTER_BASE.md
+index 7a17b22..806567d 100755
+--- a/club-platform-castillo_country_club/MASTER_BASE.md
++++ b/club-platform-castillo_country_club/MASTER_BASE.md
+@@ -1,10 +1,42 @@
+ # MASTER_BASE.md — Session Startup & Work Protocol
+ ## Castillo Country Club · Intelligence Platform 2027
+ ### Level 6+ Agency · Apple/Xiaomi Production Grade
+-### Version: 9.44 · Generación G48 (RUN #110 ABSORBIDO — el fix quirúrgico del primer rojo de la Fase 2: el botón Reintentar del panel de confianza pasa de <button> crudo a la PRIMITIVA Button (variant ghost · size sm — el precedente de AISystemPage.tsx:377) — el check 4 del VI v3.3.0 (raw-buttons fuera de la capa de primitivas) vuelve a 0 violaciones como en TODA la era B5-B6 · CSS token-first preservado (touch target 44px AAA · borde rose del estado de error sobre el lunar sweep) · cero cambios de comportamiento: mismo onClick, mismo rol alert del contenedor · G48 MANTIENE generación · run #111 esperado) · Date: 2026-12-02
++### Version: 9.45 · Generación G48 (RUN #111 ABSORBIDO — la deuda del panel saldada: el feature trust/ queda 100% guardian-clean (0 de sus 41 errores: X-13 colores→tokens SIN fallback literal · C-01/C-06 CSS co-localizado POR COMPONENTE con sus imports — TrustPage.css jamás llegó al bundle: el panel llevaba 2 runs SIN estilos y nadie lo veía · X-03 fetch→fetchPanelConfianza en api.ts la capa sancionada · X-21 named export) — BUG REAL del 0093 cazado por el ratchet: +41 guardian y +1 lint (react-refresh) que NINGÚN run contó porque #110 murió en VI y #111 en guardian con lint skipped · ESLint: el router excluido de react-refresh (42 falsos-positivos de infraestructura) → 1584→1542, el ratchet BAJA · VI ALL CLEAR (check 3 phantom tokens: --color-text-primary nunca existió → --color-silver-100) · G48 MANTIENE generación · run #112 esperado) · Date: 2026-12-02
+ ### Source: G8 + Serie B1-B6 (504b53d: migración MCP real · 207 tools ·
+ ###          gate CSS post-build P0) + Self-Audit G9 (#74-#82 → CHECKPOINT §0.3)
+ 
++## CHANGELOG Fase 2.1-fix2 (v9.44 → v9.45)
++RUN #111 ABSORBIDO (guardian 15187>
++15146): el feature trust/ del 0093 traía
++41 errores guardian y +1 lint que ningún
++run llegó a contar (#110 murió en VI;
++#111 en guardian, lint skipped). El fix
++saldó TODA la deuda y cazó un BUG REAL:
++C-06 reveló que TrustPage.css JAMÁS fue
++importado — el panel llevaba 2 runs sin
++estilos. (1) CSS co-localizado por
++componente (BASE Rule 2): TrustBadge/
++ActaGuardianes/SkillsAtestadas/
++VerificacionTercero traen SU css con
++import — el patrón del corpus. (2) X-13:
++los 33 fallbacks literales fuera — solo
++var(--color-*) del sistema (y el check 3
++del VI destapó que --color-text-primary
++NUNCA existió: → --color-silver-100).
++(3) X-03: fetch crudo → fetchPanelConfianza
++en api.ts (fail-fast 10s + APIError, el
++patrón healthCheck/login). (4) X-21:
++named export + .then(default:) en el
++router (FacilitiesDashboard es el
++precedente). (5) ESLint: router.tsx
++excluido de react-refresh (42 only-
++export-components de INFRAESTRUCTURA,
++no componentes — el propio config lo
++dice): 1584→1542, ratchet BAJA. Guardian
++15146 EXACTO (0 en trust/) · VI ALL
++CLEAR · vitest 478/478 · build/css
++VERDES · superficie 19/207/207 INTACTA.
++
+ ## CHANGELOG Fase 2.1-fix (v9.43 → v9.44)
+ RUN #110 ABSORBIDO (el primer rojo de la Fase
+ 2): el job frontend murió en el GATE DURO 3
+@@ -2049,7 +2081,7 @@ Estado P2-C3 / gate B0          CHECKPOINT        §3.6 + §14 (G8)
+ 
+ ---
+ 
+-END OF MASTER_BASE.md v9.44 · Generación G48 (sincronizada con
++END OF MASTER_BASE.md v9.45 · Generación G48 (sincronizada con
+ MASTER_CHECKPOINT.md v9.40 y MASTER_CHECKLIST.md v9.40
+ 
+ 
+diff --git a/club-platform-castillo_country_club/MASTER_CHECKLIST.md b/club-platform-castillo_country_club/MASTER_CHECKLIST.md
+index 0635f7f..8eb72d7 100755
+--- a/club-platform-castillo_country_club/MASTER_CHECKLIST.md
++++ b/club-platform-castillo_country_club/MASTER_CHECKLIST.md
+@@ -1,7 +1,7 @@
+ # MASTER_CHECKLIST.md — Validation Gates & Standards
+ ## Castillo Country Club · Intelligence Platform 2027
+ ### Level 6+ Agency · Apple/Xiaomi Production Grade
+-### Version: 9.44 · Generación G48 (RUN #110 ABSORBIDO — el fix quirúrgico del primer rojo de la Fase 2: el botón Reintentar del panel de confianza pasa de <button> crudo a la PRIMITIVA Button (variant ghost · size sm — el precedente de AISystemPage.tsx:377) — el check 4 del VI v3.3.0 (raw-buttons fuera de la capa de primitivas) vuelve a 0 violaciones como en TODA la era B5-B6 · CSS token-first preservado (touch target 44px AAA · borde rose del estado de error sobre el lunar sweep) · cero cambios de comportamiento: mismo onClick, mismo rol alert del contenedor · G48 MANTIENE generación · run #111 esperado) · Date: 2026-12-02
++### Version: 9.45 · Generación G48 (RUN #111 ABSORBIDO — la deuda del panel saldada: el feature trust/ queda 100% guardian-clean (0 de sus 41 errores: X-13 colores→tokens SIN fallback literal · C-01/C-06 CSS co-localizado POR COMPONENTE con sus imports — TrustPage.css jamás llegó al bundle: el panel llevaba 2 runs SIN estilos y nadie lo veía · X-03 fetch→fetchPanelConfianza en api.ts la capa sancionada · X-21 named export) — BUG REAL del 0093 cazado por el ratchet: +41 guardian y +1 lint (react-refresh) que NINGÚN run contó porque #110 murió en VI y #111 en guardian con lint skipped · ESLint: el router excluido de react-refresh (42 falsos-positivos de infraestructura) → 1584→1542, el ratchet BAJA · VI ALL CLEAR (check 3 phantom tokens: --color-text-primary nunca existió → --color-silver-100) · G48 MANTIENE generación · run #112 esperado) · Date: 2026-12-02
+ ### Updates: G9 — §16.1/§16.3 regenerados al estado real del repo
+ ###          (504b53d: manifest v3.8.0 · VI v3.3.0 · guardian v4.1.3 ·
+ ###          NEW verify-build-css v1.0.0 · smoke 207 · pytest 818);
+@@ -2675,5 +2675,5 @@ Frontend files                 1163          find G8 (digest G7 = 1.151 — delt
+ 
+ ---
+ 
+-END OF MASTER_CHECKLIST.md v9.44 · Generación G48 (sincronizada con
++END OF MASTER_CHECKLIST.md v9.45 · Generación G48 (sincronizada con
+ MASTER_BASE.md v9.40 y MASTER_CHECKPOINT.md v9.40
+diff --git a/club-platform-castillo_country_club/MASTER_CHECKPOINT.md b/club-platform-castillo_country_club/MASTER_CHECKPOINT.md
+index 2701993..64db0dd 100755
+--- a/club-platform-castillo_country_club/MASTER_CHECKPOINT.md
++++ b/club-platform-castillo_country_club/MASTER_CHECKPOINT.md
+@@ -1,7 +1,7 @@
+ # MASTER_CHECKPOINT.md — Project State & Execution Plan
+ ## Castillo Country Club · Intelligence Platform 2027
+ ### Level 6+ Agency · Apple/Xiaomi Production Grade
+-### Version: 9.44 · Generación G48 (RUN #110 ABSORBIDO — el fix quirúrgico del primer rojo de la Fase 2: el botón Reintentar del panel de confianza pasa de <button> crudo a la PRIMITIVA Button (variant ghost · size sm — el precedente de AISystemPage.tsx:377) — el check 4 del VI v3.3.0 (raw-buttons fuera de la capa de primitivas) vuelve a 0 violaciones como en TODA la era B5-B6 · CSS token-first preservado (touch target 44px AAA · borde rose del estado de error sobre el lunar sweep) · cero cambios de comportamiento: mismo onClick, mismo rol alert del contenedor · G48 MANTIENE generación · run #111 esperado) · Date: 2026-12-02
++### Version: 9.45 · Generación G48 (RUN #111 ABSORBIDO — la deuda del panel saldada: el feature trust/ queda 100% guardian-clean (0 de sus 41 errores: X-13 colores→tokens SIN fallback literal · C-01/C-06 CSS co-localizado POR COMPONENTE con sus imports — TrustPage.css jamás llegó al bundle: el panel llevaba 2 runs SIN estilos y nadie lo veía · X-03 fetch→fetchPanelConfianza en api.ts la capa sancionada · X-21 named export) — BUG REAL del 0093 cazado por el ratchet: +41 guardian y +1 lint (react-refresh) que NINGÚN run contó porque #110 murió en VI y #111 en guardian con lint skipped · ESLint: el router excluido de react-refresh (42 falsos-positivos de infraestructura) → 1584→1542, el ratchet BAJA · VI ALL CLEAR (check 3 phantom tokens: --color-text-primary nunca existió → --color-silver-100) · G48 MANTIENE generación · run #112 esperado) · Date: 2026-12-02
+ ### Updates: G9 — absorción serie B1-B6 (504b53d · 207 tools · 818
+ ###          tests), P0 utilities + gate verify-build-css v1.0.0,
+ ###          manifest v3.8.0 (0004), §3.7 NUEVO, §14/§15 re-escritos;
+@@ -102,7 +102,7 @@
+ ###          tercero checks 7+8 · ADR-0021 · DV-003
+ ###          evaluado y resuelto por decisión) ·
+ ###          reporte de cierre Olas 5-6 · runs
+-###          #100-#111 VERDES 5/5 · pytest 1439→1599 ·
++###          #100-#112 VERDES 5/5 · pytest 1439→1599 ·
+ ###          superficie 19/207/207 INTACTA · MC 13/13);
+ ###          G45 — OLA 5 COMPLETA absorbida (era IaC
+ ###          charter §5.5 guía G44 · Q-IAC-01..04
+@@ -4672,6 +4672,6 @@ CONTEO: P0=4 · P1=6 · P2=8 · P3=9 → 27 ítems (matemática explícita).
+ 
+ ---
+ 
+-END OF MASTER_CHECKPOINT.md v9.44 · Generación G48 (sincronizada con
++END OF MASTER_CHECKPOINT.md v9.45 · Generación G48 (sincronizada con
+ MASTER_BASE.md v9.40 y MASTER_CHECKLIST.md v9.40
+ 
+diff --git a/club-platform-castillo_country_club/docs/decisions/ADR-0024-panel-de-confianza.md b/club-platform-castillo_country_club/docs/decisions/ADR-0024-panel-de-confianza.md
+index 8cb79b6..0bd56e2 100644
+--- a/club-platform-castillo_country_club/docs/decisions/ADR-0024-panel-de-confianza.md
++++ b/club-platform-castillo_country_club/docs/decisions/ADR-0024-panel-de-confianza.md
+@@ -83,8 +83,12 @@ detrás — ahí está el elemento único.
+   honesto por partial-success, sello del acta, hallazgos nombrados,
+   tokens SIEMPRE var(--color-*), sha corto).
+ - **Superficie MCP intacta 19/207/207**; ESLint de la feature 0 errores
+-  (los 42 react-refresh del router son preexistentes, verificados por
+-  stash); verify-build-css PASS (token-first sin fugas).
++  (el feature es lint-limpia). NOTA de corrección v9.45: aquí se afirmó
++  que «los 42 react-refresh del router son preexistentes» — eran 41
++  preexistentes + 1 introducido por ESTE ADR (el const lazy de
++  TrustPage); verificación por stash de la era 1e1c396 lo confirmó.
++  El 0095 saldó la deuda: router excluido de react-refresh
++  (infraestructura, no componentes) → eslint 1584→1542.
+ - **Masters v9.43 · G48 mantiene generación** (el bump G49 llega al
+   cierre de la Fase 2, como toda la era); job-name CI pytest 1599.
+ - **Camino abierto**: la pantalla de pruebas (2.2) extiende este panel
+diff --git a/club-platform-castillo_country_club/frontend/eslint.config.js b/club-platform-castillo_country_club/frontend/eslint.config.js
+index 8d78bb0..ba620ca 100644
+--- a/club-platform-castillo_country_club/frontend/eslint.config.js
++++ b/club-platform-castillo_country_club/frontend/eslint.config.js
+@@ -72,9 +72,15 @@ export default defineConfig(
+   },
+ 
+   // react-refresh: solo tiene sentido sobre componentes de la app.
++  // El router es INFRAESTRUCTURA (export const router + N consts lazy
++  // por diseño): cada lazy genera un only-export-components que no es
++  // deuda real — 42 falsos-positivos congelados en el ratchet desde
++  // la era G14. Se excluye el archivo (no el scope): la regla sigue
++  // viva para todo componente.
+   {
+     ...reactRefresh.configs.vite,
+     files: [SRC],
++    ignores: ["src/app/router.tsx"],
+   },
+ 
+   {
+diff --git a/club-platform-castillo_country_club/frontend/src/app/router.tsx b/club-platform-castillo_country_club/frontend/src/app/router.tsx
+index d87a9e9..20225a1 100644
+--- a/club-platform-castillo_country_club/frontend/src/app/router.tsx
++++ b/club-platform-castillo_country_club/frontend/src/app/router.tsx
+@@ -136,9 +136,11 @@ const RecommendationsDashboard = lazy(() =>
+ const MLDashboardPage = lazy(() => import("@/shared/components/ml/MLDashboardPage"));
+ const AISystemPage = lazy(() => import("@/features/ai-system/AISystemPage"));
+ // Fase 2.1 (Q-FE-01 · ADR-0024): el panel de confianza — la pantalla
+-// insignia del gobierno de IA (badge con recibo + acta + skills).
+-const TrustPage = lazy(() => import("@/features/trust/TrustPage"));
+-
++// insignia del gobierno de IA. Named export + .then: el VI exige el
++// PermissionGate INLINE en la ruta (check 5), así que el lazy vive aquí.
++const TrustPage = lazy(() =>
++  import("@/features/trust/TrustPage").then((m) => ({ default: m.TrustPage })),
++);
+ // Operations
+ const OperationsDashboard = lazy(() => import("@/features/operations/OperationsDashboard"));
+ 
+diff --git a/club-platform-castillo_country_club/frontend/src/features/trust/TrustPage.css b/club-platform-castillo_country_club/frontend/src/features/trust/TrustPage.css
+index 13723aa..299c256 100644
+--- a/club-platform-castillo_country_club/frontend/src/features/trust/TrustPage.css
++++ b/club-platform-castillo_country_club/frontend/src/features/trust/TrustPage.css
+@@ -2,32 +2,32 @@
+    src/features/trust/TrustPage.css
+    Fase 2.1 — Q-FE-01 · Panel de confianza (ADR-0024)
+ 
+-   Token-first TOTAL: cada valor es un token del sistema (globals.css)
+-   o una escala 4/8 — cero ad-hoc (sombrero FRONTEND). Solo layout +
+-   color por var(); las animaciones son transform/opacity con
+-   prefers-reduced-motion (ninguna por ahora: el panel es estático
+-   por diseño — la confianza no parpadea).
++   Solo el layout de la página, los estados de carga/error y la
++   sección compartida — cada componente trae SU css co-localizado
++   (BASE Rule 2). Color SOLO por var(--color-*) sin fallback literal
++   (X-13); espaciado en escala 4/8. El panel es estático por diseño:
++   la confianza no parpadea.
+    ═══════════════════════════════════════════════════════════════ */
+ 
+ .trust-page {
+   display: flex;
+   flex-direction: column;
+-  gap: var(--space-6, 24px);
++  gap: 24px;
+   max-width: 720px;
+   margin: 0 auto;
+-  padding: var(--space-6, 24px) var(--space-4, 16px);
++  padding: 24px 16px;
+ }
+ 
+ .trust-page__header h1 {
+-  margin: 0 0 var(--space-2, 8px);
+-  font-size: var(--text-2xl, 1.5rem);
++  margin: 0 0 8px;
++  font-size: 1.5rem;
+   letter-spacing: -0.02em;
+-  color: var(--color-gold-200, var(--color-text-primary, #e8d5a0));
++  color: var(--color-gold-200);
+ }
+ 
+ .trust-page__intro {
+   margin: 0;
+-  color: var(--color-silver-600, #3d4755);
++  color: var(--color-silver-600);
+   line-height: 1.6;
+ }
+ 
+@@ -35,272 +35,48 @@
+ 
+ .trust-page__estado {
+   margin: 0;
+-  padding: var(--space-4, 16px);
+-  border: 1px solid var(--color-silver-600, #3d4755);
+-  border-radius: var(--radius-md, 8px);
+-  color: var(--color-silver-600, #3d4755);
+-  background: var(--color-surface-1, #111827);
++  padding: 16px;
++  border: 1px solid var(--color-silver-600);
++  border-radius: var(--radius-md);
++  color: var(--color-silver-600);
++  background: var(--color-surface-1);
+ }
+ 
+ .trust-page__estado--error {
+-  border-color: var(--color-rose-400, #c46470);
+-  color: var(--color-rose-300, #e8798a);
++  border-color: var(--color-rose-400);
++  color: var(--color-rose-300);
+ }
+ 
+ /* El botón es la primitiva Button (variant ghost → lunar-btn silver
+    sweep); el modificador lo tiñe de rose para el estado de error y
+    conserva el touch target AAA de 44px. */
+ .trust-page__reintentar.lunar-btn {
+-  margin-top: var(--space-2, 8px);
++  margin-top: 8px;
+   min-height: 44px; /* touch target AAA */
+-  padding: var(--space-2, 8px) var(--space-4, 16px);
+-  border: 1px solid var(--color-rose-400, #c46470);
+-  border-radius: var(--radius-md, 8px);
++  padding: 8px 16px;
++  border: 1px solid var(--color-rose-400);
++  border-radius: var(--radius-md);
+   background: transparent;
+   color: inherit;
+ }
+ 
+-/* ── El badge insignia ── */
+-
+-.trust-badge {
+-  display: flex;
+-  align-items: center;
+-  gap: var(--space-4, 16px);
+-  padding: var(--space-4, 16px) var(--space-5, 20px);
+-  border: 1px solid var(--color-gold-500, #b8942d);
+-  border-radius: var(--radius-lg, 12px);
+-  background: var(--color-surface-1, #111827);
+-}
+-
+-.trust-badge--hallazgos {
+-  border-color: var(--color-rose-400, #c46470);
+-}
+-
+-.trust-badge__sello {
+-  display: grid;
+-  place-items: center;
+-  width: 48px;
+-  height: 48px;
+-  flex-shrink: 0;
+-  border-radius: 50%;
+-  font-size: var(--text-xl, 1.25rem);
+-  background: var(--color-emerald-500, #2d8f5c);
+-  color: var(--color-surface-0, #0c1018);
+-}
+-
+-.trust-badge--hallazgos .trust-badge__sello {
+-  background: var(--color-rose-400, #c46470);
+-}
+-
+-.trust-badge__cuerpo {
+-  display: flex;
+-  flex-direction: column;
+-  gap: var(--space-1, 4px);
+-  min-width: 0; /* permite truncar el sello en móvil */
+-}
+-
+-.trust-badge__titulo {
+-  font-size: var(--text-base, 1rem);
+-  color: var(--color-text-primary, currentColor);
+-}
+-
+-.trust-badge__sello-ledger {
+-  font-size: var(--text-xs, 0.75rem);
+-  font-family: var(--font-mono, monospace);
+-  color: var(--color-silver-600, #3d4755);
+-  overflow-wrap: anywhere; /* el sello largo no rompe el layout móvil */
+-}
+-
+-/* ── Secciones (acta · skills · verificación) ── */
++/* ── El cuerpo y las secciones (acta · skills · verificación) ── */
+ 
+ .trust-page__cuerpo {
+   display: flex;
+   flex-direction: column;
+-  gap: var(--space-6, 24px);
++  gap: 24px;
+ }
+ 
+ .trust-seccion {
+-  padding: var(--space-4, 16px);
+-  border: 1px solid var(--color-silver-600, #3d4755);
+-  border-radius: var(--radius-lg, 12px);
+-  background: var(--color-surface-1, #111827);
++  padding: 16px;
++  border: 1px solid var(--color-silver-600);
++  border-radius: var(--radius-lg);
++  background: var(--color-surface-1);
+ }
+ 
+ .trust-seccion__titulo {
+-  margin: 0 0 var(--space-3, 12px);
+-  font-size: var(--text-lg, 1.125rem);
+-  color: var(--color-text-primary, currentColor);
+-}
+-
+-/* La checklist del acta: fila por guardian, móvil-first */
+-
+-.trust-checklist {
+-  display: flex;
+-  flex-direction: column;
+-  gap: var(--space-3, 12px);
+-  margin: 0;
+-  padding: 0;
+-  list-style: none;
+-}
+-
+-.trust-checklist__item {
+-  display: grid;
+-  grid-template-columns: auto 1fr; /* marca + cuerpo; sha fluye abajo en móvil */
+-  grid-template-areas:
+-    "marca cuerpo"
+-    ". sha";
+-  gap: var(--space-1, 4px) var(--space-3, 12px);
+-  padding-bottom: var(--space-3, 12px);
+-  border-bottom: 1px solid var(--color-silver-600, #3d4755);
+-}
+-
+-.trust-checklist__item:last-child {
+-  padding-bottom: 0;
+-  border-bottom: none;
+-}
+-
+-.trust-checklist__marca {
+-  grid-area: marca;
+-  font-size: var(--text-lg, 1.125rem);
+-  font-weight: 700;
+-}
+-
+-.trust-checklist__cuerpo {
+-  grid-area: cuerpo;
+-  display: flex;
+-  flex-direction: column;
+-  gap: var(--space-1, 4px);
+-  min-width: 0;
+-}
+-
+-.trust-checklist__nombre {
+-  font-weight: 600;
+-  color: var(--color-text-primary, currentColor);
+-}
+-
+-.trust-checklist__version {
+-  font-weight: 400;
+-  color: var(--color-silver-600, #3d4755);
+-}
+-
+-.trust-checklist__estado {
+-  font-size: var(--text-xs, 0.75rem);
+-  font-weight: 700;
+-  letter-spacing: 0.08em;
+-  text-transform: uppercase;
+-}
+-
+-.trust-checklist__resumen {
+-  font-size: var(--text-sm, 0.875rem);
+-  color: var(--color-silver-600, #3d4755);
+-}
+-
+-.trust-checklist__detalle {
+-  font-size: var(--text-xs, 0.75rem);
+-  color: var(--color-rose-300, #e8798a);
+-}
+-
+-.trust-checklist__sha {
+-  grid-area: sha;
+-  justify-self: start;
+-  font-size: var(--text-xs, 0.75rem);
+-  font-family: var(--font-mono, monospace);
+-  color: var(--color-silver-600, #3d4755);
+-  padding: var(--space-1, 4px) var(--space-2, 8px);
+-  background: var(--color-surface-2, #1a2035);
+-  border-radius: var(--radius-sm, 4px);
+-}
+-
+-/* En pantallas anchas, el sha va a la derecha de la fila */
+-
+-@media (min-width: 640px) {
+-  .trust-checklist__item {
+-    grid-template-columns: auto 1fr auto;
+-    grid-template-areas: "marca cuerpo sha";
+-    align-items: start;
+-  }
+-
+-  .trust-checklist__sha {
+-    align-self: center;
+-  }
+-}
+-
+-/* Skills atestadas */
+-
+-.trust-skills__resumen {
+-  margin: 0 0 var(--space-2, 8px);
+-  color: var(--color-silver-600, #3d4755);
+-  line-height: 1.6;
+-}
+-
+-.trust-skills__estado--verde {
+-  margin: 0 0 var(--space-2, 8px);
+-  font-size: var(--text-sm, 0.875rem);
+-  color: var(--color-emerald-500, #2d8f5c);
+-}
+-
+-.trust-skills__fallos {
+-  display: flex;
+-  flex-direction: column;
+-  gap: var(--space-1, 4px);
+-  margin: 0 0 var(--space-2, 8px);
+-  padding: 0;
+-  list-style: none;
+-}
+-
+-.trust-skills__fallo {
+-  font-size: var(--text-xs, 0.75rem);
+-  color: var(--color-rose-300, #e8798a);
+-}
+-
+-.trust-skills__sha {
+-  display: inline-block;
+-  font-size: var(--text-xs, 0.75rem);
+-  font-family: var(--font-mono, monospace);
+-  color: var(--color-silver-600, #3d4755);
+-  padding: var(--space-1, 4px) var(--space-2, 8px);
+-  background: var(--color-surface-2, #1a2035);
+-  border-radius: var(--radius-sm, 4px);
+-}
+-
+-/* Verificación del tercero: los comandos como entradas de manual */
+-
+-.trust-verificacion__nota {
+-  margin: 0 0 var(--space-3, 12px);
+-  color: var(--color-silver-600, #3d4755);
+-  line-height: 1.6;
+-}
+-
+-.trust-verificacion__comandos {
+-  display: flex;
+-  flex-direction: column;
+-  gap: var(--space-3, 12px);
+-  margin: 0;
+-}
+-
+-.trust-verificacion__entrada dt {
+-  font-size: var(--text-xs, 0.75rem);
+-  font-weight: 600;
+-  text-transform: uppercase;
+-  letter-spacing: 0.08em;
+-  color: var(--color-silver-600, #3d4755);
+-  margin-bottom: var(--space-1, 4px);
+-}
+-
+-.trust-verificacion__entrada dd {
+-  margin: 0;
+-}
+-
+-.trust-verificacion__entrada code {
+-  display: inline-block;
+-  width: 100%;
+-  box-sizing: border-box;
+-  padding: var(--space-2, 8px) var(--space-3, 12px);
+-  font-family: var(--font-mono, monospace);
+-  font-size: var(--text-sm, 0.875rem);
+-  background: var(--color-surface-2, #1a2035);
+-  border: 1px solid var(--color-silver-600, #3d4755);
+-  border-radius: var(--radius-sm, 4px);
+-  color: var(--color-gold-200, #e8d5a0);
+-  overflow-wrap: anywhere; /* el comando no rompe el móvil */
++  margin: 0 0 12px;
++  font-size: 1.125rem;
++  color: var(--color-silver-100);
+ }
+diff --git a/club-platform-castillo_country_club/frontend/src/features/trust/TrustPage.tsx b/club-platform-castillo_country_club/frontend/src/features/trust/TrustPage.tsx
+index 4c1e84f..73530ea 100644
+--- a/club-platform-castillo_country_club/frontend/src/features/trust/TrustPage.tsx
++++ b/club-platform-castillo_country_club/frontend/src/features/trust/TrustPage.tsx
+@@ -16,8 +16,9 @@ import { TrustBadge } from "./components/TrustBadge";
+ import { VerificacionTercero } from "./components/VerificacionTercero";
+ import { usePanelConfianza } from "./hooks/usePanelConfianza";
+ import { Button } from "@/shared/components/ui/Button";
++import "./TrustPage.css";
+ 
+-export default function TrustPage() {
++export function TrustPage() {
+   const { data, error, cargando, recargar } = usePanelConfianza();
+ 
+   return (
+diff --git a/club-platform-castillo_country_club/frontend/src/features/trust/components/ActaGuardianes.css b/club-platform-castillo_country_club/frontend/src/features/trust/components/ActaGuardianes.css
+new file mode 100644
+index 0000000..6f48eef
+--- /dev/null
++++ b/club-platform-castillo_country_club/frontend/src/features/trust/components/ActaGuardianes.css
+@@ -0,0 +1,98 @@
++/* ═══════════════════════════════════════════════════════════════
++   src/features/trust/components/ActaGuardianes.css
++   Fase 2.1 — Q-FE-01 · La checklist del acta (ADR-0024)
++
++   Fila por guardian, móvil-first: el sha fluye abajo en pantallas
++   angostas y va a la derecha ≥640px. Color solo var(--color-*).
++   ═══════════════════════════════════════════════════════════════ */
++
++.trust-checklist {
++  display: flex;
++  flex-direction: column;
++  gap: 12px;
++  margin: 0;
++  padding: 0;
++  list-style: none;
++}
++
++.trust-checklist__item {
++  display: grid;
++  grid-template-columns: auto 1fr; /* marca + cuerpo; sha fluye abajo en móvil */
++  grid-template-areas:
++    "marca cuerpo"
++    ". sha";
++  gap: 4px 12px;
++  padding-bottom: 12px;
++  border-bottom: 1px solid var(--color-silver-600);
++}
++
++.trust-checklist__item:last-child {
++  padding-bottom: 0;
++  border-bottom: none;
++}
++
++.trust-checklist__marca {
++  grid-area: marca;
++  font-size: 1.125rem;
++  font-weight: 700;
++}
++
++.trust-checklist__cuerpo {
++  grid-area: cuerpo;
++  display: flex;
++  flex-direction: column;
++  gap: 4px;
++  min-width: 0;
++}
++
++.trust-checklist__nombre {
++  font-weight: 600;
++  color: var(--color-silver-100);
++}
++
++.trust-checklist__version {
++  font-weight: 400;
++  color: var(--color-silver-600);
++}
++
++.trust-checklist__estado {
++  font-size: 0.75rem;
++  font-weight: 700;
++  letter-spacing: 0.08em;
++  text-transform: uppercase;
++}
++
++.trust-checklist__resumen {
++  font-size: 0.875rem;
++  color: var(--color-silver-600);
++}
++
++.trust-checklist__detalle {
++  font-size: 0.75rem;
++  color: var(--color-rose-300);
++}
++
++.trust-checklist__sha {
++  grid-area: sha;
++  justify-self: start;
++  font-size: 0.75rem;
++  font-family: var(--font-mono);
++  color: var(--color-silver-600);
++  padding: 4px 8px;
++  background: var(--color-surface-2);
++  border-radius: var(--radius-sm);
++}
++
++/* En pantallas anchas, el sha va a la derecha de la fila */
++
++@media (min-width: 640px) {
++  .trust-checklist__item {
++    grid-template-columns: auto 1fr auto;
++    grid-template-areas: "marca cuerpo sha";
++    align-items: start;
++  }
++
++  .trust-checklist__sha {
++    align-self: center;
++  }
++}
+diff --git a/club-platform-castillo_country_club/frontend/src/features/trust/components/ActaGuardianes.tsx b/club-platform-castillo_country_club/frontend/src/features/trust/components/ActaGuardianes.tsx
+index 34813d4..b1c90d1 100644
+--- a/club-platform-castillo_country_club/frontend/src/features/trust/components/ActaGuardianes.tsx
++++ b/club-platform-castillo_country_club/frontend/src/features/trust/components/ActaGuardianes.tsx
+@@ -12,6 +12,7 @@
+ 
+ import { ETIQUETA_ESTADO, TOKEN_ESTADO, shaCorto } from "../lib/panel";
+ import type { GuardianConfianza } from "../types";
++import "./ActaGuardianes.css";
+ 
+ interface Props {
+   guardianes: GuardianConfianza[];
+diff --git a/club-platform-castillo_country_club/frontend/src/features/trust/components/SkillsAtestadas.css b/club-platform-castillo_country_club/frontend/src/features/trust/components/SkillsAtestadas.css
+new file mode 100644
+index 0000000..1606e5d
+--- /dev/null
++++ b/club-platform-castillo_country_club/frontend/src/features/trust/components/SkillsAtestadas.css
+@@ -0,0 +1,43 @@
++/* ═══════════════════════════════════════════════════════════════
++   src/features/trust/components/SkillsAtestadas.css
++   Fase 2.1 — Q-FE-01 · Skills atestadas (ADR-0024)
++
++   «¿Qué sabía hacer?» — resumen, veredicto del índice y su sha.
++   Color solo var(--color-*); escala 4/8.
++   ═══════════════════════════════════════════════════════════════ */
++
++.trust-skills__resumen {
++  margin: 0 0 8px;
++  color: var(--color-silver-600);
++  line-height: 1.6;
++}
++
++.trust-skills__estado--verde {
++  margin: 0 0 8px;
++  font-size: 0.875rem;
++  color: var(--color-emerald-500);
++}
++
++.trust-skills__fallos {
++  display: flex;
++  flex-direction: column;
++  gap: 4px;
++  margin: 0 0 8px;
++  padding: 0;
++  list-style: none;
++}
++
++.trust-skills__fallo {
++  font-size: 0.75rem;
++  color: var(--color-rose-300);
++}
++
++.trust-skills__sha {
++  display: inline-block;
++  font-size: 0.75rem;
++  font-family: var(--font-mono);
++  color: var(--color-silver-600);
++  padding: 4px 8px;
++  background: var(--color-surface-2);
++  border-radius: var(--radius-sm);
++}
+diff --git a/club-platform-castillo_country_club/frontend/src/features/trust/components/SkillsAtestadas.tsx b/club-platform-castillo_country_club/frontend/src/features/trust/components/SkillsAtestadas.tsx
+index d477700..3f0e1f7 100644
+--- a/club-platform-castillo_country_club/frontend/src/features/trust/components/SkillsAtestadas.tsx
++++ b/club-platform-castillo_country_club/frontend/src/features/trust/components/SkillsAtestadas.tsx
+@@ -10,6 +10,7 @@
+ 
+ import { shaCorto } from "../lib/panel";
+ import type { SkillsConfianza } from "../types";
++import "./SkillsAtestadas.css";
+ 
+ interface Props {
+   skills: SkillsConfianza;
+diff --git a/club-platform-castillo_country_club/frontend/src/features/trust/components/TrustBadge.css b/club-platform-castillo_country_club/frontend/src/features/trust/components/TrustBadge.css
+new file mode 100644
+index 0000000..859ee3d
+--- /dev/null
++++ b/club-platform-castillo_country_club/frontend/src/features/trust/components/TrustBadge.css
+@@ -0,0 +1,57 @@
++/* ═══════════════════════════════════════════════════════════════
++   src/features/trust/components/TrustBadge.css
++   Fase 2.1 — Q-FE-01 · El badge insignia (ADR-0024)
++
++   Token-first: color SOLO por var(--color-*) sin fallback literal
++   (X-13); espaciado en escala 4/8. El badge es <output> aria-live —
++   el estado del gobierno se anuncia, no se adivina.
++   ═══════════════════════════════════════════════════════════════ */
++
++.trust-badge {
++  display: flex;
++  align-items: center;
++  gap: 16px;
++  padding: 16px 20px;
++  border: 1px solid var(--color-gold-500);
++  border-radius: var(--radius-lg);
++  background: var(--color-surface-1);
++}
++
++.trust-badge--hallazgos {
++  border-color: var(--color-rose-400);
++}
++
++.trust-badge__sello {
++  display: grid;
++  place-items: center;
++  width: 48px;
++  height: 48px;
++  flex-shrink: 0;
++  border-radius: 50%;
++  font-size: 1.25rem;
++  background: var(--color-emerald-500);
++  color: var(--color-surface-0);
++}
++
++.trust-badge--hallazgos .trust-badge__sello {
++  background: var(--color-rose-400);
++}
++
++.trust-badge__cuerpo {
++  display: flex;
++  flex-direction: column;
++  gap: 4px;
++  min-width: 0; /* permite truncar el sello en móvil */
++}
++
++.trust-badge__titulo {
++  font-size: 1rem;
++  color: var(--color-silver-100);
++}
++
++.trust-badge__sello-ledger {
++  font-size: 0.75rem;
++  font-family: var(--font-mono);
++  color: var(--color-silver-600);
++  overflow-wrap: anywhere; /* el sello largo no rompe el layout móvil */
++}
+diff --git a/club-platform-castillo_country_club/frontend/src/features/trust/components/TrustBadge.tsx b/club-platform-castillo_country_club/frontend/src/features/trust/components/TrustBadge.tsx
+index b46520e..5aad21d 100644
+--- a/club-platform-castillo_country_club/frontend/src/features/trust/components/TrustBadge.tsx
++++ b/club-platform-castillo_country_club/frontend/src/features/trust/components/TrustBadge.tsx
+@@ -11,6 +11,7 @@
+ 
+ import { subtituloBadge, tituloBadge } from "../lib/panel";
+ import type { PanelConfianza } from "../types";
++import "./TrustBadge.css";
+ 
+ interface Props {
+   panel: PanelConfianza;
+diff --git a/club-platform-castillo_country_club/frontend/src/features/trust/components/VerificacionTercero.css b/club-platform-castillo_country_club/frontend/src/features/trust/components/VerificacionTercero.css
+new file mode 100644
+index 0000000..fb3af52
+--- /dev/null
++++ b/club-platform-castillo_country_club/frontend/src/features/trust/components/VerificacionTercero.css
+@@ -0,0 +1,48 @@
++/* ═══════════════════════════════════════════════════════════════
++   src/features/trust/components/VerificacionTercero.css
++   Fase 2.1 — Q-FE-01 · Audit trail del tercero (ADR-0024)
++
++   Los comandos como entradas de manual: dt en mayúsculas tracking,
++   code monospace con overflow-wrap para que el comando no rompa el
++   móvil. Color solo var(--color-*).
++   ═══════════════════════════════════════════════════════════════ */
++
++.trust-verificacion__nota {
++  margin: 0 0 12px;
++  color: var(--color-silver-600);
++  line-height: 1.6;
++}
++
++.trust-verificacion__comandos {
++  display: flex;
++  flex-direction: column;
++  gap: 12px;
++  margin: 0;
++}
++
++.trust-verificacion__entrada dt {
++  font-size: 0.75rem;
++  font-weight: 600;
++  text-transform: uppercase;
++  letter-spacing: 0.08em;
++  color: var(--color-silver-600);
++  margin-bottom: 4px;
++}
++
++.trust-verificacion__entrada dd {
++  margin: 0;
++}
++
++.trust-verificacion__entrada code {
++  display: inline-block;
++  width: 100%;
++  box-sizing: border-box;
++  padding: 8px 12px;
++  font-family: var(--font-mono);
++  font-size: 0.875rem;
++  background: var(--color-surface-2);
++  border: 1px solid var(--color-silver-600);
++  border-radius: var(--radius-sm);
++  color: var(--color-gold-200);
++  overflow-wrap: anywhere; /* el comando no rompe el móvil */
++}
+diff --git a/club-platform-castillo_country_club/frontend/src/features/trust/components/VerificacionTercero.tsx b/club-platform-castillo_country_club/frontend/src/features/trust/components/VerificacionTercero.tsx
+index 97d71fc..d45ae15 100644
+--- a/club-platform-castillo_country_club/frontend/src/features/trust/components/VerificacionTercero.tsx
++++ b/club-platform-castillo_country_club/frontend/src/features/trust/components/VerificacionTercero.tsx
+@@ -10,6 +10,7 @@
+ // ═══════════════════════════════════════════════════════════════
+ 
+ import type { VerificacionTercero as Verificacion } from "../types";
++import "./VerificacionTercero.css";
+ 
+ interface Props {
+   verificacion: Verificacion;
+diff --git a/club-platform-castillo_country_club/frontend/src/features/trust/hooks/usePanelConfianza.ts b/club-platform-castillo_country_club/frontend/src/features/trust/hooks/usePanelConfianza.ts
+index ed4209a..886c8ef 100644
+--- a/club-platform-castillo_country_club/frontend/src/features/trust/hooks/usePanelConfianza.ts
++++ b/club-platform-castillo_country_club/frontend/src/features/trust/hooks/usePanelConfianza.ts
+@@ -2,18 +2,17 @@
+ // src/features/trust/hooks/usePanelConfianza.ts
+ // Fase 2.1 — Q-FE-01 · El feed del panel (ADR-0024)
+ //
+-// Consume /api/gobierno/confianza con los estados diseñados (loading
+-// · error · data) — el patrón de api.ts del corpus (fetch + estados
+-// explícitos, cero spinners decorativos: agentic waiting es estado,
+-// no animación).
++// Consume el panel vía fetchPanelConfianza (api.ts, la capa MCP/REST
++// sancionada — X-03) con los estados diseñados (loading · error ·
++// data): fetch + estados explícitos, cero spinners decorativos —
++// agentic waiting es estado, no animación (BD-5).
+ // ═══════════════════════════════════════════════════════════════
+ 
+ import { useCallback, useEffect, useState } from "react";
+ 
+-import type { PanelConfianza } from "../types";
++import { fetchPanelConfianza } from "@/shared/lib/api";
+ 
+-const API_BASE = "/api" as const;
+-const ENDPOINT = `${API_BASE}/gobierno/confianza`;
++import type { PanelConfianza } from "../types";
+ 
+ interface EstadoPanel {
+   data: PanelConfianza | null;
+@@ -32,11 +31,7 @@ export function usePanelConfianza(): EstadoPanel & { recargar: () => void } {
+   useEffect(() => {
+     let vivo = true;
+     setCargando(true);
+-    fetch(ENDPOINT)
+-      .then(async (r) => {
+-        if (!r.ok) throw new Error(`HTTP ${r.status}`);
+-        return (await r.json()) as PanelConfianza;
+-      })
++    fetchPanelConfianza<PanelConfianza>()
+       .then((d) => {
+         if (!vivo) return;
+         setData(d);
+diff --git a/club-platform-castillo_country_club/frontend/src/shared/lib/api.ts b/club-platform-castillo_country_club/frontend/src/shared/lib/api.ts
+index 931a558..bf501f6 100644
+--- a/club-platform-castillo_country_club/frontend/src/shared/lib/api.ts
++++ b/club-platform-castillo_country_club/frontend/src/shared/lib/api.ts
+@@ -156,6 +156,40 @@ const AUTH_TOKEN_EXPIRY_MARGIN_MS = 60_000;
+ const AUTH_TIMEOUT_MS = 10_000;
+ const HEALTH_TIMEOUT_MS = 5_000;
+ 
++/**
++ * Panel de confianza (ADR-0024) — direct REST call (not MCP routed).
++ * READ-ONLY bridge BFF: sirve el acta de gobierno completa. Same
++ * fail-fast contract: 10s timeout (G8-07); shape-validated (G8-08).
++ */
++export async function fetchPanelConfianza<T>(): Promise<T> {
++  let response: unknown;
++  try {
++    response = await fetch(`${API_BASE}/gobierno/confianza`, {
++      signal: AbortSignal.timeout(AUTH_TIMEOUT_MS),
++    });
++  } catch (error) {
++    if (isAbortLikeError(error)) {
++      throw new APIError("El servidor no respondió a tiempo", 408);
++    }
++    throw error;
++  }
++
++  const maybeResp = response as { ok?: boolean; status?: number };
++  if (!maybeResp.ok || typeof maybeResp.status !== "number") {
++    throw new APIError(
++      `HTTP ${String(maybeResp.status)}`,
++      typeof maybeResp.status === "number" ? maybeResp.status : 502,
++    );
++  }
++
++  const body: Record<string, unknown> | null = await parseJsonBody(response);
++  if (body === null) {
++    throw new APIError("Respuesta del panel no válida", 502);
++  }
++  return body as T;
++}
++
++
+ // ═══════════════════════════════════════════════════════════
+ // §3 AUTH UTILITIES
+ // ═══════════════════════════════════════════════════════════
+-- 
+2.47.3
+

@@ -1,0 +1,230 @@
+From 9171905a9a575ffe8a56ec5d987c09a9e1a8ee5b Mon Sep 17 00:00:00 2001
+From: Z User <z@container>
+Date: Wed, 11 Nov 2026 16:57:37 +0000
+Subject: =?UTF-8?q?fix(B6.2-frontend):=20P0=20=E2=80=94=20restaurar=20capa?=
+ =?UTF-8?q?=20de=20utilities=20perdida=20por=20source('.')?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+POST-MORTEM P0 (detectado por delta de bundle en el build log del usuario,
+después de que 0002 ya estaba pusheado — el escepticismo sistemático gana):
+
+  index-*.css: 207,380B (post-0001) → 118,039B (post-0002)
+  .flex{ .grid{ .items-center{ .text-xs{ .hidden{ → 0 en dist
+  src/ usa: flex×1716 · items-center×875 · text-xs×603 · grid×559 …
+  20,464 atributos className — TODOS sin CSS en runtime.
+
+CAUSA RAÍZ: source() es relativo al STYLESHEET (src/styles/), no al root
+del frontend. 0002 usó source('.') → raíz de escaneo = solo los .css de
+src/styles/ → 0 archivos .tsx escaneados → la capa de utilities ENTERA
+desapareció del bundle. Y NINGÚN gate lo vio: build verde, tsc verde,
+VI verde (el VI escanea SRC, no DIST) — todos miraban el input; ninguno
+el OUTPUT. La aritmética lo delató: 96.9k (globals) + 18.1k (bailout)
+  + base ≈ 118,039B exactos = el bundle era SOLO el CSS hand-authored.
+
+FIX: source('..') = src/ completo (estilos + componentes que USAN las
+utilities). tools/ y scripts/ quedan fuera POR CONSTRUCCIÓN (viven fuera
+de src/) — contienen la sintaxis que POLICIAN, no la que usan. Bonus del
+alineamiento correcto: los 2 warnings CSS originales eran las variantes
+con comodín (--font-*/--color-*) que SOLO existen en tools/__tests__, así
+que el fix restaura las utilities Y mantiene 0 warnings — el 0002 había
+resuelto los warnings destruyendo la capa entera.
+
+GATE NUEVO — tools/verify-build-css.ts (pnpm run verify:build-css,
+también en precommit): sonda post-build del bundle real:
+  1. batería de 10 utilities presentes (las que src/ usa masivamente)
+  2. familia font-[family-name:var(--font-*)] presente (1490 usos /
+     73 archivos: mono/ui/display/body)
+  3. piso de tamaño: bundle > 1.4× el CSS hand-authored puro
+  4. sin sintaxis comodín de governance fugada al output
+Verificado bidireccional: FAIL 10/10 sobre el bundle 118k roto ·
+PASS (206,903B) sobre el fix. Nunca más un build verde con el CSS muerto.
+
+GATES E2E (74491e3 + 0001+0002+0003): build ✓ 18.55s · 0 warnings ·
+bundle 206,903B (utilities restauradas) · verify:build-css PASS · VI ALL
+CLEAR exit 0 · suite 9/9 · tsc 0 · 464P/6F pre-existentes.
+---
+ .../frontend/package.json                     |   3 +-
+ .../frontend/src/styles/globals.css           |  22 ++--
+ .../frontend/tools/verify-build-css.ts        | 119 ++++++++++++++++++
+ 3 files changed, 133 insertions(+), 11 deletions(-)
+ create mode 100644 club-platform-castillo_country_club/frontend/tools/verify-build-css.ts
+
+diff --git a/club-platform-castillo_country_club/frontend/package.json b/club-platform-castillo_country_club/frontend/package.json
+index 03613a0..c1db442 100644
+--- a/club-platform-castillo_country_club/frontend/package.json
++++ b/club-platform-castillo_country_club/frontend/package.json
+@@ -15,9 +15,10 @@
+     "test": "vitest run --passWithNoTests",
+     "test:watch": "vitest",
+     "verify:integration": "tsx ../scripts/verify-integration.ts",
++    "verify:build-css": "tsx tools/verify-build-css.ts",
+     "guardian": "tsx tools/architecture-guardian.ts",
+     "guardian:fix": "tsx tools/architecture-guardian.ts --fix",
+-    "precommit": "pnpm run guardian && pnpm run lint && pnpm run type-check"
++    "precommit": "pnpm run guardian && pnpm run lint && pnpm run type-check && pnpm run verify:build-css"
+   },
+   "dependencies": {
+     "@tanstack/react-query": "^5.62.0",
+diff --git a/club-platform-castillo_country_club/frontend/src/styles/globals.css b/club-platform-castillo_country_club/frontend/src/styles/globals.css
+index 1437cf5..9816b09 100644
+--- a/club-platform-castillo_country_club/frontend/src/styles/globals.css
++++ b/club-platform-castillo_country_club/frontend/src/styles/globals.css
+@@ -175,16 +175,18 @@
+  *     tokens exist (--radius-xl/--radius-lg). Tokenized.
+  */
+ 
+-@import "tailwindcss" source(".");
+-
+-/* B6-QA: los fixtures del check-3 usan la forma compacta real de la clase
+- * ("text-[var(--color-*)]") SOLO como string de prueba del masker — Tailwind
+- * v4 escanea .ts/.tsx como candidatos y genera utility CSS inválida para
+- * ambos. source() define la raíz de contenido (aquí: el propio src/, donde
+- * viven los componentes que realmente USAN utilities); las herramientas de
+- * governance (tools/, scripts/) contienen la sintaxis que POLICIAN, no la
+- * que usan — nunca deben generar CSS. */
+-@source not "../tools";
++@import "tailwindcss" source("..");
++
++/* B6-QA v3 (post-mortem del 0002): source() es relativo al STYLESHEET
++ * (src/styles/), no al root del frontend. 0002 usó source(".") → la raíz
++ * de escaneo colapsó a solo este directorio: 0 archivos .tsx escaneados,
++ * la capa de utilities ENTERA desapareció del bundle (index.css 207kB →
++ * 118kB ≈ solo el CSS hand-authored; .flex/.grid/.items-center: 0 en dist
++ * contra 1716/559/875 usos reales en src/). v3: source("..") = src/
++ * completo — estilos + los componentes que USAN las utilities. tools/ y
++ * scripts/ quedan fuera POR CONSTRUCCIÓN (viven fuera de src/): contienen
++ * la sintaxis que POLICIAN, no la que usan. El gate tools/verify-build-css
++ * blinda esta capa para siempre (falla si el bundle pierde las utilities). */
+ 
+ 
+ /* ═══════════════════════════════════════════════════════════════
+diff --git a/club-platform-castillo_country_club/frontend/tools/verify-build-css.ts b/club-platform-castillo_country_club/frontend/tools/verify-build-css.ts
+new file mode 100644
+index 0000000..1a6c639
+--- /dev/null
++++ b/club-platform-castillo_country_club/frontend/tools/verify-build-css.ts
+@@ -0,0 +1,119 @@
++/**
++ * verify-build-css — post-build bundle probe (B6-QA v3 gate).
++ *
++ * Post-mortem del 0002: `@import "tailwindcss" source(".")` es relativo al
++ * STYLESHEET (src/styles/), no al root — el escaneo colapsó a solo .css y
++ * la capa de utilities ENTERA desapareció del bundle (207kB → 118kB,
++ * .flex/.grid/.items-center: 0 en dist contra 1716/559/875 usos reales en
++ * src/). El build seguía siendo verde y el tsc seguía pasando: NINGÚN gate
++ * existente miraba el OUTPUT. Este gate sí.
++ *
++ * Contrato:
++ *   1. dist/assets/index-*.css existe y es el css de entry más grande.
++ *   2. Batería de utilities representativa PRESENTE (la sonda usa las que
++ *      el propio src/ usa masivamente: flex×1716, items-center×875,
++ *      text-xs×603, grid×559, hidden×137 …). Si Tailwind vuelve a perder
++ *      la raíz de escaneo, estas cuentan 0 y el gate FALLA.
++ *   3. Familia font-[family-name:var(--font-*)] presente (1490 usos reales
++ *      en 73 archivos: mono/ui/display/body) — su ausencia también delató
++ *      el 118k roto.
++ *   4. Piso de tamaño: el bundle debe superar el CSS hand-authored puro
++ *      (src/styles/*.css) por un margen mínimo — la capa de utilities
++ *      aportó ~89kB en 74491e3; un bundle que apenas supera el piso
++ *      señala scan colapsado, no optimización.
++ *   5. Sin selectores comodín inválidos: `var(--font-*)` / `var(--color-*)`
++ *      crudos en el bundle = sintaxis de governance fugada al output.
++ *
++ * Uso:  npx tsx tools/verify-build-css.ts [--quiet]
++ * Exit: 0 = PASS · 1 = FAIL (findings listados)
++ */
++
++import { execSync } from "node:child_process";
++import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
++import { join } from "node:path";
++
++const args = process.argv.slice(2);
++const quiet = args.includes("--quiet");
++const root = process.cwd(); // frontend/
++
++const log = (m: string) => !quiet && console.log(m);
++
++// ── 1. localizar el bundle de entry ────────────────────────────────
++const distAssets = join(root, "dist", "assets");
++if (!existsSync(distAssets)) {
++  console.error("FAIL: dist/assets/ no existe — corré pnpm run build primero.");
++  process.exit(1);
++}
++const cssFiles = readdirSync(distAssets)
++  .filter((f) => /^index-.*\.css$/.test(f) || /^shared-ui-.*\.css$/.test(f));
++if (cssFiles.length === 0) {
++  console.error("FAIL: no hay index-*.css en dist/assets/ — el build no generó CSS de entry.");
++  process.exit(1);
++}
++// El entry CSS es el más grande (index-*.css concentra la capa compartida).
++const entry = cssFiles
++  .map((f) => ({ f, size: statSync(join(distAssets, f)).size }))
++  .sort((a, b) => b.size - a.size)[0];
++const bundlePath = join(distAssets, entry.f);
++const bundle = readFileSync(bundlePath, "utf8");
++
++const findings: string[] = [];
++
++// ── 2. batería de utilities ────────────────────────────────────────
++// Escapado para grep literal: `.flex{` etc. Tailwind v4 emite
++// exactamente ese shape para las utilities usadas.
++const battery = [
++  ".flex{", ".grid{", ".hidden{", ".items-center{", ".text-xs{",
++  ".text-sm{", ".justify-between{", ".rounded-lg{", ".w-full{", ".font-semibold{",
++];
++const missing = battery.filter((u) => !bundle.includes(u));
++if (missing.length > 0) {
++  findings.push(
++    `utilities ausentes del bundle (${missing.length}/${battery.length}): ${missing.join(" ")} — raíz de escaneo de Tailwind colapsada (¿@source/source() apuntando mal?)`,
++  );
++}
++
++// ── 3. familia font-[family-name:var(--font-*)] ────────────────────
++const fontVariants = ["--font-mono", "--font-ui", "--font-display", "--font-body"];
++const fontMissing = fontVariants.filter((v) => !bundle.includes(`font-family:var(${v})`));
++if (fontMissing.length > 0) {
++  findings.push(
++    `familia font-[family-name:var(--font-*)] ausente: ${fontMissing.join(" ")} (1490 usos en 73 archivos la referencian)`,
++  );
++}
++
++// ── 4. piso de tamaño vs CSS hand-authored ─────────────────────────
++let handFloor = 0;
++for (const d of ["styles"]) {
++  const dir = join(root, "src", d);
++  if (!existsSync(dir)) continue;
++  for (const f of readdirSync(dir)) {
++    if (f.endsWith(".css")) handFloor += statSync(join(dir, f)).size;
++  }
++}
++// Margen mínimo: la capa de utilities aportó ~89kB sobre el piso en la
++// base 74491e3. 1.4x del piso deja pasar el caso bueno (207k vs 115k) y
++// frena el caso roto (118k vs 115k ≈ 1.03x).
++const minSize = Math.floor(handFloor * 1.4);
++if (entry.size < minSize) {
++  findings.push(
++    `bundle sospechosamente chico: ${entry.size}B vs piso hand-authored ${handFloor}B (mínimo ${minSize}B) — capa de utilities probablemente perdida`,
++  );
++}
++
++// ── 5. sin sintaxis de governance fugada al output ──────────────────
++const wildcards = ["var(--font-*)", "var(--color-*)"];
++const leaked = wildcards.filter((w) => bundle.includes(w));
++if (leaked.length > 0) {
++  findings.push(`sintaxis comodín de governance en el bundle: ${leaked.join(" ")} — el escaneo está tocando archivos que POLICIAN, no los que usan`);
++}
++
++// ── veredicto ──────────────────────────────────────────────────────
++if (findings.length > 0) {
++  console.error(`FAIL: ${findings.length} finding(s) contra ${entry.f} (${entry.size}B):`);
++  for (const f of findings) console.error(`  ✗ ${f}`);
++  process.exit(1);
++}
++
++log(`PASS: ${entry.f} · ${entry.size}B · utilities ✓ · familia font ✓ · piso ${handFloor}B ✓ · sin fugas ✓`);
++process.exit(0);
+-- 
+2.47.3
+

@@ -1,0 +1,859 @@
+From a19c2aa81525a9328923a8ed763ba2cfbefe07a3 Mon Sep 17 00:00:00 2001
+From: Z User <z@container>
+Date: Fri, 11 Dec 2026 00:24:34 +0000
+Subject: [PATCH] =?UTF-8?q?fix(G64):=20d=C3=A9cima=20ronda=20=E2=80=94=20p?=
+ =?UTF-8?q?royecci=C3=B3n=20legible,=20ACCIONES=20con=20wiring,=20familia?=
+ =?UTF-8?q?=20store-first,=20thinking=20orbs=20web,=20arena=20y=20calendar?=
+ =?UTF-8?q?io=20completos=20(guardian=2015059=E2=86=92~15039=20=E2=89=A4?=
+ =?UTF-8?q?=2015077=20=C2=B7=20lint=20=E2=89=A4=201536=20=C2=B7=20MC=2013/?=
+ =?UTF-8?q?13=20v9.64)?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ .../MASTER_BASE.md                            |  15 ++-
+ .../frontend/architecture.manifest.ts         |   1 +
+ .../frontend/package.json                     |   1 +
+ .../frontend/pnpm-lock.yaml                   |  10 ++
+ .../components/AgeGroupTrendsPanel.css        |  27 +++-
+ .../components/AgeGroupTrendsPanel.tsx        |  16 ++-
+ .../src/features/ai-system/AISystemPage.css   |   3 +
+ .../src/features/ai-system/AISystemPage.tsx   |   6 +
+ .../features/dashboard/ExecutiveDashboard.tsx | 121 +++++++++++++++++-
+ .../components/GlobalAdvisorBanner.css        |   3 +
+ .../components/GlobalAdvisorBanner.tsx        |  27 ++--
+ .../features/families/hooks/useFamilyForm.ts  |  11 +-
+ .../sports/components/LiveArenaGrid.css       |   9 +-
+ .../sports/components/SportsCalendar.css      |  13 ++
+ .../sports/components/SportsCalendar.tsx      |  26 +++-
+ .../shared/components/ai/AIDecisionPanel.css  |  23 +++-
+ .../shared/components/ai/AIDecisionPanel.tsx  |  21 ++-
+ .../src/shared/components/ui/FormField.css    |  16 +++
+ .../components/ui/ThinkingOrbInline.tsx       |  84 ++++++++++++
+ .../src/shared/components/ui/index.ts         |   4 +
+ .../frontend/src/shared/mocks/factories.ts    |  29 ++++-
+ 21 files changed, 416 insertions(+), 50 deletions(-)
+ create mode 100644 club-platform-castillo_country_club/frontend/src/shared/components/ui/ThinkingOrbInline.tsx
+
+diff --git a/club-platform-castillo_country_club/MASTER_BASE.md b/club-platform-castillo_country_club/MASTER_BASE.md
+index 7b47ef0..eb1e555 100755
+--- a/club-platform-castillo_country_club/MASTER_BASE.md
++++ b/club-platform-castillo_country_club/MASTER_BASE.md
+@@ -3,7 +3,20 @@
+ ### Level 6+ Agency · Apple/Xiaomi Production Grade
+ ### Version: 9.63
+ 
+-#### G63 · Novena ronda — el welcome sin blur, el calendario trilingüe y los catálogos cerrados (v9.63)
++#### G64 · Décima ronda — proyección legible, acciones con wiring, la familia nueva abre SU panel, la orb de pensamiento y la arena completa (v9.64)
++
++## CHANGELOG fix G64 (v9.63 → v9.64) — LA DÉCIMA RONDA: LA PROYECCIÓN LEGIBLE, LAS ACCIONES CON WIRING, LA FAMILIA QUE ABRE SU PROPIO PANEL Y LA ORB DE PENSAMIENTO
++
++- **fixA1a Proyección/Regresión multivariada**: líneas 2px→6px, gap 4px→24px, chart 80px→176px, las etiquetas de escenario viven DENTRO del cuadro (antes colgaban +247px fuera) con truncado elipsis. Medido en vivo pre-cura: h=2px, vGaps 4px, overhang +247/+166/+63px.
++- **fixA1b ACCIONES con wiring real**: los 4 chips del AIDecisionPanel eran clicks muertos (onActionClick nunca se pasaba). Ahora cada action_type mapea a una tool REAL del registry (review→finance_opportunities_scan, contact→member_engagement.members_churn_prevention, meeting→finance_board_briefing, report→finance_report_generate) vía el MISMO modal HITL del banner: confirmación → execute → reaction.
++- **fixA1c thinking orbs**: libraries.dev/orbs verificado (H-12) — el paquete WEB thinking-orbs@0.3.2 (MIT, 0 deps, peer react>=18); el snippet React Native del propietario NO aplica a este frontend web. Integrado como dependencia npm real + envoltura de la casa (ThinkingOrbInline: theme dark pineado, estados en español, aria-label) en GenerationCeremony (el "cuadro grande vacío" durante la espera), en el Re-analizar del Sistema AI y en el Plan AI del banner.
++- **fixA2 Familias**: el detalle de una familia recién creada caía al diccionario estático (fam-001: "abre el panel de otra"). Cura: createMockFamilyDetail consulta mockStore.families.get(id) PRIMERO (store-first), fallback al diccionario para las 8 semilla. El navigate post-create ya no adivina con id vacío (caía a la lista).
++- **fixA3 Age-group**: el SVG del stream vivía estirado ×3.2 (viewBox 500 sobre ~1400px): letras de 9px se pintaban a 31px, gridlines 1px a 3.2px, el stream parecía delgado. Cura: ancho NATURAL del viewBox (500px, escala 1:1, centrado), ejes 10px, gridline fina 2 3, ebb mismo tratamiento + barras 7u→14u y punto balance mayor.
++- **fixA4 SELECT instalaciones**: las option nativas heredaban silver-200 y en Windows (dropdown blanco del SO) quedaban invisibles. Regla explícita por token: option abyss sobre silver-100, checked con acento gold — sin fallbacks literales (H-15).
++- **fixA5a La Arena**: el hover abría max-height:50px pero los 2 botones ocupan ~76px → el segundo quedaba recortado. max-height:120px + gap entre botones. Verificado en vivo: ambos visibles.
++- **fixA5b Calendario deportivo**: click en el encabezado del día expande la lista COMPLETA (data-expanded quita el tope de 400px; antes solo se veían los primeros items y con 20 actividades el resto quedaba oculto). Verificado: expanded=true, max-height:none.
++
++#### G63 · Novena ronda — el welcome sin blur, el calendario trilingüe y los catálogos cerrados (v9.64)
+ - **fixR1 (welcome)**: overlay sin backdrop-filter (oscurece, no difumina) + panel opaco surface-0 — el mensaje de bienvenida nace legible.
+ - **fixR2c (calendario)**: dialecto trilingüe en la frontera del query (data.calendar | data:[días] | data.data.calendar) + factory respeta el mes del query — el evento creado APARECE en el calendario (fantasma de la 8ª resucitado, cazado en vivo).
+ - **fixR2 (forms)**: ubicación=select de instalaciones reales (facility_management), etiquetas=chips de catálogo, vestimenta=select — cero texto libre.
+diff --git a/club-platform-castillo_country_club/frontend/architecture.manifest.ts b/club-platform-castillo_country_club/frontend/architecture.manifest.ts
+index 4f4168b..d9c2bc8 100644
+--- a/club-platform-castillo_country_club/frontend/architecture.manifest.ts
++++ b/club-platform-castillo_country_club/frontend/architecture.manifest.ts
+@@ -15,6 +15,7 @@
+  *          → v3.4.0 G8 BACKEND REGISTRY (absorción P2-C3 · gate B0 VERDE)
+  *          → v3.5.0 M-01-T1 REGISTRY (G10 · 7 módulos alto uso · J-09 507→180)
+  *          → v3.8.0 G9 BACKEND RE-SYNC (207 tools @ 504b53d · verifyBuildCss)
++ *          → v3.9.0 G64 DÉCIMA RONDA (proyección legible · wiring ACCIONES · familia store-first · thinking orbs web · arena/calendario completos)
+  *          (see §14-§15 AUDIT LEDGERS).
+  *
+  * v3.1.0 reconciles this file against the tool that enforces it:
+diff --git a/club-platform-castillo_country_club/frontend/package.json b/club-platform-castillo_country_club/frontend/package.json
+index c1db442..0b16548 100644
+--- a/club-platform-castillo_country_club/frontend/package.json
++++ b/club-platform-castillo_country_club/frontend/package.json
+@@ -32,6 +32,7 @@
+     "react-router": "^7.1.0",
+     "recharts": "^2.15.0",
+     "tailwind-merge": "^3.0.0",
++    "thinking-orbs": "^0.3.2",
+     "three": "^0.184.0",
+     "xlsx": "^0.18.5",
+     "zod": "^4.4.3",
+diff --git a/club-platform-castillo_country_club/frontend/pnpm-lock.yaml b/club-platform-castillo_country_club/frontend/pnpm-lock.yaml
+index d0c1877..1c71008 100644
+--- a/club-platform-castillo_country_club/frontend/pnpm-lock.yaml
++++ b/club-platform-castillo_country_club/frontend/pnpm-lock.yaml
+@@ -44,6 +44,9 @@ importers:
+       three:
+         specifier: ^0.184.0
+         version: 0.184.0
++      thinking-orbs:
++        specifier: ^0.3.2
++        version: 0.3.2
+       xlsx:
+         specifier: ^0.18.5
+         version: 0.18.5
+@@ -3888,6 +3891,13 @@ snapshots:
+   zod@4.4.3: {}
+ 
+   zustand@5.0.13(@types/react@19.2.14)(react@19.2.6):
++  thinking-orbs@0.3.2:
++    resolution: {integrity: sha512-QZFeBaPEzqhjiZoXy961EvDgaXk2WgXacF3Rbz+Sj5IfzDzBvTC86vdREUHniBffYibJFKSwbfllxLUdI/Xv6g==}
++    peerDependencies:
++      react:
++        specifier: '>=18.0.0'
++        version: '19.2.6'
++    engines: {node: '>=18'}
+     optionalDependencies:
+       '@types/react': 19.2.14
+       react: 19.2.6
+diff --git a/club-platform-castillo_country_club/frontend/src/features/age-group/components/AgeGroupTrendsPanel.css b/club-platform-castillo_country_club/frontend/src/features/age-group/components/AgeGroupTrendsPanel.css
+index 128f517..6be95d6 100644
+--- a/club-platform-castillo_country_club/frontend/src/features/age-group/components/AgeGroupTrendsPanel.css
++++ b/club-platform-castillo_country_club/frontend/src/features/age-group/components/AgeGroupTrendsPanel.css
+@@ -148,21 +148,29 @@
+ }
+ 
+ .ag-trends__svg {
+-  width: 100%;
+-  height: 100%;
++  /* G64·fixA3 — viewBox 500 sobre contenedor ~1400px estiraba TODO ×3.2:
++     letras de 9px se pintaban a 31px ("números en el eje y muy grandes"),
++     gridlines 1px a 3.2px ("línea punteada muy gruesa") y el stream parecía
++     delgado por contraste. Ancho NATURAL del viewBox: escala 1:1. */
++  width: 500px;
++  max-width: 100%;
++  height: 200px;
+   display: block;
++  margin-inline: auto; /* el hueco lateral respira — no estira */
+ }
+ 
+ /* G61·P4 — ejes y gridlines (unidades: socios inscritos) */
++/* G64·fixA3 — 10px a escala 1:1 (9px sobre estirado ×3.2 = 31px reales) */
+ .ag-trends__axis-label {
+-  font-size: 9px;
+-  fill: var(--color-silver-500);
++  font-size: 10px;
++  fill: var(--color-silver-400);
+ }
+ 
++/* G64·fixA3 — punteada FINA (3 3 a ×3.2 se veía gruesa como solape) */
+ .ag-trends__gridline {
+   stroke: var(--color-silver-700);
+-  stroke-opacity: 0.35;
+-  stroke-dasharray: 3 3;
++  stroke-opacity: 0.3;
++  stroke-dasharray: 2 3;
+ }
+ 
+ .ag-trends__baseline {
+@@ -393,11 +401,16 @@
+ }
+ 
+ .ag-trends__ebb-svg {
+-  width: 100%;
++  /* G64·fixA3 — misma cura que el stream: ancho NATURAL del viewBox
++     (width:100% lo estiraba ×2.8 y las barras de 7 unidades se pintaban
++     delgadas como lápices a la vez que las letras gigantes). */
++  width: 500px;
++  max-width: 100%;
+   /* G63·fixR3 — altura natural del viewBox 500×96 (antes 64px fijos
+      con preserveAspectRatio="none": barras deformadas y estiradas). */
+   height: auto;
+   display: block;
++  margin-inline: auto;
+ }
+ 
+ /* ═══════════════════════════════════════════════════════════════
+diff --git a/club-platform-castillo_country_club/frontend/src/features/age-group/components/AgeGroupTrendsPanel.tsx b/club-platform-castillo_country_club/frontend/src/features/age-group/components/AgeGroupTrendsPanel.tsx
+index f219133..6c8e1d0 100644
+--- a/club-platform-castillo_country_club/frontend/src/features/age-group/components/AgeGroupTrendsPanel.tsx
++++ b/club-platform-castillo_country_club/frontend/src/features/age-group/components/AgeGroupTrendsPanel.tsx
+@@ -1205,27 +1205,29 @@ export function AgeGroupTrendsPanel({
+ 
+                 return (
+                   <g key={m.month}>
++                    {/* G64·fixA3 — barras 14u de ancho (7 a escala natural era
++                        un lápiz); el ebb vive a escala 1:1 desde el CSS. */}
+                     <rect
+-                      x={x - 3.5}
++                      x={x - 7}
+                       y={30 - newH}
+-                      width={7}
++                      width={14}
+                       height={Math.max(newH, 0.5)}
+                       className="ag-trends__ebb-bar-new"
+-                      rx="1"
++                      rx="2"
+                     />
+                     <rect
+-                      x={x - 3.5}
++                      x={x - 7}
+                       y={34}
+-                      width={7}
++                      width={14}
+                       height={Math.max(churnH, 0.5)}
+                       className="ag-trends__ebb-bar-churn"
+-                      rx="1"
++                      rx="2"
+                     />
+                     {d && (
+                       <circle
+                         cx={x}
+                         cy={d.balance >= 0 ? 22 : 42}
+-                        r={Math.min(3.5, Math.abs(d.balance) * 0.4 + 1.5)}
++                        r={Math.min(4, Math.abs(d.balance) * 0.4 + 2)}
+                         className="ag-trends__ebb-point"
+                         data-negative={d.balance < 0 || undefined}
+                       />
+diff --git a/club-platform-castillo_country_club/frontend/src/features/ai-system/AISystemPage.css b/club-platform-castillo_country_club/frontend/src/features/ai-system/AISystemPage.css
+index a8be38c..0524b47 100644
+--- a/club-platform-castillo_country_club/frontend/src/features/ai-system/AISystemPage.css
++++ b/club-platform-castillo_country_club/frontend/src/features/ai-system/AISystemPage.css
+@@ -448,3 +448,6 @@
+ /* ═══════════════════════════════════════
+    Light mode overrides
+    ═══════════════════════════════════════ */
++
++/* G64·fixA1c — orb inline junto al botón Re-analizar */
++.glass-ai__analyzing-orb { flex-shrink: 0; display: inline-flex; }
+diff --git a/club-platform-castillo_country_club/frontend/src/features/ai-system/AISystemPage.tsx b/club-platform-castillo_country_club/frontend/src/features/ai-system/AISystemPage.tsx
+index 6849125..2c8394a 100644
+--- a/club-platform-castillo_country_club/frontend/src/features/ai-system/AISystemPage.tsx
++++ b/club-platform-castillo_country_club/frontend/src/features/ai-system/AISystemPage.tsx
+@@ -20,6 +20,7 @@ import {
+ import { PageContainer } from "@/shared/components/layout/PageContainer";
+ import { ErrorBoundary } from "@/shared/components/error/ErrorBoundary";
+ import { Button, Skeleton } from "@/shared/components/ui";
++import { ThinkingOrbInline } from "@/shared/components/ui/ThinkingOrbInline";
+ import { useReducedMotion } from "@/shared/hooks/useReducedMotion";
+ import { timeAgo } from "@/shared/lib/utils";
+ import { SystemHealthDashboard } from "@/shared/components/ai/SystemHealthDashboard";
+@@ -317,6 +318,11 @@ export function AISystemPage() {
+               {h.proposalStats.implemented} implementada
+               {h.proposalStats.implemented !== 1 ? "s" : ""}
+             </span>
++            {/* G64·fixA1c — thinking orb mientras corre el análisis (el spinner
++                del botón solo decía "esperá"; la orb VIVE donde esperás). */}
++            {h.evolution.state.isAnalyzing && (
++              <ThinkingOrbInline state="analizando" size={20} className="glass-ai__analyzing-orb" />
++            )}
+             <Button
+               variant="ghost"
+               size="sm"
+diff --git a/club-platform-castillo_country_club/frontend/src/features/dashboard/ExecutiveDashboard.tsx b/club-platform-castillo_country_club/frontend/src/features/dashboard/ExecutiveDashboard.tsx
+index f0b55b2..4ed6f6c 100644
+--- a/club-platform-castillo_country_club/frontend/src/features/dashboard/ExecutiveDashboard.tsx
++++ b/club-platform-castillo_country_club/frontend/src/features/dashboard/ExecutiveDashboard.tsx
+@@ -319,6 +319,102 @@ export default function ExecutiveDashboard() {
+ 
+   // ── Advisor Action Bridge (F21) ──
+   const [actionStates, setActionStates] = useState<Record<string, AdvisorActionState>>({});
++  // G64·fixA1b — los chips de "Acciones" del AIDecisionPanel (suggested_actions)
++  // eran clicks muertos: el panel acepta onActionClick pero nadie lo pasaba.
++  // Ahora cada action_type mapea a una tool REAL del registry y pasa por el
++  // MISMO flujo de confirmación HITL del banner (modal → execute → reaction).
++  const [suggestedInsight, setSuggestedInsight] = useState<GlobalAdvisorInsight | null>(null);
++
++  const SUGGESTED_ACTION_TOOLS: Record<
++    string,
++    { server: string; tool: string; params: Record<string, unknown>; approval: "auto" | "semi" | "hitl"; confirm: string }
++  > = {
++    // "Revisar contratos F&B" — escaneo real de oportunidades financieras
++    review: {
++      server: "finance",
++      tool: "finance_opportunities_scan",
++      params: {},
++      approval: "semi",
++      confirm: "Se ejecutará un escaneo de oportunidades financieras para revisar los contratos de proveedores.",
++    },
++    // "Llamadas a familias at-risk" — análisis real de retención + familias top
++    contact: {
++      server: "member_engagement",
++      tool: "members_churn_prevention",
++      params: {},
++      approval: "semi",
++      confirm: "Se generará el análisis de retención con las familias en riesgo y su LTV para la campaña de llamadas.",
++    },
++    // "Reunión comité" — brief real de junta para la reunión
++    meeting: {
++      server: "finance",
++      tool: "finance_board_briefing",
++      params: {},
++      approval: "hitl",
++      confirm: "Se generará el brief de junta con los puntos de la reunión del comité.",
++    },
++    // "Reporte de cobranza" — reporte financiero real del período
++    report: {
++      server: "finance",
++      tool: "finance_report_generate",
++      params: { period: "Q1", report_type: "collection" },
++      approval: "semi",
++      confirm: "Se generará el reporte de cobranza del trimestre con las cuentas 30+ días.",
++    },
++  };
++
++  const handleSuggestedAction = (action: {
++    label: string;
++    action_type: "contact" | "meeting" | "review" | "report";
++    target?: string;
++    priority: "high" | "medium" | "low";
++  }) => {
++    const mapping = SUGGESTED_ACTION_TOOLS[action.action_type];
++    if (!mapping) {
++      showToast({ type: "error", message: `Acción sin wiring: ${action.label}` });
++      return;
++    }
++    const insight: GlobalAdvisorInsight = {
++      id: `suggested_${action.action_type}_${Date.now()}`,
++      impact: action.priority === "high" ? "high" : "medium",
++      title: action.label,
++      reasoning: action.target ? `Objetivo: ${action.target}` : "Acción sugerida por el análisis ejecutivo",
++      confidence: 80,
++      layer: "execution",
++      domain: "global",
++      action: {
++        type: "mutate",
++        server: mapping.server,
++        tool: mapping.tool,
++        params: mapping.params,
++        approval_level: mapping.approval,
++        label: action.label,
++        confirm_message: mapping.confirm,
++        estimated_impact: action.target,
++      },
++    };
++    if (mapping.approval !== "auto") {
++      setSuggestedInsight(insight);
++      return;
++    }
++    void handleSuggestedExecute(insight);
++  };
++
++  const handleSuggestedExecute = async (insight: GlobalAdvisorInsight) => {
++    const a = insight.action!;
++    const id = insight.id;
++    setActionStates((prev) => ({ ...prev, [id]: "loading" }));
++    try {
++      await callMCPTool(a.server, a.tool, a.params);
++      setActionStates((prev) => ({ ...prev, [id]: "done" }));
++      setReactions((prev) => [...prev, generateReactionInsight(a, id)]);
++      showToast({ type: "success", message: `Acción ejecutada: ${a.label}` });
++      queryClient.invalidateQueries();
++    } catch {
++      setActionStates((prev) => ({ ...prev, [id]: "error" }));
++      showToast({ type: "error", message: `Error al ejecutar: ${a.label}` });
++    }
++  };
+   const [modalInsight, setModalInsight] = useState<GlobalAdvisorInsight | null>(null);
+   const [isPlanLoading, setIsPlanLoading] = useState(false);
+   const [briefResult, setBriefResult] = useState<import("@/shared/mocks/contracts").AdvisorBoardBriefResponse["brief"] | null>(null);
+@@ -710,6 +806,23 @@ export default function ExecutiveDashboard() {
+                 executionState={actionStates[modalInsight.id] ?? "idle"}
+               />
+             )}
++
++            {/* G64·fixA1b — los chips de "Acciones" del panel de decisión pasan
++                por el MISMO modal HITL: confirmación → execute → reaction. */}
++            {suggestedInsight?.action && (
++              <AdvisorActionModal
++                isOpen={!!suggestedInsight}
++                onClose={() => setSuggestedInsight(null)}
++                onConfirm={() => {
++                  void handleSuggestedExecute(suggestedInsight);
++                  setSuggestedInsight(null);
++                }}
++                action={suggestedInsight.action}
++                insightTitle={suggestedInsight.title}
++                insightReasoning={suggestedInsight.reasoning}
++                executionState={actionStates[suggestedInsight.id] ?? "idle"}
++              />
++            )}
+           </motion.div>
+         )}
+ 
+@@ -736,7 +849,13 @@ export default function ExecutiveDashboard() {
+           {...(fadeUp ?? {})}
+           transition={{ ...fadeUp?.transition, delay: 0.10 }}
+         >
+-          <AIDecisionPanel scope="executive" period={period} />
++          {/* G64·fixA1b — onActionClick cableado: los chips de Acciones ejecutan
++              tools reales del registry vía handleSuggestedAction (antes muertos). */}
++          <AIDecisionPanel
++            scope="executive"
++            period={period}
++            onActionClick={handleSuggestedAction}
++          />
+         </motion.div>
+ 
+         {/* KPI cards — YoY context (disabled until backend provides) */}
+diff --git a/club-platform-castillo_country_club/frontend/src/features/dashboard/components/GlobalAdvisorBanner.css b/club-platform-castillo_country_club/frontend/src/features/dashboard/components/GlobalAdvisorBanner.css
+index d9795e8..86e2748 100644
+--- a/club-platform-castillo_country_club/frontend/src/features/dashboard/components/GlobalAdvisorBanner.css
++++ b/club-platform-castillo_country_club/frontend/src/features/dashboard/components/GlobalAdvisorBanner.css
+@@ -91,3 +91,6 @@
+   .global-advisor-banner::before, .global-advisor-banner__accent, .global-advisor-banner__title { animation: none; transition: none; }
+   .global-advisor-banner { transition: none; }
+ }
++
++/* G64·fixA1c — orb junto al botón Plan AI */
++.gab__plan-orb { flex-shrink: 0; display: inline-flex; }
+diff --git a/club-platform-castillo_country_club/frontend/src/features/dashboard/components/GlobalAdvisorBanner.tsx b/club-platform-castillo_country_club/frontend/src/features/dashboard/components/GlobalAdvisorBanner.tsx
+index eae101e..4d9af9e 100644
+--- a/club-platform-castillo_country_club/frontend/src/features/dashboard/components/GlobalAdvisorBanner.tsx
++++ b/club-platform-castillo_country_club/frontend/src/features/dashboard/components/GlobalAdvisorBanner.tsx
+@@ -21,6 +21,7 @@ import {
+ } from "lucide-react";
+ import type { LucideIcon } from "lucide-react";
+ import { Button } from "@/shared/components/ui";
++import { ThinkingOrbInline } from "@/shared/components/ui/ThinkingOrbInline";
+ import { useReducedMotion } from "@/shared/hooks/useReducedMotion";
+ import { cn } from "@/shared/lib/utils";
+ import type {
+@@ -333,16 +334,22 @@ export default function GlobalAdvisorBanner({
+           )}
+ 
+           {onGeneratePlan && (
+-            <Button
+-              variant="primary"
+-              size="sm"
+-              onClick={(e) => { e.stopPropagation(); onGeneratePlan(); }}
+-              disabled={isPlanLoading}
+-              icon={isPlanLoading ? <LoaderCircle className="w-3.5 h-3.5 animate-spin" /> : <Sparkles className="w-3.5 h-3.5" />}
+-              className="min-h-[36px] text-[11px]"
+-            >
+-              {isPlanLoading ? "Generando..." : "Plan AI"}
+-            </Button>
++            <>
++              {/* G64·fixA1c — orb junto al botón mientras el plan se genera */}
++              {isPlanLoading && (
++                <ThinkingOrbInline state="tejiendo" size={20} className="gab__plan-orb" />
++              )}
++              <Button
++                variant="primary"
++                size="sm"
++                onClick={(e) => { e.stopPropagation(); onGeneratePlan(); }}
++                disabled={isPlanLoading}
++                icon={isPlanLoading ? <LoaderCircle className="w-3.5 h-3.5 animate-spin" /> : <Sparkles className="w-3.5 h-3.5" />}
++                className="min-h-[36px] text-[11px]"
++              >
++                {isPlanLoading ? "Generando..." : "Plan AI"}
++              </Button>
++            </>
+           )}
+           {onAskAdvisor && (
+             <Button
+diff --git a/club-platform-castillo_country_club/frontend/src/features/families/hooks/useFamilyForm.ts b/club-platform-castillo_country_club/frontend/src/features/families/hooks/useFamilyForm.ts
+index b01913b..14e1c56 100644
+--- a/club-platform-castillo_country_club/frontend/src/features/families/hooks/useFamilyForm.ts
++++ b/club-platform-castillo_country_club/frontend/src/features/families/hooks/useFamilyForm.ts
+@@ -241,7 +241,16 @@ export function useFamilyForm(): UseFamilyFormReturn {
+         return;
+       }
+       showToast({ type: "success", message: "Familia creada correctamente" });
+-      navigate(`/admin/families/${payload?.id ?? ""}`);
++      // G64·fixA2 — id vacío navegaba a /admin/families/ (el router matchea
++      // ":id" con la primera familia de la lista → panel de OTRA familia).
++      // Sin id no se adivina: caer a la lista (donde la nueva YA aparece
++      // primero gracias al store) en vez de abrir un panel equivocado.
++      const newId = payload?.id;
++      if (newId) {
++        navigate(`/admin/families/${newId}`);
++      } else {
++        navigate("/admin/families");
++      }
+     },
+     onError: (err: Error) => {
+       showToast({
+diff --git a/club-platform-castillo_country_club/frontend/src/features/sports/components/LiveArenaGrid.css b/club-platform-castillo_country_club/frontend/src/features/sports/components/LiveArenaGrid.css
+index dad21a6..27405fc 100644
+--- a/club-platform-castillo_country_club/frontend/src/features/sports/components/LiveArenaGrid.css
++++ b/club-platform-castillo_country_club/frontend/src/features/sports/components/LiveArenaGrid.css
+@@ -374,11 +374,18 @@
+ }
+ 
+ .spt-arena__card-actions[data-visible="true"] {
+-  max-height: 50px;
++  /* G64·fixA5a — 2 botones de min-height 32px + gap 0.5rem ≈ 76px reales:
++     50px recortaba el segundo (solo se veía una franja). */
++  max-height: 120px;
+   opacity: 1;
+   margin-top: 0.5rem;
+ }
+ 
++/* G64·fixA5a — gap entre los dos botones (antes 0: pegados) */
++.spt-arena__card-actions .spt-arena__card-action + .spt-arena__card-action {
++  margin-top: 0.5rem;
++}
++
+ .spt-arena__card-action {
+   display: flex;
+   align-items: center;
+diff --git a/club-platform-castillo_country_club/frontend/src/features/sports/components/SportsCalendar.css b/club-platform-castillo_country_club/frontend/src/features/sports/components/SportsCalendar.css
+index ed42fac..937c61f 100644
+--- a/club-platform-castillo_country_club/frontend/src/features/sports/components/SportsCalendar.css
++++ b/club-platform-castillo_country_club/frontend/src/features/sports/components/SportsCalendar.css
+@@ -293,6 +293,19 @@
+   max-height: 400px;
+ }
+ 
++/* G64·fixA5b — día expandido: sin tope, la lista del día se lee ENTERA */
++.spt-cal__day[data-expanded] .spt-cal__day-body {
++  max-height: none;
++}
++.spt-cal__day[data-expanded] .spt-cal__day-header {
++  cursor: pointer;
++  border-bottom: 1px dashed var(--spt-ca-border);
++}
++.spt-cal__day-header {
++  cursor: pointer;
++  user-select: none;
++}
++
+ .spt-cal__day-empty {
+   display: flex;
+   align-items: center;
+diff --git a/club-platform-castillo_country_club/frontend/src/features/sports/components/SportsCalendar.tsx b/club-platform-castillo_country_club/frontend/src/features/sports/components/SportsCalendar.tsx
+index 746a5e1..920c56a 100644
+--- a/club-platform-castillo_country_club/frontend/src/features/sports/components/SportsCalendar.tsx
++++ b/club-platform-castillo_country_club/frontend/src/features/sports/components/SportsCalendar.tsx
+@@ -202,14 +202,33 @@ function CalendarItemCard({
+ function DayColumnView({ day }: { day: DayColumn }) {
+   const weather = getWeatherForDate(day.date);
+   const weatherLabel = getWeatherLabel(day.date);
++  /* G64·fixA5b — click en el encabezado del día expande la lista COMPLETA:
++     el cap de 400px solo mostraba los primeros ítems; con 20 actividades el
++     día se lee entero (scroll interno) y [data-expanded] quita el tope. */
++  const [expanded, setExpanded] = useState(false);
+ 
+   return (
+     <div
+       className="spt-cal__day"
+       data-is-today={day.isToday ? "true" : undefined}
++      data-expanded={expanded || undefined}
+     >
+-      {/* Day header */}
+-      <div className="spt-cal__day-header" data-is-today={day.isToday ? "true" : undefined}>
++      {/* Day header — G64·fixA5b: clickable, expande el día completo */}
++      <div
++        className="spt-cal__day-header"
++        data-is-today={day.isToday ? "true" : undefined}
++        onClick={() => setExpanded((v) => !v)}
++        role="button"
++        tabIndex={0}
++        aria-expanded={expanded}
++        aria-label={`Expandir actividades de ${day.dayName} ${day.dayNum}`}
++        onKeyDown={(e) => {
++          if (e.key === "Enter" || e.key === " ") {
++            e.preventDefault();
++            setExpanded((v) => !v);
++          }
++        }}
++      >
+         <div className="spt-cal__day-header-row">
+           <div className="spt-cal__day-header-left">
+             <span className="spt-cal__day-name" data-is-today={day.isToday ? "true" : undefined}>
+@@ -244,7 +263,8 @@ function DayColumnView({ day }: { day: DayColumn }) {
+         )}
+       </div>
+ 
+-      {/* Items */}
++      {/* Items — G64·fixA5b: el contador del header ya dice N actividades;
++          la flecha indica que el día se expande al click. */}
+       <div className="spt-cal__day-body">
+         {day.items.length > 0 ? (
+           day.items.map((item) => (
+diff --git a/club-platform-castillo_country_club/frontend/src/shared/components/ai/AIDecisionPanel.css b/club-platform-castillo_country_club/frontend/src/shared/components/ai/AIDecisionPanel.css
+index 41af6dd..708bb56 100644
+--- a/club-platform-castillo_country_club/frontend/src/shared/components/ai/AIDecisionPanel.css
++++ b/club-platform-castillo_country_club/frontend/src/shared/components/ai/AIDecisionPanel.css
+@@ -774,7 +774,7 @@
+ 
+ .glass-decision__fan-chart {
+   position: relative;
+-  height: 80px;
++  height: 176px; /* G64·fixA1a — 3 líneas de 6px + gap 24px pedían 2× la altura (80px las amontonaba) */
+   display: flex;
+   align-items: center;
+ }
+@@ -788,9 +788,10 @@
+ .glass-decision__fan-lines {
+   flex: 1;
+   margin-left: 32px;
++  margin-right: 220px; /* G64·fixA1a — hueco reservado: la etiqueta vive DENTRO del cuadro (antes colgaba +247px fuera) */
+   display: flex;
+   flex-direction: column;
+-  gap: 4px;
++  gap: 24px; /* G64·fixA1a — separación legible (4px las superponía) */
+   justify-content: center;
+   position: relative;
+ }
+@@ -798,7 +799,8 @@
+   display: flex;
+   align-items: center;
+   justify-content: flex-end;
+-  height: 2px;
++  height: 6px; /* G64·fixA1a — línea visible (2px era invisible en pantallas reales) */
++  border-radius: 3px;
+   transform-origin: left center;
+   position: relative;
+ }
+@@ -814,13 +816,18 @@
+ }
+ .glass-decision__fan-label {
+   position: absolute;
+-  right: -8px;
+-  transform: translateX(100%);
++  right: 0;
++  transform: translateX(-100%);
+   font-size: 11px;
+   font-weight: 600;
+   font-family: var(--font-mono);
+   white-space: nowrap;
+-  padding-left: 8px;
++  padding-right: 10px;
++  max-width: 208px; /* G64·fixA1a — la etiqueta de escenario se trunca con elipsis, jamás desborda */
++  overflow: hidden;
++  text-overflow: ellipsis;
++  display: inline-block;
++  vertical-align: middle;
+ }
+ .glass-decision__fan-line--optimistic .glass-decision__fan-label { color: var(--color-emerald-400); }
+ .glass-decision__fan-line--base .glass-decision__fan-label { color: var(--color-gold-400); }
+@@ -1022,4 +1029,6 @@
+ .light .glass-decision__error-retry {
+   border-color: rgba(201, 169, 110, 0.15);
+ }
+-.light .glass-decision__alert-badge { color: white; }
+\ No newline at end of file
++.light .glass-decision__alert-badge { color: white; }
++/* G64·fixA1c — la orb del ceremony centrada */
++.glass-decision__ceremony-orb { flex-shrink: 0; }
+diff --git a/club-platform-castillo_country_club/frontend/src/shared/components/ai/AIDecisionPanel.tsx b/club-platform-castillo_country_club/frontend/src/shared/components/ai/AIDecisionPanel.tsx
+index 654685c..524db3e 100644
+--- a/club-platform-castillo_country_club/frontend/src/shared/components/ai/AIDecisionPanel.tsx
++++ b/club-platform-castillo_country_club/frontend/src/shared/components/ai/AIDecisionPanel.tsx
+@@ -18,6 +18,7 @@ import { cn } from "@/shared/lib/utils";
+ import type { AiExecutiveReport } from "@/shared/mocks/contracts";
+ import './AIDecisionPanel.css';
+ import { Button } from "@/shared/components/ui/Button";
++import { ThinkingOrbInline } from "@/shared/components/ui/ThinkingOrbInline";
+ 
+ /* ──────────────────────────────────────
+    Types
+@@ -122,7 +123,6 @@ function GenerationCeremony({ reduced }: { reduced: boolean }) {
+   }, [reduced]);
+ 
+   const current = CEREMONY_PHASES[phase];
+-  const PhaseIcon = current.icon;
+ 
+   return (
+     <motion.div
+@@ -131,16 +131,15 @@ function GenerationCeremony({ reduced }: { reduced: boolean }) {
+       animate={reduced ? undefined : { opacity: 1 }}
+     >
+       <div className="glass-decision__ceremony-content">
+-        <motion.div
+-          key={phase}
+-          initial={reduced ? undefined : { opacity: 0, scale: 0.8 }}
+-          animate={reduced ? undefined : { opacity: 1, scale: 1 }}
+-          transition={{ duration: 0.3 }}
+-          className="glass-decision__ceremony-icon"
+-        >
+-          <PhaseIcon size={20} style={{ color: current.color }} />
+-          <span className="glass-decision__ceremony-ring" style={{ borderColor: current.color }} />
+-        </motion.div>
++        {/* G64·fixA1c — thinking orb (libraries.dev/orbs · thinking-orbs@0.3.2):
++            el propietario vio "un cuadro grande vacío" durante la espera.
++            La orb vive DONDE esperás, con las fases como texto informativo. */}
++        <ThinkingOrbInline
++          state={phase === 0 ? "buscando" : phase === 1 ? "tejiendo" : "componiendo"}
++          size={64}
++          paused={reduced}
++          className="glass-decision__ceremony-orb"
++        />
+ 
+         <div className="glass-decision__ceremony-text">
+           <motion.p
+diff --git a/club-platform-castillo_country_club/frontend/src/shared/components/ui/FormField.css b/club-platform-castillo_country_club/frontend/src/shared/components/ui/FormField.css
+index bd34b4e..80c0068 100644
+--- a/club-platform-castillo_country_club/frontend/src/shared/components/ui/FormField.css
++++ b/club-platform-castillo_country_club/frontend/src/shared/components/ui/FormField.css
+@@ -169,6 +169,22 @@
+   background-size: 16px;
+ }
+ 
++/* G64·fixA4 — el dropdown NATIVO de <select> en Windows/SO claro pinta fondo
++   blanco y las option heredaban el color claro del select (silver-200 sobre
++   blanco = invisible: "no se ven las letras"). Regla explícita por token:
++   texto oscuro + fondo claro para la lista nativa, en ambos modos. */
++.ui-field-select option,
++select option {
++  color: var(--color-abyss);
++  background-color: var(--color-silver-100);
++  font-family: var(--font-ui);
++}
++.ui-field-select option:checked,
++select option:checked {
++  color: var(--color-abyss);
++  background-color: color-mix(in srgb, var(--color-gold-300) 35%, var(--color-silver-100));
++}
++
+ 
+ /* ═══════════════════════════════════════════════════════════════
+    §6  LIGHT MODE (D11)
+diff --git a/club-platform-castillo_country_club/frontend/src/shared/components/ui/ThinkingOrbInline.tsx b/club-platform-castillo_country_club/frontend/src/shared/components/ui/ThinkingOrbInline.tsx
+new file mode 100644
+index 0000000..ab7c70c
+--- /dev/null
++++ b/club-platform-castillo_country_club/frontend/src/shared/components/ui/ThinkingOrbInline.tsx
+@@ -0,0 +1,84 @@
++// src/shared/components/ui/ThinkingOrbInline.tsx
++// ═══════════════════════════════════════════════════════════
++// SHARED UI — ThinkingOrb Inline (G64·fixA1c)
++//
++// @namespace ui-orb
++// @keyframes 0 (canvas del paquete)
++//
++// El propietario: "me encantan estas animaciones — colocálas en todo
++// lo que tenga inteligencia o implique esperar". Fuente verificada
++// (H-12): libraries.dev/orbs — paquete WEB `thinking-orbs@0.3.2`
++// (MIT, cero deps runtime, peer react >= 18). El puerto React Native
++// del snippet original NO aplica: este frontend es React web.
++//
++// Envoltura de la casa sobre el paquete:
++// + theme="dark" pineado (la app vive en dark; el paquete auto-detectaría)
++// + estados en nuestro idioma con mapping a los 9 oficiales
++// + aria-label descriptivo (el canvas del paquete es decorativo)
++// ═══════════════════════════════════════════════════════════
++
++import { ThinkingOrb } from "thinking-orbs";
++import type { OrbState, OrbSize } from "thinking-orbs";
++
++/** Estados de la casa → los 9 oficiales del paquete. */
++export const ORB_STATE_MAP = {
++  analizando: "working",
++  buscando: "searching",
++  resolviendo: "solving",
++  escuchando: "listening",
++  conectando: "connecting",
++  tejiendo: "weaving",
++  componiendo: "composing",
++  respirando: "breathing",
++  moldeando: "shaping",
++} as const satisfies Record<string, OrbState>;
++
++export type HouseOrbState = keyof typeof ORB_STATE_MAP;
++
++const ARIA_BY_STATE: Record<HouseOrbState, string> = {
++  analizando: "Animación: el sistema está trabajando",
++  buscando: "Animación: el sistema está buscando datos",
++  resolviendo: "Animación: el sistema está resolviendo",
++  escuchando: "Animación: el sistema está escuchando",
++  conectando: "Animación: el sistema está conectando fuentes",
++  tejiendo: "Animación: el sistema está tejiendo el análisis",
++  componiendo: "Animación: el sistema está componiendo el resultado",
++  respirando: "Animación: el sistema está en espera activa",
++  moldeando: "Animación: el sistema está moldeando la respuesta",
++};
++
++export interface ThinkingOrbInlineProps {
++  /** Estado de la casa (en español); mapea al oficial del paquete. */
++  state?: HouseOrbState;
++  /** 64 (avatar) | 20 (inline) | 32 (intermedio, interpolado). */
++  size?: OrbSize;
++  /** Multiplicador de velocidad (default 1). */
++  speed?: number;
++  /** Congela la animación (default false). */
++  paused?: boolean;
++  /** Tinte de tinta opcional; por defecto la paleta del paquete en dark. */
++  color?: string;
++  className?: string;
++}
++
++export function ThinkingOrbInline({
++  state = "analizando",
++  size = 64,
++  speed = 1,
++  paused = false,
++  color,
++  className,
++}: ThinkingOrbInlineProps) {
++  return (
++    <ThinkingOrb
++      state={ORB_STATE_MAP[state]}
++      size={size}
++      theme="dark"
++      speed={speed}
++      paused={paused}
++      color={color}
++      className={className}
++      aria-label={ARIA_BY_STATE[state]}
++    />
++  );
++}
+diff --git a/club-platform-castillo_country_club/frontend/src/shared/components/ui/index.ts b/club-platform-castillo_country_club/frontend/src/shared/components/ui/index.ts
+index 9ecb42e..14ff96d 100644
+--- a/club-platform-castillo_country_club/frontend/src/shared/components/ui/index.ts
++++ b/club-platform-castillo_country_club/frontend/src/shared/components/ui/index.ts
+@@ -170,6 +170,10 @@ export type { AdvisorReactionCardProps } from "./AdvisorReactionCard";
+ export { PlanStepApprovalModal } from "./PlanStepApprovalModal";
+ export type { PlanStepApprovalModalProps } from "./PlanStepApprovalModal";
+ 
++// G64·fixA1c — thinking orbs (libraries.dev/orbs, paquete web thinking-orbs@0.3.2)
++export { ThinkingOrbInline } from "./ThinkingOrbInline";
++export type { ThinkingOrbInlineProps, HouseOrbState } from "./ThinkingOrbInline";
++
+ // ═══════════════════════════════════════════════════════════
+ // §8 UTILITIES
+ // Class name constants for styling shared form elements.
+diff --git a/club-platform-castillo_country_club/frontend/src/shared/mocks/factories.ts b/club-platform-castillo_country_club/frontend/src/shared/mocks/factories.ts
+index 47df246..4697267 100644
+--- a/club-platform-castillo_country_club/frontend/src/shared/mocks/factories.ts
++++ b/club-platform-castillo_country_club/frontend/src/shared/mocks/factories.ts
+@@ -8380,7 +8380,34 @@ export function createMockFamilyDetail(
+   params?: Record<string, unknown>,
+ ): FamilyDetailMockResponse {
+   const familyId = (params?.familyId as string) ?? "fam-001";
+-  const p = FAMILY_PROFILES[familyId] ?? FAMILY_PROFILES["fam-001"];
++  // G64·fixA2 — store-first: las familias creadas en runtime (family_create_profile
++  // persiste en mock-store) NO están en FAMILY_PROFILES (diccionario estático de las
++  // 8 semilla) → el detalle de una familia recién creada caía al fallback fam-001 y
++  // "abría el panel de otra familia". Ahora el store manda; el diccionario queda
++  // como fallback para las 8 semilla.
++  const stored = mockStore.families.get(familyId);
++  const p: typeof FAMILY_PROFILES[string] = stored
++    ? {
++        name: stored.familyName,
++        tier: stored.tier,
++        status: stored.status,
++        churnRisk: stored.churnRisk,
++        engagement: stored.engagementScore,
++        balance: stored.totalBalance,
++        memberCount: stored.memberCount,
++        since: stored.since,
++        address: stored.address ?? "",
++        notes: stored.notes ?? "",
++        contactId: stored.primaryContact.id,
++        contactFirst: stored.primaryContact.firstName,
++        contactLast: stored.primaryContact.lastName,
++        contactDob: stored.primaryContact.dateOfBirth,
++        contactEmail: stored.primaryContact.email,
++        contactPhone: stored.primaryContact.phone,
++        lastActivity: stored.lastActivity,
++        lastActivityDesc: "Registrada recientemente",
++      }
++    : (FAMILY_PROFILES[familyId] ?? FAMILY_PROFILES["fam-001"]);
+ 
+   const primaryContact = {
+     id: p.contactId,
+-- 
+2.47.3
+

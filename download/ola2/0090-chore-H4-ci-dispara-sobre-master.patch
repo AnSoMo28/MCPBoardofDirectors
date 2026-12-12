@@ -1,0 +1,74 @@
+From 1595c9882370c5d8b82c36d608351a4215bb4bde Mon Sep 17 00:00:00 2001
+From: Z User <z@container>
+Date: Tue, 1 Dec 2026 14:38:53 +0000
+Subject: [PATCH] =?UTF-8?q?chore(H-4):=20ci=20dispara=20sobre=20master=20?=
+ =?UTF-8?q?=E2=80=94=20la=20l=C3=ADnea=20principal=20deja=20de=20ser=20la?=
+ =?UTF-8?q?=20rama=20sin=20pipeline?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Errata de integración pre-merge (H-4 de la guía G45 §6): el CI de la
+era completa vive en audit/p2c3 y dispara en push: [audit/**] ·
+pull_request: [audit/**, main] — pero la rama por defecto del repo es
+master, que NO está en ningún trigger. Sin este parche, el merge H-4
+(fast-forward de audit/p2c3 → master) subiría la era IaC entera a la
+línea principal SIN disparar una sola corrida de CI: master seguiría
+siendo lo que fue toda la vida del repo — la rama sin pipeline
+(ningún workflow corrió sobre master desde f11d8e7, simplemente
+porque nunca hubo workflow en la raíz hasta G10 y nunca se agregó
+master a los triggers).
+
+- push: [audit/**, master] — el FF del merge dispara el MISMO CI
+  (5 jobs · consistency 13/13 v9.40 · pytest 1568 · smoke · ruff ·
+  mypy) sobre la línea principal.
+- pull_request: [audit/**, main, master] — todo PR contra master
+  queda gated, no solo los de audit/**.
+- Comentario del workflow documentando la decisión (sección 3).
+- Sin bump de masters: el G46 ya absorbió la era (v9.40 en tierra);
+  este parche es infraestructura de integración, no estado de
+  producto — mismo criterio que los errata ci.yml-only 0003/0014
+  (G19.1/G20.1: erratas de integración que no tocan cifras vivas no
+  gastan generación).
+- Riesgo cero para la era: nadie aserta los triggers (verificado —
+  ni MC ni suites), el resto del workflow queda byte a byte igual.
+
+Validación sandbox: YAML válido (push/pr parseados) · MC 13/13 v9.40
+intacto (este archivo no lo toca) · git am limpio en clon fresco de
+4b33934. Con esto, MERGE-H4.sh puede hacer el fast-forward y el CI
+corre solo sobre master — el cierre de la era queda AUDITADO en la
+línea principal, no solo prometido.
+---
+ .github/workflows/ci.yml | 8 ++++++--
+ 1 file changed, 6 insertions(+), 2 deletions(-)
+
+diff --git a/.github/workflows/ci.yml b/.github/workflows/ci.yml
+index 61ec7da..6313804 100644
+--- a/.github/workflows/ci.yml
++++ b/.github/workflows/ci.yml
+@@ -57,6 +57,10 @@
+ #
+ #   3. TODO corre en PR + push a audit/**; el master del repo de
+ #      trabajo es audit/p2c3 (dual-track documentado en CHECKPOINT §3.6).
++#      H-4 (0009): push a master AGREGADO a los triggers — el merge de
++#      la era IaC (fast-forward de audit/p2c3) dispara el MISMO CI
++#      sobre la línea principal: master deja de ser la rama sin pipeline
++#      que era desde f11d8e7.
+ #
+ # Corrida de referencia (sandbox G10, 2026-11-11): frontend ~4 min
+ # (build 18.3s + vitest 90s) · backend ~4 min (uv sync 90s + pytest 13s
+@@ -66,9 +70,9 @@ name: CI
+ 
+ on:
+   push:
+-    branches: [audit/**]
++    branches: [audit/**, master]
+   pull_request:
+-    branches: [audit/**, main]
++    branches: [audit/**, main, master]
+ 
+ concurrency:
+   group: ci-${{ github.ref }}
+-- 
+2.47.3
+

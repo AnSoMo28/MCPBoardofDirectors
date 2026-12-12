@@ -1,0 +1,86 @@
+From a10d215ea106aa328c1d772617a12945ced730bc Mon Sep 17 00:00:00 2001
+From: Castillo AI <ai@castillo.cr>
+Date: Wed, 18 Nov 2026 17:00:41 +0000
+Subject: [PATCH] =?UTF-8?q?fix(Ola2.2-win32):=20WinError=2032=20del=20tear?=
+ =?UTF-8?q?down=20auth=20=E2=80=94=20dispose=20del=20route=20test=20+=20un?=
+ =?UTF-8?q?link=20resiliente?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+El ERROR de la corrida local Windows (OUT-APLICAR-22EVENTO.txt): 21
+passed + 1 error — NO un test: teardown_module del suite auth hacía
+unlink de _persist_restart.db con la conexión aiosqlite VIVA.
+
+Causa raíz (reproducida en Linux): test_login_route_uses_db_when_alive
+parchea get_engine → la engine sembrada; el route login la consume
+via session_scope; tras el TestClient la conexión del pool queda
+abierta — Linux unlink OK con FD vivo (por eso CI nunca lo vio),
+Win32 trona WinError 32. El ResourceWarning 'aiosqlite Connection
+deleted before being closed' del stderr era la evidencia del leak.
+
+Fix 2 capas (la lección session.py: cerrar TODO lo que se abre):
+1. el test dispone la engine en el finally (await — vive en el loop)
+2. _cleanup_sqlite_files: retry corto (3 × GC + 50ms) ante handle
+   Win32 que tarda un tick en soltarse; si persiste NO trona — el
+   .db es artifacto dev del fallback sqlite (DROP-all al próximo
+   arranque · .gitignore G20.1); CI corre Linux/PG, camino ausente.
+
+Gates: persistencia 15/15 en árbol G21+fix (antes del 0017).
+---
+ .../unit/persistence/test_auth_persistence.py | 30 +++++++++++++++++--
+ 1 file changed, 28 insertions(+), 2 deletions(-)
+
+diff --git a/club-platform-castillo_country_club/backend/tests/unit/persistence/test_auth_persistence.py b/club-platform-castillo_country_club/backend/tests/unit/persistence/test_auth_persistence.py
+index b214017..c56bf00 100644
+--- a/club-platform-castillo_country_club/backend/tests/unit/persistence/test_auth_persistence.py
++++ b/club-platform-castillo_country_club/backend/tests/unit/persistence/test_auth_persistence.py
+@@ -126,6 +126,11 @@ async def test_login_route_uses_db_when_alive() -> None:
+     finally:
+         engine_mod.get_engine = orig  # type: ignore[assignment]
+         settings_mod.get_settings = orig_url  # type: ignore[assignment]
++        # Ola 2.2 (WinError 32): el route login consumió la engine vía
++        # session_scope — su conexión queda viva en el pool tras el
++        # TestClient y Win32 no unlink un archivo con FD abierto.
++        # dispose() SIEMPRE antes del teardown que borra los .db.
++        await engine.dispose()
+     assert resp.status_code == 200, f"login no leyó la DB: {resp.status_code} {resp.text}"
+     data = resp.json()
+     assert data["status"] == "success"
+@@ -158,10 +163,31 @@ async def test_create_user_unique_email() -> None:
+ 
+ 
+ def _cleanup_sqlite_files() -> None:
+-    """Borra los archivos sqlite del fallback (solo camino local)."""
++    """Borra los archivos sqlite del fallback (solo camino local).
++
++    Win32 no puede unlink un archivo con handle abierto (Linux sí) y
++    el worker-thread de aiosqlite puede tardar un tick en soltarlo
++    aunque la engine se dispuso (Ola 2.2 — WinError 32): retry corto
++    con GC intercalado; si tras eso sigue vivo, NO tronar — el archivo
++    es un artefacto dev del fallback sqlite, la próxima corrida hace
++    DROP-all primero (_reset_backend) y el .gitignore ya lo ignora
++    (G20.1). CI corre Linux/PG: este camino no existe ahí.
++    """
++    import gc
++    import time
++
+     if not PG_URL:
+         for name in ("_persist_restart.db", "_persist_route.db", "_persist_uq.db"):
+-            Path(name).unlink(missing_ok=True)
++            for attempt in range(3):
++                try:
++                    Path(name).unlink(missing_ok=True)
++                    break
++                except PermissionError:
++                    if attempt == 2:
++                        pass  # handle Win32 retenido: artifacto dev, no gate
++                    else:
++                        gc.collect()
++                        time.sleep(0.05)
+ 
+ 
+ def teardown_module() -> None:
+-- 
+2.47.3
+

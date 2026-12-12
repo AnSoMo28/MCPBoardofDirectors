@@ -1,0 +1,945 @@
+
+═══ S0 · Sanity ═══
+rama audit/p2c3 @ 6540804 — esperado audit/p2c3 @ 6540804
+output completo guardado en: download/ola2/OUT-RECON-OLA2C2.txt
+
+═══ S1 · AUTH vertical completo (lo que Ola 2.1 convierte en tabla + repo) ═══
+--- auth/models.py · 45 líneas ---
+"""Auth data models: User, roles, schemas."""
+
+from __future__ import annotations
+
+from datetime import datetime, timezone
+from enum import Enum
+from typing import Optional
+from uuid import uuid4
+
+from pydantic import BaseModel, ConfigDict, Field
+
+
+class UserRole(str, Enum):
+    SOCIO = "socio"
+    STAFF = "staff"
+    ADMIN = "admin"
+    JUNTA = "junta"
+
+
+class User(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str = Field(default_factory=lambda: uuid4().hex[:8])
+    name: str
+    email: str
+    hashed_password: str
+    role: UserRole
+    family_id: Optional[str] = None
+    is_active: bool = True
+    created_at: datetime = Field(
+        default_factory=lambda: datetime.now(tz=timezone.utc)
+    )
+
+
+class UserCreate(BaseModel):
+    name: str
+    email: str
+    password: str
+    role: UserRole
+    family_id: Optional[str] = None
+
+
+class UserLogin(BaseModel):
+    email: str
+    password: str
+--- auth/seed_users.py · 41 líneas ---
+"""Demo seed users for Castillo Country Club."""
+
+from __future__ import annotations
+
+from club_mcp.auth.models import User, UserRole
+from club_mcp.auth.password_service import hash_password
+
+
+def seed_demo_users() -> list[User]:
+    """Create 4 demo users: 1 socio, 1 staff, 1 admin, 1 junta."""
+    return [
+        User(
+            id="socio_001",
+            name="Carlos Rodriguez",
+            email="carlos@castillo.cr",
+            hashed_password=hash_password("admin123"),
+            role=UserRole.SOCIO,
+            family_id="fam_001",
+        ),
+        User(
+            id="staff_001",
+            name="Maria Fernandez",
+            email="maria@castillo.cr",
+            hashed_password=hash_password("staff123"),
+            role=UserRole.STAFF,
+        ),
+        User(
+            id="admin_001",
+            name="Gerente General",
+            email="gerente@castillo.cr",
+            hashed_password=hash_password("admin123"),
+            role=UserRole.ADMIN,
+        ),
+        User(
+            id="junta_001",
+            name="Director Junta",
+            email="director@castillo.cr",
+            hashed_password=hash_password("junta123"),
+            role=UserRole.JUNTA,
+        ),
+    ]
+--- auth/password_service.py · 21 líneas ---
+"""bcrypt password hashing and verification."""
+
+from __future__ import annotations
+
+import bcrypt
+
+
+def hash_password(plain: str) -> str:
+    """Hash a plaintext password with bcrypt."""
+    return bcrypt.hashpw(
+        plain.encode("utf-8"),
+        bcrypt.gensalt(),
+    ).decode("utf-8")
+
+
+def verify_password(plain: str, hashed: str) -> bool:
+    """Verify a plaintext password against a bcrypt hash."""
+    return bcrypt.checkpw(
+        plain.encode("utf-8"),
+        hashed.encode("utf-8"),
+    )
+--- auth/jwt_service.py · 94 líneas ---
+"""JWT token creation and verification (HS256 dev → RS256 prod)."""
+
+from __future__ import annotations
+
+from datetime import UTC, datetime, timedelta
+
+import jwt
+from pydantic import BaseModel, ConfigDict
+
+# ── Configuration ──
+# Q-SEC-01 (Ola 1.1): una sola fuente de verdad — el secreto ya estaba
+# declarado en config/settings.py desde G9 y NADIE lo consumía: este
+# módulo firmaba con SU propio literal (distinto al de settings). Ahora
+# ambos se resuelven desde get_settings(); los nombres de módulo se
+# conservan solo como alias para los tests legacy de la suite de 827
+# (test_jwt_service importa _SECRET_KEY/_ALGORITHM).
+from club_mcp.config.settings import get_settings
+
+
+_SETTINGS = get_settings()
+_SECRET_KEY = _SETTINGS.jwt_secret_key
+_ALGORITHM = _SETTINGS.jwt_algorithm
+_ACCESS_TTL = timedelta(minutes=15)
+_REFRESH_TTL = timedelta(days=7)
+
+
+class TokenPayload(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    sub: str
+    role: str
+    name: str
+    family_id: str | None = None
+    exp: int = 0
+
+
+class TokenPair(BaseModel):
+    access_token: str
+    refresh_token: str
+    token_type: str = "bearer"
+    expires_in: int = int(_ACCESS_TTL.total_seconds())
+
+
+def create_token_pair(
+    user_id: str,
+    role: str,
+    name: str,
+    family_id: str | None = None,
+) -> TokenPair:
+    """Create an access + refresh token pair for a user."""
+    now = datetime.now(tz=UTC)
+    iat = int(now.timestamp())
+
+    access_payload = {
+        "sub": user_id,
+        "role": role,
+        "name": name,
+        "family_id": family_id,
+        "type": "access",
+        "exp": int((now + _ACCESS_TTL).timestamp()),
+        "iat": iat,
+    }
+    refresh_payload = {
+        "sub": user_id,
+        "role": role,
+        "name": name,
+        "family_id": family_id,
+        "type": "refresh",
+        "exp": int((now + _REFRESH_TTL).timestamp()),
+        "iat": iat,
+    }
+
+    return TokenPair(
+        access_token=jwt.encode(access_payload, _SECRET_KEY, algorithm=_ALGORITHM),
+        refresh_token=jwt.encode(refresh_payload, _SECRET_KEY, algorithm=_ALGORITHM),
+    )
+
+
+def verify_token(token: str, expected_type: str = "access") -> TokenPayload:
+    """Verify and decode a JWT token. Raises jwt exceptions on failure."""
+    payload = jwt.decode(token, _SECRET_KEY, algorithms=[_ALGORITHM])
+
+    if payload.get("type") != expected_type:
+        raise jwt.InvalidTokenError(
+            f"Expected token type '{expected_type}', got '{payload.get('type')}'"
+        )
+
+    return TokenPayload(
+        sub=payload["sub"],
+        role=payload["role"],
+        name=payload["name"],
+        family_id=payload.get("family_id"),
+        exp=payload["exp"],
+    )
+--- auth/rbac.py · 238 líneas ---
+"""Role-Based Access Control: permissions, role matrix, tool policy.
+
+P2-C3h B0 — policy derived from the real agent registry:
+
+* The OLD TOOL_PERMISSION_MAP (~50 entries) was ~75% phantom tool names
+  that never existed (family_create, event_list, finance_get_overview...)
+  while ~146 REAL tools had NO gate — any authenticated role could call
+  the financial AI analysis.
+* NEW: permission_for(agent, tool, approval) derives the required
+  permission from a per-agent (read, write) POLICY plus explicit
+  OVERRIDES. Write-ness = approval level in WRITE_LEVELS.
+* Coverage invariant: every registered tool MUST map to a permission —
+  scripts/smoke_b0.py asserts 196/196.
+* Routes re-check on the CANONICAL pair AFTER alias resolution.
+
+Role matrix changes (documented & reviewable):
+* admin: + domains the admin console actually drives, + APPROVE_REQUESTS
+  (previously granted to NO role — approvals were 403 for everyone),
+  + VIEW_ANOMALIES.
+* staff: + VIEW_WELLNESS (class scheduling).
+* socio: + VIEW_WELLNESS, + VIEW_FACILITIES (mi-club reads).
+"""
+from __future__ import annotations
+
+from enum import Enum
+from typing import Optional
+
+
+class Permission(str, Enum):
+    # ── Family ──
+    VIEW_FAMILY_PROFILE = "view_family_profile"
+    EDIT_FAMILY_PROFILE = "edit_family_profile"
+
+    # ── Events ──
+    VIEW_EVENTS = "view_events"
+    CREATE_EVENTS = "create_events"
+    MANAGE_EVENTS = "manage_events"
+
+    # ── Financial ──
+    VIEW_FINANCIAL = "view_financial"
+    MANAGE_FINANCIAL = "manage_financial"
+
+    # ── Wellness ──
+    VIEW_WELLNESS = "view_wellness"
+    MANAGE_WELLNESS = "manage_wellness"
+
+    # ── Compliance ──
+    VIEW_COMPLIANCE = "view_compliance"
+    MANAGE_COMPLIANCE = "manage_compliance"
+
+    # ── Sports ──
+    VIEW_SPORTS = "view_sports"
+    MANAGE_SPORTS = "manage_sports"
+
+    # ── Cultural ──
+    VIEW_CULTURAL = "view_cultural"
+    MANAGE_CULTURAL = "manage_cultural"
+
+    # ── Communications ──
+    VIEW_COMMUNICATIONS = "view_communications"
+    MANAGE_COMMUNICATIONS = "manage_communications"
+
+    # ── Facilities ──
+    VIEW_FACILITIES = "view_facilities"
+    MANAGE_FACILITIES = "manage_facilities"
+
+    # ── Engagement ──
+    VIEW_ENGAGEMENT = "view_engagement"
+    MANAGE_ENGAGEMENT = "manage_engagement"
+
+    # ── Guests ──
+    VIEW_GUESTS = "view_guests"
+    MANAGE_GUESTS = "manage_guests"
+
+    # ── Recommendations ──
+    VIEW_RECOMMENDATIONS = "view_recommendations"
+
+    # ── Documents ──
+    VIEW_DOCUMENTS = "view_documents"
+    MANAGE_DOCUMENTS = "manage_documents"
+
+    # ── Dashboard ──
+    VIEW_DASHBOARD = "view_dashboard"
+    EXPORT_REPORTS = "export_reports"
+    GENERATE_BOARD_REPORT = "generate_board_report"
+
+    # ── Satisfaction ──
+    VIEW_SATISFACTION = "view_satisfaction"
+    MANAGE_SATISFACTION = "manage_satisfaction"
+    SUBMIT_SURVEY = "submit_survey"
+
+    # ── Admin ──
+    MANAGE_USERS = "manage_users"
+    APPROVE_REQUESTS = "approve_requests"
+    VIEW_ANOMALIES = "view_anomalies"
+
+
+# ═══════════════════════════════════════════════════
+# ROLE → PERMISSIONS MATRIX
+# ═══════════════════════════════════════════════════
+
+ROLE_PERMISSIONS: dict[str, set[Permission]] = {
+    "socio": {
+        Permission.VIEW_FAMILY_PROFILE,
+        Permission.VIEW_EVENTS,
+        Permission.SUBMIT_SURVEY,
+        Permission.VIEW_SATISFACTION,
+        Permission.VIEW_GUESTS,
+        Permission.VIEW_RECOMMENDATIONS,
+        # B0: mi-club reads
+        Permission.VIEW_WELLNESS,
+        Permission.VIEW_FACILITIES,
+    },
+    "staff": {
+        Permission.VIEW_FAMILY_PROFILE,
+        Permission.VIEW_EVENTS,
+        Permission.MANAGE_EVENTS,
+        Permission.VIEW_SPORTS,
+        Permission.VIEW_CULTURAL,
+        Permission.VIEW_FACILITIES,
+        Permission.VIEW_GUESTS,
+        Permission.MANAGE_GUESTS,
+        # B0: scheduling de clases
+        Permission.VIEW_WELLNESS,
+    },
+    "admin": {
+        Permission.VIEW_FAMILY_PROFILE,
+        Permission.EDIT_FAMILY_PROFILE,
+        Permission.VIEW_EVENTS,
+        Permission.CREATE_EVENTS,
+        Permission.MANAGE_EVENTS,
+        Permission.VIEW_FINANCIAL,
+        Permission.MANAGE_FINANCIAL,
+        Permission.VIEW_WELLNESS,
+        Permission.MANAGE_WELLNESS,
+        Permission.VIEW_COMPLIANCE,
+        Permission.VIEW_DASHBOARD,
+        Permission.EXPORT_REPORTS,
+        Permission.GENERATE_BOARD_REPORT,
+        Permission.VIEW_SATISFACTION,
+        Permission.MANAGE_SATISFACTION,
+        Permission.MANAGE_USERS,
+        # B0: dominios que la consola admin realmente usa
+        Permission.VIEW_COMMUNICATIONS,
+        Permission.MANAGE_COMMUNICATIONS,
+        Permission.VIEW_FACILITIES,
+        Permission.MANAGE_FACILITIES,
+        Permission.VIEW_ENGAGEMENT,
+        Permission.MANAGE_ENGAGEMENT,
+        Permission.VIEW_GUESTS,
+        Permission.MANAGE_GUESTS,
+        Permission.VIEW_DOCUMENTS,
+        Permission.MANAGE_DOCUMENTS,
+        Permission.VIEW_RECOMMENDATIONS,
+        Permission.VIEW_ANOMALIES,
+        # B0: antes no lo tenía NINGÚN rol — aprobar era 403 universal
+        Permission.APPROVE_REQUESTS,
+    },
+    "junta": {
+        Permission.VIEW_DASHBOARD,
+        Permission.VIEW_FINANCIAL,
+        Permission.EXPORT_REPORTS,
+        Permission.GENERATE_BOARD_REPORT,
+        Permission.VIEW_ANOMALIES,
+    },
+}
+
+
+def check_permission(role: str, permission: Permission) -> bool:
+    """Check if a role has a specific permission."""
+    perms = ROLE_PERMISSIONS.get(role, set())
+    return permission in perms
+
+
+# ═══════════════════════════════════════════════════
+# REGISTRY-DERIVED TOOL POLICY
+# (read, write) por agente — write = semi_auto/hitl/always_human
+# ═══════════════════════════════════════════════════
+
+WRITE_LEVELS = {"semi_auto", "hitl", "always_human"}
+
+AGENT_POLICY: dict[str, tuple[Permission, Permission]] = {
+    "family_profile": (Permission.VIEW_FAMILY_PROFILE, Permission.EDIT_FAMILY_PROFILE),
+    "event_orchestrator": (Permission.VIEW_EVENTS, Permission.MANAGE_EVENTS),
+    "finance": (Permission.VIEW_FINANCIAL, Permission.MANAGE_FINANCIAL),
+    "wellness": (Permission.VIEW_WELLNESS, Permission.MANAGE_WELLNESS),
+    "compliance": (Permission.VIEW_COMPLIANCE, Permission.MANAGE_COMPLIANCE),
+    "sports_recreation": (Permission.VIEW_SPORTS, Permission.MANAGE_SPORTS),
+    "cultural_social": (Permission.VIEW_CULTURAL, Permission.MANAGE_CULTURAL),
+    "communication": (Permission.VIEW_COMMUNICATIONS, Permission.MANAGE_COMMUNICATIONS),
+    "facility_management": (Permission.VIEW_FACILITIES, Permission.MANAGE_FACILITIES),
+    "member_engagement": (Permission.VIEW_ENGAGEMENT, Permission.MANAGE_ENGAGEMENT),
+    "guest_management": (Permission.VIEW_GUESTS, Permission.MANAGE_GUESTS),
+    "proactive_recommendation": (Permission.VIEW_RECOMMENDATIONS, Permission.MANAGE_ENGAGEMENT),
+    "document_intelligence": (Permission.VIEW_DOCUMENTS, Permission.MANAGE_DOCUMENTS),
+    "executive_dashboard": (Permission.VIEW_DASHBOARD, Permission.EXPORT_REPORTS),
+    "satisfaction": (Permission.VIEW_SATISFACTION, Permission.MANAGE_SATISFACTION),
+    "member_360": (Permission.VIEW_DASHBOARD, Permission.VIEW_DASHBOARD),
+    "ml_intelligence": (Permission.VIEW_DASHBOARD, Permission.VIEW_DASHBOARD),
+    "advisor_intelligence": (Permission.VIEW_DASHBOARD, Permission.VIEW_DASHBOARD),
+    "age_group": (Permission.VIEW_DASHBOARD, Permission.MANAGE_EVENTS),
+}
+
+TOOL_PERMISSION_OVERRIDES: dict[tuple[str, str], Permission] = {
+    ("event_orchestrator", "event_create"): Permission.CREATE_EVENTS,
+    ("executive_dashboard", "export_report"): Permission.EXPORT_REPORTS,
+    ("executive_dashboard", "generate_quarterly_board_report"): Permission.GENERATE_BOARD_REPORT,
+    ("executive_dashboard", "get_board_report"): Permission.VIEW_DASHBOARD,
+    # B3: new board/cross-domain read tools.
+    ("executive_dashboard", "get_risk_matrix"): Permission.VIEW_DASHBOARD,
+    ("executive_dashboard", "get_pending_approvals"): Permission.APPROVE_REQUESTS,
+    ("executive_dashboard", "approve_request"): Permission.APPROVE_REQUESTS,
+    ("executive_dashboard", "reject_request"): Permission.APPROVE_REQUESTS,
+    ("communication", "send_board_package"): Permission.GENERATE_BOARD_REPORT,
+    ("satisfaction", "submit_satisfaction_survey"): Permission.SUBMIT_SURVEY,
+    ("age_group", "age_group_get_activities"): Permission.VIEW_EVENTS,
+    ("age_group", "age_group_recommend_activities"): Permission.VIEW_RECOMMENDATIONS,
+    ("proactive_recommendation", "optimize_pricing"): Permission.MANAGE_FINANCIAL,
+}
+
+
+def permission_for(agent: str, tool: str, approval: str) -> Optional[Permission]:
+    """Required permission for a canonical (agent, tool) pair.
+
+    Returns None only for unknown agents — smoke_b0 asserts this never
+    happens for registered tools (196/196 coverage).
+    """
+    override = TOOL_PERMISSION_OVERRIDES.get((agent, tool))
+    if override is not None:
+        return override
+    policy = AGENT_POLICY.get(agent)
+    if policy is None:
+        return None
+    read_perm, write_perm = policy
+    # approval llega como str ("auto") o como ApprovalLevel (spec del
+    # registry); str(enum) da "ApprovalLevel.HITL" y nunca matchea.
+    level = getattr(approval, "value", approval)
+    return write_perm if str(level).lower() in WRITE_LEVELS else read_perm
+--- auth/middleware.py · 63 líneas ---
+"""FastAPI auth dependencies: token extraction, permission checks."""
+
+from __future__ import annotations
+
+from fastapi import Depends, HTTPException, status
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+
+from club_mcp.auth.jwt_service import TokenPayload, verify_token
+from club_mcp.auth.rbac import Permission, check_permission
+
+_security = HTTPBearer()
+
+
+async def get_current_user(
+    credentials: HTTPAuthorizationCredentials = Depends(_security),
+) -> TokenPayload:
+    """Extract and verify the Bearer token from the Authorization header."""
+    try:
+        return verify_token(credentials.credentials)
+    except Exception as exc:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail=f"Token inválido o expirado: {exc}",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+
+
+def require_permission(permission: Permission):
+    """Dependency factory: rejects if current user lacks the given permission."""
+
+    async def _check(
+        current_user: TokenPayload = Depends(get_current_user),
+    ) -> TokenPayload:
+        if not check_permission(current_user.role, permission):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail=(
+                    f"Permiso insuficiente. Se requiere: {permission.value}. "
+                    f"Rol actual: {current_user.role}"
+                ),
+            )
+        return current_user
+
+    return _check
+
+
+def require_roles(*roles: str):
+    """Dependency factory: rejects if current user's role is not in the set."""
+
+    async def _check(
+        current_user: TokenPayload = Depends(get_current_user),
+    ) -> TokenPayload:
+        if current_user.role not in roles:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail=(
+                    f"Rol no autorizado. Se requiere: {', '.join(roles)}. "
+                    f"Rol actual: {current_user.role}"
+                ),
+            )
+        return current_user
+
+    return _check
+
+═══ S2 · CONFIG + patrón de tests de auth de Ola 1 ═══
+--- club-platform-castillo_country_club/backend/src/club_mcp/config/club_registry.py · 45 líneas ---
+"""Registro de configuración por club (P2-C3h b0s).
+
+Creado por b0s a partir del diagnóstico de b0r (§E: H2 puro): bootstrap.py:165
+importa `from club_mcp.config.club_registry import get_club_config` y el módulo
+no existía en ningún punto del árbol. Contrato inferido de los únicos
+consumidores reales (verificados por b0r §B):
+
+- bootstrap.py:173         club_config = get_club_config("castillo_country_club")
+- bootstrap.py:211-212     kwargs[pname] = club_config  (inyección por nombre a agentes)
+- event_orchestrator.py:35 club_config: dict[str, Any] | None = None  →  or {}
+
+get_club_config(slug) devuelve un dict plano por club (copia defensiva); slug
+desconocido → KeyError explícito: un club no registrado es un error de
+configuración, no un caso de "vacío". El contenido vive en _CLUB_CONFIGS:
+castillo_country_club arranca con dict vacío y se puebla con los datos reales
+del club cuando la fase que los consume los defina (insumo: lo que
+config/settings.py ya expone, volcado en p2c3h_b0s_report.txt §A).
+"""
+
+from typing import Any
+
+_CLUB_CONFIGS: dict[str, dict[str, Any]] = {
+    "castillo_country_club": {},
+}
+
+_KNOWN = ", ".join(sorted(_CLUB_CONFIGS))
+
+
+def get_club_config(club_slug: str) -> dict[str, Any]:
+    """Configuración del club `club_slug`, como dict plano (copia defensiva).
+
+    Raises:
+        KeyError: si el slug no está registrado en _CLUB_CONFIGS.
+    """
+    try:
+        return dict(_CLUB_CONFIGS[club_slug])
+    except KeyError:
+        raise KeyError(
+            f"club no registrado: {club_slug!r} (registrados: {_KNOWN})"
+        ) from None
+
+
+def registered_clubs() -> list[str]:
+    """Slugs con configuración registrada (tests y diagnóstico)."""
+    return sorted(_CLUB_CONFIGS)
+--- club-platform-castillo_country_club/backend/src/club_mcp/config/settings.py · 113 líneas ---
+"""
+Application settings. Loaded from environment variables.
+"""
+
+from __future__ import annotations
+
+from functools import lru_cache
+
+from pydantic import model_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+# Secretos placeholder conocidos del árbol — NUNCA válidos en production.
+_INSECURE_JWT_SECRETS: frozenset[str] = frozenset({
+    "change-me-in-production",
+    "castillo-country-club-dev-secret-key-change-in-production",
+    "dev-only-insecure-jwt-secret-do-not-use-in-production",
+})
+
+
+class Settings(BaseSettings):
+    """Application configuration for Castillo Country Club MCP Server."""
+
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        env_file_encoding="utf-8",
+        case_sensitive=False,
+    )
+
+    # ── Club ──────────────────────────────────────────────
+    club_name: str = "castillo_country_club"
+    club_env: str = "development"
+
+    # ── Database ──────────────────────────────────────────
+    database_url: str = "postgresql+asyncpg://club_user:club_pass@localhost:5432/club_db"
+
+    # ── Redis ─────────────────────────────────────────────
+    redis_url: str = "redis://localhost:6379/0"
+
+    # ── Ollama (Local LLM) ────────────────────────────────
+    ollama_host: str = "http://localhost:11434"
+    ollama_fast_model: str = "qwen2.5:7b"
+    ollama_smart_model: str = "qwen2.5:32b"
+
+    # ── Auth / JWT ────────────────────────────────────────
+    # Q-SEC-01 (Ola 1.1): el default inseguro solo sobrevive en
+    # desarrollo — production RECHAZA arrancar con secretos placeholder
+    # (validator abajo). Nunca más un HS256 firmado con un literal
+    # conocido por el repo público.
+    # 48 bytes: HS256 exige >=32 (RFC 7518) — pyjwt>=2.10 lanza
+    # InsecureKeyLengthWarning si es más corto, y filterwarnings=error
+    # de la casa lo promueve. Sigue siendo placeholder (production lo
+    # rechaza por denylist); ahora también es criptográficamente
+    # válido para el dev loop.
+    jwt_secret_key: str = "dev-only-insecure-jwt-secret-do-not-use-in-production"
+    jwt_algorithm: str = "HS256"
+    jwt_expiration_hours: int = 24
+
+    # ── Cloud AI Fallback (Optional) ──────────────────────
+    # Q-SEC-02 (Ola 1.1): cloud_ai_enabled=True SIN api_key real es
+    # configuración rota — production lo rechaza; desarrollo loguea y
+    # deshabilita el fallback en silencio (no puede "medio funcionar").
+    cloud_ai_enabled: bool = False
+    cloud_ai_api_key: str = ""
+
+    # ── Security validation (Ola 1.1) ─────────────────────
+    @model_validator(mode="after")
+    def _reject_insecure_production(self) -> Settings:
+        """Fail-fast: production sin secretos reales NO arranca.
+
+        Ola 1.1 · Q-SEC-01/02 — el gate es de ARTEFACTO: sin esto, un
+        deploy con defaults arranca feliz y firma tokens con un secreto
+        publicado en el repo público.
+        """
+        if self.is_production:
+            insecure = (
+                not self.jwt_secret_key
+                or self.jwt_secret_key in _INSECURE_JWT_SECRETS
+            )
+            if insecure:
+                raise ValueError(
+                    "club_env=production exige JWT_SECRET_KEY real: "
+                    f"'{self.jwt_secret_key}' es placeholder/vacío. "
+                    "Exportá JWT_SECRET_KEY (o .env) antes de arrancar."
+                )
+            if self.cloud_ai_enabled and not self.cloud_ai_api_key:
+                raise ValueError(
+                    "cloud_ai_enabled=True exige CLOUD_AI_API_KEY en "
+                    "production — fallback deshabilitado no es opcional."
+                )
+        return self
+
+    # ── Helpers ───────────────────────────────────────────
+    @property
+    def is_production(self) -> bool:
+        """Check if running in production mode."""
+        return self.club_env == "production"
+
+    @property
+    def is_development(self) -> bool:
+        """Check if running in development mode."""
+        return self.club_env == "development"
+
+
+@lru_cache
+def get_settings() -> Settings:
+    """
+    Get cached application settings.
+
+    Returns:
+        Settings: Singleton instance of application configuration.
+    """
+    return Settings()
+--- club-platform-castillo_country_club/backend/src/club_mcp/config/__init__.py · 1 líneas ---
+"""config module."""
+--- club-platform-castillo_country_club/backend/tests/unit/api/test_auth_routes.py · 95 líneas ---
+"""Tests for auth routes: login, refresh, me."""
+
+from __future__ import annotations
+
+import pytest
+from fastapi.testclient import TestClient
+
+from club_mcp.api.app import create_api_app
+from club_mcp.auth.jwt_service import create_token_pair
+
+
+@pytest.fixture
+def client():
+    app = create_api_app()
+    return TestClient(app)
+
+
+@pytest.fixture
+def admin_access_token():
+    return create_token_pair("admin_001", "admin", "Gerente").access_token
+
+
+class TestLogin:
+    def test_login_success_socio(self, client):
+        resp = client.post(
+            "/api/auth/login",
+            json={"email": "carlos@castillo.cr", "password": "admin123"},
+        )
+        assert resp.status_code == 200
+        data = resp.json()
+        assert data["status"] == "success"
+        assert data["user"]["role"] == "socio"
+        assert "tokens" in data
+
+    def test_login_success_admin(self, client):
+        resp = client.post(
+            "/api/auth/login",
+            json={"email": "gerente@castillo.cr", "password": "admin123"},
+        )
+        assert resp.status_code == 200
+        assert resp.json()["user"]["role"] == "admin"
+
+    def test_login_wrong_password(self, client):
+        resp = client.post(
+            "/api/auth/login",
+            json={"email": "carlos@castillo.cr", "password": "wrong"},
+        )
+        assert resp.status_code == 401
+
+    def test_login_nonexistent_user(self, client):
+        resp = client.post(
+            "/api/auth/login",
+            json={"email": "nobody@example.com", "password": "x"},
+        )
+        assert resp.status_code == 401
+
+
+class TestRefresh:
+    def test_refresh_success(self, client):
+        # First login
+        login_resp = client.post(
+            "/api/auth/login",
+            json={"email": "carlos@castillo.cr", "password": "admin123"},
+        )
+        refresh_token = login_resp.json()["tokens"]["refresh_token"]
+
+        resp = client.post(
+            "/api/auth/refresh",
+            json={"refresh_token": refresh_token},
+        )
+        assert resp.status_code == 200
+        assert "tokens" in resp.json()
+
+    def test_refresh_invalid_token(self, client):
+        resp = client.post(
+            "/api/auth/refresh",
+            json={"refresh_token": "invalid.token.here"},
+        )
+        assert resp.status_code == 401
+
+
+class TestMe:
+    def test_me_with_valid_token(self, client, admin_access_token):
+        resp = client.get(
+            "/api/auth/me",
+            headers={"Authorization": f"Bearer {admin_access_token}"},
+        )
+        assert resp.status_code == 200
+        data = resp.json()
+        assert data["user"]["role"] == "admin"
+
+    def test_me_without_token(self, client):
+        resp = client.get("/api/auth/me")
+        assert resp.status_code == 401  # ← era 403
+
+
+═══ S3 · repositories/__init__.py + arranque de compliance_repo (patrón in-memory) ═══
+--- club-platform-castillo_country_club/backend/src/club_mcp/db/repositories/__init__.py · 49 líneas ---
+from club_mcp.db.repositories.family_repo import FamilyRepository
+from club_mcp.db.repositories.event_repo import EventRepository
+from club_mcp.db.repositories.age_group_repo import AgeGroupRepository
+from club_mcp.db.repositories.finance_repo import FinanceRepository
+from club_mcp.db.repositories.wellness_repo import WellnessRepository
+from club_mcp.db.repositories.compliance_repo import ComplianceRepository
+from club_mcp.db.repositories.sports_recreation_repo import SportsRecreationRepository
+from club_mcp.db.repositories.cultural_social_repo import CulturalSocialRepository
+from club_mcp.db.repositories.communication_repo import CommunicationRepository
+from club_mcp.db.repositories.facility_management_repo import (
+    FacilityManagementRepository,
+)
+from club_mcp.db.repositories.member_engagement_repo import (
+    MemberEngagementRepository,
+)
+from club_mcp.db.repositories.guest_management_repo import (
+    GuestManagementRepository,
+)
+from club_mcp.db.repositories.proactive_recommendation_repo import (
+    ProactiveRecommendationRepository,
+)
+from club_mcp.db.repositories.document_intelligence_repo import (
+    DocumentIntelligenceRepository,
+)
+from club_mcp.db.repositories.executive_dashboard_repo import (
+    ExecutiveDashboardRepository,
+)
+from club_mcp.db.repositories.satisfaction_repo import SatisfactionRepository
+
+
+
+__all__ = [
+    "FamilyRepository",
+    "EventRepository",
+    "AgeGroupRepository",
+    "FinanceRepository",
+    "WellnessRepository",
+    "ComplianceRepository",
+    "SportsRecreationRepository",
+    "CulturalSocialRepository",
+    "CommunicationRepository",
+    "FacilityManagementRepository",
+    "MemberEngagementRepository",
+    "GuestManagementRepository",
+    "ProactiveRecommendationRepository",
+    "DocumentIntelligenceRepository",
+    "ExecutiveDashboardRepository",
+    "SatisfactionRepository",
+]
+--- club-platform-castillo_country_club/backend/src/club_mcp/db/repositories/compliance_repo.py · head 1-90 ---
+"""In-memory compliance repository."""
+
+from __future__ import annotations
+
+import uuid
+from datetime import datetime, timezone
+from typing import Any
+
+from club_mcp.models.compliance import (
+    AuditRecord,
+    AuditStatus,
+    CheckStatus,
+    ComplianceAlert,
+    ComplianceArea,
+    ComplianceCheck,
+    ComplianceDocument,
+    ComplianceReport,
+    DocumentStatus,
+    RiskLevel,
+)
+
+
+def _gen_id(prefix: str) -> str:
+    return f"{prefix}_{uuid.uuid4().hex[:8]}"
+
+
+class ComplianceRepository:
+    """In-memory repository for compliance data."""
+
+    def __init__(self) -> None:
+        self._audits: dict[str, dict[str, Any]] = {}
+        self._documents: dict[str, dict[str, Any]] = {}
+        self._alerts: dict[str, dict[str, Any]] = {}
+
+    # ── Audits ─────────────────────────────────────────────
+
+    def create_audit(self, data: dict[str, Any]) -> AuditRecord:
+        aid = _gen_id("aud")
+        now = datetime.now(timezone.utc)
+        data["id"] = aid
+        data["created_at"] = now.isoformat()
+        data["updated_at"] = now.isoformat()
+        self._audits[aid] = data
+        return AuditRecord(**data)
+
+    def get_audit(self, audit_id: str) -> AuditRecord | None:
+        if audit_id not in self._audits:
+            return None
+        return AuditRecord(**self._audits[audit_id])
+
+    def update_audit(self, audit_id: str, updates: dict[str, Any]) -> AuditRecord | None:
+        if audit_id not in self._audits:
+            return None
+        rec = self._audits[audit_id]
+        for k, v in updates.items():
+            if v is not None:
+                rec[k] = v
+        rec["updated_at"] = datetime.now(timezone.utc).isoformat()
+        return AuditRecord(**rec)
+
+    def list_audits(
+        self,
+        area: str | None = None,
+        status: str | None = None,
+    ) -> list[AuditRecord]:
+        out: list[AuditRecord] = []
+        for rec in self._audits.values():
+            if area and rec.get("area") != area:
+                continue
+            if status and rec.get("status") != status:
+                continue
+            out.append(AuditRecord(**rec))
+        return sorted(out, key=lambda a: a.created_at, reverse=True)
+
+    def add_check_to_audit(
+        self, audit_id: str, check: ComplianceCheck
+    ) -> AuditRecord | None:
+        if audit_id not in self._audits:
+            return None
+        rec = self._audits[audit_id]
+        checks = rec.get("checks", [])
+        check_dict = check.model_dump(mode="json")
+        check_dict["id"] = _gen_id("chk")
+        check_dict["created_at"] = datetime.now(timezone.utc).isoformat()
+        checks.append(check_dict)
+        rec["checks"] = checks
+        rec["total_checks"] = len(checks)
+        rec["passed_checks"] = sum(
+            1 for c in checks if c.get("status") == CheckStatus.PASS.value
+        )
+
+═══ S4 · ci-baseline.json (los valores vivos de los ratchets) ═══
+{
+  "_doc": "Baseline del ratchet de deuda CI — G10 · Ola 0.1. Cifras medidas el 2026-11-11 @ 03dc0bd (sandbox, misma corrida que Masters §15). REGLA: ningún PR puede SUBIR estas cifras; bajarlas siempre es bienvenido y baja el piso (actualizar este archivo en el mismo PR). La deuda existe desde antes de e15068e (features guests/lib desincronizadas; eslint/ruff/mypy nunca corrieron en CI).",
+  "vitest_fails": 0,
+  "guardian_errors": 15146,
+  "eslint_errors": 1583,
+  "ruff_errors": 1282,
+  "mypy_errors": 735,
+  "detail": {
+    "vitest_fails": "0 desde G15 (2026-11-14): los 6 stale tests de features guests/lib reparados — no eran bugs de src, eran tests desincronizados con el refactor pre-e15068e: C1 conversionChemistry 88→86 (aritmética del comentario: min(100,6*15)=90, no 100) · C2 guestIntelligence hot→warm (69 < threshold 70; el propio comentario del test lo decía) · C3 guestMemory mock dejaba totalVisits=12 → loyalty bonus +15 legítimo (ahora mock con totalVisits:0) · C4 pipelineEcosystem mock tocaba stage 'converted_member' inexistente en vez de 'ready' (quickWins provienen de ready) · C5 trialNarrative purpose real='convertirse en miembro' · C6 trialNarrative callbacks+topicPatterns del mock sumaban +30 junto (ahora topicPatterns:[] aísla el +15 de callbacks). 470/470 × 2 corridas sandbox. El 7º (check3 e2e) era flake de timeout: npx tsx en frío bajo 8 workers — timeout 30000.",
+    "guardian_errors": "15146 bajo guardian 4.1.3 (G13/G14 absorbidos: X-16 = 0 y AG-30 X-28 quitó 109 FP). 15198 era pre-G13/G14. Deuda restante dominada por X-13 (8927) y X-26 (5249) — baja con FASE 2/M-01, no con parches. Re-baseline mismo-PR (medición sandbox 2026-11-13 @ 94d965d = CI run #6).",
+    "eslint_errors": "1583 err + 138 warn — nunca fue gate de CI; mayor parte unused-vars/any en features legacy.",
+    "ruff_errors": "1282 desde Ola 1 (2026-11-14): ruff check --fix sobre los 9 archivos tocados por Q-SEC-01..05 (imports + stubs) quitó 10 netos; 1292 era el baseline G12.1. Ratchet baja, mismo-PR, como siempre.",
+    "mypy_errors": "735 desde G16 (2026-11-14): 737 medido en G12.1 con venv de máquina local (mypy pre-instalado, no el del lock) — bajo el lock (mypy 2.1.0) la cifra es 735 y es ESTABLE: 735 en 741e0a4 · 03dc0bd · 62a5f40 · 9dd4270 (diff Python entre eras = vacío). uvx-latest 2.4.1 da 828 en 81 files — esa sí es deriva de versión. Re-baseline 737→735: cierra la ventana muerta de 2 unidades (735/736 pasaban sin ser el valor real); bajar de 735 = debt real pagada, mismo-PR re-baseline como siempre.",
+    "vitest_total_floor": "470 desde G15.1 (2026-11-14, run #9 1137dce): el ratchet de fails solo prohibía SUBIR la deuda — borrar tests la 'bajaba' en silencio (así perdimos 464 en la era pre-Q-CI-05: 818→27). El floor prohíbe que el total baje de 470 sin re-baseline explícito: crecer la suite = subir el floor mismo-PR, encogerla = justificación escrita."
+  },
+  "generated_by": "G10 · Ola 0.1 · .github/workflows/ci.yml — medición directa de gates en sandbox",
+  "vitest_total_floor": 470
+}--- docs/evidence/ ---
+ci-baseline.json
+consistency-baseline.json
+estructura_limpia4.txt
+
+═══ S5 · doble check alembic en backend/ (sin venvs) ═══
+(vacío = confirmado: Ola 2.1 hace el alembic init desde cero)
+
+✓ recuperación completa — todo quedó también en download/ola2/OUT-RECON-OLA2C2.txt

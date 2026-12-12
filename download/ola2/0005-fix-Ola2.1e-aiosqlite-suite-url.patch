@@ -1,0 +1,192 @@
+From 33befd953fd341eed69e9b26e1c6640431c9750d Mon Sep 17 00:00:00 2001
+From: Z User <z@container>
+Date: Mon, 16 Nov 2026 16:31:22 +0000
+Subject: [PATCH] fix(Ola2.1e): aiosqlite en dev + suite contra
+ CLUB_PERSISTENCE_URL + deuda 0
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+El run #14 (5912c1a) rompió 'pytest 846' con ModuleNotFoundError:
+aiosqlite — 2/3 tests de la suite de persistencia hardcodeaban
+sqlite+aiosqlite:// y el paquete no estaba en pyproject/uv.lock del
+base (6540804). El sandbox espejo lo tenía preinstalado: mi error
+de armado, detectado en la corrida real de CI.
+
+- pyproject: aiosqlite>=0.20 en dev extra (tests de persistencia).
+- uv.lock: bloque aiosqlite 0.22.1 + dev del proyecto + requires-dist
+  (edición manual — revision 3 intacta, sin churn de uv nuevo).
+- suite: _backend_url() SIEMPRE respeta CLUB_PERSISTENCE_URL (los 3
+  tests); sqlite+aiosqlite queda como fallback local sin PG. El paso
+  'persistence' del CI corre así de verdad contra el service pg16.
+- deuda 0 en módulos de la ola: ruff 14→0 mismo-PR (I001 autofix +
+  F401/TC002/TC003/B905/ASYNC240/F841 corregidos a mano) y mypy 0
+  (baselines ruff 1282 / mypy 735 intactos — medido con los del lock).
+- ola2-changelog.json: entrada Ola2.1e (problema/solución/evidencia).
+
+Gates: reproducido y cerrado en sandbox con el árbol EXACTO del run
+(worktree del 5912c1a fetcheado del remote): antes 3/3 failed
+ModuleNotFound; después 3/3 verde + ruff 0 + mypy 0 + smoke_b0 verde
+(19 agentes · 207 tools · RBAC 207/207 · HITL cierra).
+---
+ .../backend/docs/evidence/ola2-changelog.json | 11 ++++++-
+ .../backend/pyproject.toml                    |  2 ++
+ .../club_mcp/db/orm/repositories/user_repo.py |  8 ++++-
+ .../backend/src/club_mcp/db/orm/session.py    |  6 +++-
+ .../unit/persistence/test_auth_persistence.py | 29 +++++++++++--------
+ .../backend/uv.lock                           | 11 +++++++
+ 6 files changed, 52 insertions(+), 15 deletions(-)
+
+diff --git a/club-platform-castillo_country_club/backend/docs/evidence/ola2-changelog.json b/club-platform-castillo_country_club/backend/docs/evidence/ola2-changelog.json
+index 468740d..0f898a6 100644
+--- a/club-platform-castillo_country_club/backend/docs/evidence/ola2-changelog.json
++++ b/club-platform-castillo_country_club/backend/docs/evidence/ola2-changelog.json
+@@ -11,3 +11,12 @@
+     "scripts/seed_users.py CLI idempotente (2 corridas = 4 users)",
+-    "CI: service pgvector/pg16 + paso persistence en job backend"
++    "CI: service pgvector/pg16 + paso persistence en job backend",
++    {
++      "id": "Ola2.1e",
++      "fecha": "2026-11-16",
++      "tipo": "fix(CI)",
++      "titulo": "aiosqlite en dev extra + suite contra CLUB_PERSISTENCE_URL",
++      "problema": "run #14 (5912c1a) ROJO en 'pytest 846': aiosqlite no estaba en pyproject/uv.lock del 6540804 y 2/3 tests de la suite hardcodeaban sqlite+aiosqlite:// → ModuleNotFoundError en CI (el espejo del sandbox lo tenía preinstalado — mi error de armado).",
++      "solucion": "aiosqlite>=0.20 en dev extra (lock editado a mano, revision 3) + _backend_url() respeta CLUB_PERSISTENCE_URL en los 3 tests (PG real del service container; sqlite solo como fallback local sin PG).",
++      "evidencia": "reproducido y verificado en sandbox con árbol exacto del run"
++    }
+   ],
+diff --git a/club-platform-castillo_country_club/backend/pyproject.toml b/club-platform-castillo_country_club/backend/pyproject.toml
+index 2744ffe..2cdb8d7 100644
+--- a/club-platform-castillo_country_club/backend/pyproject.toml
++++ b/club-platform-castillo_country_club/backend/pyproject.toml
+@@ -53,2 +53,4 @@ ml = [
+ dev = [
++    "aiosqlite>=0.20",  # Ola 2.1e: suite de persistencia usa sqlite async como
++                        # fallback sin PG (en CI corre contra el service pg16)
+     "pytest>=8.3",
+diff --git a/club-platform-castillo_country_club/backend/src/club_mcp/db/orm/repositories/user_repo.py b/club-platform-castillo_country_club/backend/src/club_mcp/db/orm/repositories/user_repo.py
+index 591e616..6a50798 100644
+--- a/club-platform-castillo_country_club/backend/src/club_mcp/db/orm/repositories/user_repo.py
++++ b/club-platform-castillo_country_club/backend/src/club_mcp/db/orm/repositories/user_repo.py
+@@ -18,5 +18,6 @@ from __future__ import annotations
+ 
++from typing import TYPE_CHECKING
++
+ from sqlalchemy import func, select
+ from sqlalchemy.dialects.postgresql import insert as pg_insert
+-from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
+ 
+@@ -28,2 +29,6 @@ from club_mcp.db.orm.users_orm import UserORM
+ 
++
++if TYPE_CHECKING:
++    from sqlalchemy.ext.asyncio import AsyncEngine
++
+ _ORM_COLS = (
+@@ -119,2 +124,3 @@ class UserRepository:
+                                 row,
++                                strict=True,
+                             )
+diff --git a/club-platform-castillo_country_club/backend/src/club_mcp/db/orm/session.py b/club-platform-castillo_country_club/backend/src/club_mcp/db/orm/session.py
+index ac5ab3b..a36a0ce 100644
+--- a/club-platform-castillo_country_club/backend/src/club_mcp/db/orm/session.py
++++ b/club-platform-castillo_country_club/backend/src/club_mcp/db/orm/session.py
+@@ -10,4 +10,4 @@ from __future__ import annotations
+ 
+-from collections.abc import AsyncIterator
+ from contextlib import asynccontextmanager
++from typing import TYPE_CHECKING
+ 
+@@ -23,2 +23,6 @@ from club_mcp.db.orm.base import Base  # noqa: F401 — alembic target_metadata
+ 
++if TYPE_CHECKING:
++    from collections.abc import AsyncIterator
++
++
+ def session_factory(engine: AsyncEngine) -> async_sessionmaker[AsyncSession]:
+diff --git a/club-platform-castillo_country_club/backend/tests/unit/persistence/test_auth_persistence.py b/club-platform-castillo_country_club/backend/tests/unit/persistence/test_auth_persistence.py
+index c14f53c..bc5e870 100644
+--- a/club-platform-castillo_country_club/backend/tests/unit/persistence/test_auth_persistence.py
++++ b/club-platform-castillo_country_club/backend/tests/unit/persistence/test_auth_persistence.py
+@@ -18,7 +18,8 @@ from pathlib import Path
+ import pytest
+-import pytest_asyncio
+ 
+ from club_mcp.db.orm.base import Base
+-from club_mcp.db.orm.session import make_engine
+ from club_mcp.db.orm.repositories.user_repo import UserRepository
++from club_mcp.db.orm.session import make_engine
++
++
+ PG_URL = os.environ.get("CLUB_PERSISTENCE_URL", "")
+@@ -28,2 +29,3 @@ SQLITE_URL = "sqlite+aiosqlite:///_persist_restart.db"
+ def _backend_url() -> str:
++    """PG del service container SIEMPRE que exista; sqlite solo sin PG."""
+     if PG_URL:
+@@ -38,3 +40,2 @@ async def test_write_restart_read() -> None:
+     """PATH 2.1 gate: write → dispose (restart) → NEW engine → read OK."""
+-    import sqlalchemy as sa
+ 
+@@ -74,5 +75,3 @@ async def test_login_route_uses_db_when_alive() -> None:
+ 
+-    url = _backend_url()
+-    Path("_persist_route.db").unlink(missing_ok=True)
+-    url = "sqlite+aiosqlite:///_persist_route.db"
++    url = _backend_url()  # Ola 2.1e: PG del CI (antes: hardcode sqlite)
+     engine = make_engine(url)
+@@ -120,3 +119,2 @@ async def test_login_route_uses_db_when_alive() -> None:
+     assert total == 5
+-    Path("_persist_route.db").unlink(missing_ok=True)
+ 
+@@ -125,3 +123,2 @@ async def test_create_user_unique_email() -> None:
+     """email duplicado → trona el UNIQUE real (IntegrityError)."""
+-    import sqlalchemy as sa
+     from sqlalchemy.exc import IntegrityError
+@@ -130,5 +127,3 @@ async def test_create_user_unique_email() -> None:
+ 
+-    url = _backend_url()
+-    Path("_persist_uq.db").unlink(missing_ok=True)
+-    engine = make_engine("sqlite+aiosqlite:///_persist_uq.db")
++    engine = make_engine(_backend_url())  # Ola 2.1e: PG del CI (antes: hardcode)
+     async with engine.begin() as conn:
+@@ -146,2 +141,12 @@ async def test_create_user_unique_email() -> None:
+     await engine.dispose()
+-    Path("_persist_uq.db").unlink(missing_ok=True)
++
++
++def _cleanup_sqlite_files() -> None:
++    """Borra los archivos sqlite del fallback (solo camino local)."""
++    if not PG_URL:
++        for name in ("_persist_restart.db", "_persist_route.db", "_persist_uq.db"):
++            Path(name).unlink(missing_ok=True)
++
++
++def teardown_module() -> None:
++    _cleanup_sqlite_files()
+diff --git a/club-platform-castillo_country_club/backend/uv.lock b/club-platform-castillo_country_club/backend/uv.lock
+index f0feba2..8c1c397 100644
+--- a/club-platform-castillo_country_club/backend/uv.lock
++++ b/club-platform-castillo_country_club/backend/uv.lock
+@@ -39,2 +39,11 @@ wheels = [
+ 
++[[package]]
++name = "aiosqlite"
++version = "0.22.1"
++source = { registry = "https://pypi.org/simple" }
++sdist = { url = "https://files.pythonhosted.org/packages/4e/8a/64761f4005f17809769d23e518d915db74e6310474e733e3593cfc854ef1/aiosqlite-0.22.1.tar.gz", hash = "sha256:043e0bd78d32888c0a9ca90fc788b38796843360c855a7262a532813133a0650", size = 14821, upload-time = "2025-12-23T19:25:43.997Z" }
++wheels = [
++    { url = "https://files.pythonhosted.org/packages/00/b7/e3bf5133d697a08128598c8d0abc5e16377b51465a33756de24fa7dee953/aiosqlite-0.22.1-py3-none-any.whl", hash = "sha256:21c002eb13823fad740196c5a2e9d8e62f6243bd9e7e4a1f87fb5e44ecb4fceb", size = 17405, upload-time = "2025-12-23T19:25:42.139Z" },
++]
++
+ [[package]]
+@@ -820,2 +829,3 @@ dependencies = [
+ dev = [
++    { name = "aiosqlite" },
+     { name = "mypy" },
+@@ -835,2 +845,3 @@ requires-dist = [
+     { name = "alembic", specifier = ">=1.14.0" },
++    { name = "aiosqlite", marker = "extra == 'dev'", specifier = ">=0.20" },
+     { name = "anthropic", specifier = ">=0.102.0" },
+-- 
+2.47.3
+

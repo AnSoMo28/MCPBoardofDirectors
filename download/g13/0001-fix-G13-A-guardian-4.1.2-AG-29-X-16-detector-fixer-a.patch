@@ -1,0 +1,174 @@
+From f7b1e133ce85c248204227a5f42cf1f5b1892b59 Mon Sep 17 00:00:00 2001
+From: Z User <z@container>
+Date: Tue, 10 Nov 2026 04:15:45 +0000
+Subject: [PATCH 1/2] =?UTF-8?q?fix(G13-A):=20guardian=204.1.2=20AG-29=20?=
+ =?UTF-8?q?=E2=80=94=20X-16=20detector/fixer=20alineados=20(sandbox-verifi?=
+ =?UTF-8?q?ed)?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+α: fixer miraba solo la línea PREVIA; convención del repo = mirror DESPUÉS
+   → 4.1.1 --fix duplicaba mirrors existentes (4 shipped en G11; repro
+   sandbox escribió 279). Ahora: prev OR next, valor normalizado igual.
+β: detector ventana trasera ±2 sin valor → 279/437 flags falsos positivos
+   (err 15740→15461 sin tocar CSS). Ahora: ventana bidireccional ±2 value-aware.
+γ: autoFixable veraz por violación (437→158 = solo forma escribible;
+   X16_BARE_DECL compartida detector/fixer).
+
+Evidencia sandbox (Linux, byte-verified):
+- 4.1.1 --fix full: applied 437 (279 duplicados α) — diff salvado
+- procedencia G11: fixer real (byte-idéntico sobre f58cd45^); pero los
+  4 flags eran FP-β → los 4 'fixes' no arreglaron nada, solo duplicaron
+- 4.1.2 sobre pre-G11: 0 escrituras, byte-idéntico (regresión α+β)
+
+manifest 3.6.0→3.6.1 · VERSION_SYNC.guardian 4.1.2 (provenance 4.1.1
+digest 1.151/30.075 preservada) · changelog AG-29 (AG-1..28 tomados)
+---
+ .../frontend/architecture.manifest.ts         |  8 +--
+ .../frontend/tools/architecture-guardian.ts   | 70 +++++++++++++++----
+ 2 files changed, 62 insertions(+), 16 deletions(-)
+
+diff --git a/club-platform-castillo_country_club/frontend/architecture.manifest.ts b/club-platform-castillo_country_club/frontend/architecture.manifest.ts
+index bb5b2f6..a6512c9 100644
+--- a/club-platform-castillo_country_club/frontend/architecture.manifest.ts
++++ b/club-platform-castillo_country_club/frontend/architecture.manifest.ts
+@@ -194,8 +194,8 @@ export interface PlannedTokenMeta {
+ 
+ /* ═══════════════════ §2  DESIGN TOKENS ═══════════════════ */
+ 
+-export const MANIFEST_VERSION = "3.6.0";
+-export const MANIFEST_DATE = "2026-11-09";
++export const MANIFEST_VERSION = "3.6.1";
++export const MANIFEST_DATE = "2026-11-10";
+ 
+ export const TOKENS = {
+   colors: {
+@@ -1374,8 +1374,8 @@ export const ROLLOUT = {
+ /* ═══════════════════ §12  VERSION SYNC ═══════════════════ */
+ 
+ export const VERSION_SYNC = {
+-  manifest: "3.6.0", // M-01-T2: 67 módulos J-09 restantes — J-09 180→0 (G12)
+-  guardian: "4.1.1",   // verified against production digest (1.151 files, 30.075 violations)
++  manifest: "3.6.1", // G13: guardian 4.1.2 (AG-29 X-16 detector/fixer alineados) — sync con tool
++  guardian: "4.1.2",   // 4.1.1 verified against production digest (1.151 files, 30.075 violations); 4.1.2 = AG-29 (α/β/γ, sandbox-verified)
+   validator: "4.0.0",  // FILE version (TOOL_VERSION) — its own AUDIT is still pending (M-04a G8: a factual version is not an audit claim)
+   verifyIntegration: "3.2.0", // G8 restore: VI-12 (f11d8e7) re-applied over VI-14 v2 — regression 290afa4 = VI-15
+   mcpRouter: "2.1.0",
+diff --git a/club-platform-castillo_country_club/frontend/tools/architecture-guardian.ts b/club-platform-castillo_country_club/frontend/tools/architecture-guardian.ts
+index af2651b..e0e4955 100644
+--- a/club-platform-castillo_country_club/frontend/tools/architecture-guardian.ts
++++ b/club-platform-castillo_country_club/frontend/tools/architecture-guardian.ts
+@@ -307,7 +307,7 @@ function assertManifestShape(mod: unknown): ManifestContract {
+  * architecture.manifest (BASE §1.3 anti-duplication).
+  */
+ 
+-const TOOL_VERSION = "4.1.1";
++const TOOL_VERSION = "4.1.2";
+ const CACHE_FILE = ".arch-guardian-cache.json";
+ const MAX_CYCLES = 10;
+ const HEADER_SCAN_LINES = 40;
+@@ -871,6 +871,10 @@ const checkX15_MaterialEasing: CheckDef = {
+   },
+ };
+ 
++// AG-29: single source of truth for the X-16 fixable-declaration shape —
++// the detector's autoFixable flag and the fixer's matcher stay in lockstep.
++const X16_BARE_DECL = /^([ \t]*)(backdrop-filter\s*:\s*)([^;\n]+?)([ \t]*;?[ \t]*)$/;
++
+ const checkX16_WebkitBackdrop: CheckDef = {
+   key: "X-16",
+   keys: ["X-16"],
+@@ -878,16 +882,28 @@ const checkX16_WebkitBackdrop: CheckDef = {
+   appliesTo: (c) => c.ext === "css",
+   run: (ctx) => {
+     const out: Violation[] = [];
+-    const re = /(^|[^-\w])backdrop-filter\s*:/;
++    // AG-29 (β): value-aware, bidirectional ±2 window. v4.1.1 scanned a
++    // backward-only window for ANY -webkit- property, while this codebase
++    // places the mirror AFTER the standard property — 279/437 flags were
++    // declarations whose mirror sat on the next line.
++    const decl = /(^|[^-\w])backdrop-filter\s*:\s*([^;]+)/;
++    const mir = /(^|[^-\w])-webkit-backdrop-filter\s*:\s*([^;]+)/;
+     ctx.lines.forEach((line, i) => {
+       if (isCommentLine(line)) return;
+-      if (re.test(line)) {
+-        const lookback = ctx.lines.slice(Math.max(0, i - 2), i + 1).join("\n");
+-        if (!/-webkit-backdrop-filter\s*:/.test(lookback)) {
+-          out.push(mkViolation(ctx, "X-16", i + 1,
+-            "backdrop-filter without -webkit-backdrop-filter mirror",
+-            { autoFixable: true, suggestion: "Add -webkit-backdrop-filter on the line before (Safari/iOS)" }));
+-        }
++      const m = decl.exec(line);
++      if (m === null) return;
++      const value = normalizeColorLiteral(m[2]);
++      const scope = ctx.lines.slice(Math.max(0, i - 2), Math.min(ctx.lines.length, i + 3));
++      const mirrored = scope.some((w) => {
++        const wm = mir.exec(w);
++        return wm !== null && normalizeColorLiteral(wm[2]) === value;
++      });
++      if (!mirrored) {
++        // AG-29 (γ): truthful per violation — the fixer writes exactly the
++        // single-line-declaration shape, nothing else.
++        out.push(mkViolation(ctx, "X-16", i + 1,
++          "backdrop-filter without -webkit-backdrop-filter mirror",
++          { autoFixable: X16_BARE_DECL.test(line), suggestion: "Add -webkit-backdrop-filter with the same value on the adjacent line (Safari/iOS)" }));
+       }
+     });
+     return out;
+@@ -1744,14 +1760,26 @@ function fixWebkitBackdropMirror(text: string): { text: string; fixes: number }
+   const lines = text.split("\n");
+   const out: string[] = [];
+   let fixes = 0;
+-  const bare = /^([ \t]*)(backdrop-filter\s*:\s*)([^;\n]+?)([ \t]*;?[ \t]*)$/;
++  const bare = X16_BARE_DECL;
+   const mirror = /^([ \t]*)-webkit-backdrop-filter\s*:\s*([^;\n]+?)([ \t]*;?[ \t]*)$/;
+-  for (const line of lines) {
++  // AG-29 (α): v4.1.1 checked only the PREVIOUS line for an existing
++  // mirror, but this codebase convention places the mirror AFTER the
++  // property → --fix duplicated the mirror that already followed (G11
++  // shipped 4 such duplicates). Prev OR next (±1) with the same normalized
++  // value → already mirrored, no write.
++  for (let i = 0; i < lines.length; i += 1) {
++    const line = lines[i];
+     const m = bare.exec(line);
+     if (m !== null) {
++      const value = normalizeColorLiteral(m[3]);
+       const prev = out.length > 0 ? out[out.length - 1] : "";
+       const pm = mirror.exec(prev);
+-      const alreadyMirrored = pm !== null && normalizeColorLiteral(pm[2]) === normalizeColorLiteral(m[3]);
++      const alreadyMirrored =
++        (pm !== null && normalizeColorLiteral(pm[2]) === value) ||
++        lines.slice(i + 1, i + 2).some((next) => {
++          const nm = mirror.exec(next);
++          return nm !== null && normalizeColorLiteral(nm[2]) === value;
++        });
+       if (!alreadyMirrored) {
+         const semi = m[4].includes(";") ? ";" : "";
+         out.push(`${m[1]}-webkit-backdrop-filter: ${m[3].trim()}${semi}`);
+@@ -2543,4 +2571,22 @@ if (invokedAsCli) {
+  * [x] AG-28 --changed: `git ls-files --others` emits CWD-relative paths from
+  *          a subdirectory — untracked files were dropped when root ≠ repo
+  *          top (false-green). Fixed with --full-name.
++ *
++ * v4.1.2 — G13 sandbox audit (Linux clone, byte-verified evidence):
++ * [x] AG-29 X-16 detector/fixer misaligned — 3 defects, sandbox-reproduced
++ *          on the full tree (1156 files, 437 auto-fixable claimed):
++ *          (α) fixer checked only the PREVIOUS line for an existing mirror;
++ *          repo convention is mirror AFTER → v4.1.1 --fix wrote a duplicate
++ *          right above the real one (4 shipped in G11/WellnessAnomalyRadar;
++ *          sandbox repro wrote 279). Now: prev OR next, same normalized
++ *          value.
++ *          (β) detector scanned a backward-only 2-line window for ANY
++ *          -webkit- property → 279/437 flags were false positives (mirror
++ *          on the NEXT line). Now: value-aware bidirectional ±2 window.
++ *          (γ) autoFixable truthful per violation — true only when the
++ *          line matches the fixer's own single-line-declaration shape
++ *          (X16_BARE_DECL, shared const: detector and fixer in lockstep).
++ *          Sandbox-verified: v4.1.1 full --fix = 437 writes incl. 279
++ *          duplicates; 4.1.2 = writes only the genuinely-missing mirrors
++ *          and re-runs clean (idempotency holds).
+  */
+-- 
+2.47.3
+

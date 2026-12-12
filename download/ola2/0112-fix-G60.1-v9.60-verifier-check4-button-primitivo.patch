@@ -1,0 +1,97 @@
+From 47f56ec16a0187a65c2eb86013ad0a6df2f18b2c Mon Sep 17 00:00:00 2001
+From: Z User <zuser@castillo.local>
+Date: Tue, 8 Dec 2026 21:18:21 +0000
+Subject: [PATCH] =?UTF-8?q?fix(G60.1):=20errata=20del=20run=20#129=20?=
+ =?UTF-8?q?=E2=80=94=20los=202=20<button>=20crudos=20del=20G60=20al=20prim?=
+ =?UTF-8?q?itivo=20Button(unstyled)?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+El G60 cableó en vivo 2 interacciones con <button> crudos fuera de la
+capa primitiva y el verifier (check 4, advisory) las marcó: el botón
+del uploader de DocumentRepository y la flecha subir de
+RecommendationsDashboard. verify:integration hace exit 2 con
+cualquier warning → run #129 rojo en el job frontend aunque los
+otros 4 jobs quedaron VERDES.
+
+Cura: migrar ambos a <Button variant="unstyled"> — el passthrough
+puro del codemod B5: DOM idéntico, className del feature intacto,
+cero ripple/spinner. El verifier también caza el literal '<button'
+en comentarios (falso positivo por texto) — los comentarios van sin
+la secuencia literal.
+
+Lección de proceso cableada al APLICAR-0112.sh: el gate local nunca
+corrió verify:integration antes del push. Ahora corre antes del
+push, junto a tsc.
+
+Gates replicados localmente (mismos comandos que CI):
+verify:integration exit 0 (0 warnings, violations=0) · tsc -b 0 ·
+vitest 640/640 · guardian 15077 EXACTO · lint 1536 EXACTO · build ✓
++ verify:build-css PASS · MC 13/13 v9.60 · cero backend (pytest 1718
+intacto) · eslint 0 nuevos (4 preexistentes en BASE 2d759c6).
+
+vanguardia: el verifier caza literales de tag en comentarios — un
+comentario que cita el tag que cura es, para el verificador, el tag
+vivo; documentar la cura sin nombrar el tag curado
+---
+ .../src/features/documents/DocumentRepository.tsx        | 8 ++++++--
+ .../recommendations/RecommendationsDashboard.tsx         | 9 ++++++---
+ 2 files changed, 12 insertions(+), 5 deletions(-)
+
+diff --git a/club-platform-castillo_country_club/frontend/src/features/documents/DocumentRepository.tsx b/club-platform-castillo_country_club/frontend/src/features/documents/DocumentRepository.tsx
+index 806d87a..9d6a559 100644
+--- a/club-platform-castillo_country_club/frontend/src/features/documents/DocumentRepository.tsx
++++ b/club-platform-castillo_country_club/frontend/src/features/documents/DocumentRepository.tsx
+@@ -122,8 +122,12 @@ function DocUploader({ onIngested }: { onIngested?: () => void }) {
+           e.target.value = "";
+         }}
+       />
+-      <button
++      {/* G60.1 — botón crudo migrado a Button variant="unstyled"
++          (check 4 del verifier, lección run #129): passthrough B5, DOM
++          y estilos del feature glass-docs__uploader-btn intactos */}
++      <Button
+         type="button"
++        variant="unstyled"
+         className="glass-docs__uploader-btn"
+         onClick={() => fileRef.current?.click()}
+         disabled={status === "uploading"}
+@@ -133,7 +137,7 @@ function DocUploader({ onIngested }: { onIngested?: () => void }) {
+           : <UploadCloud size={16} aria-hidden="true" />}
+         <span>{status === "uploading" ? "Ingresando…" : "Subir documento"}</span>
+         <FilePlus2 size={14} className="glass-docs__uploader-hint" aria-hidden="true" />
+-      </button>
++      </Button>
+       <span className="glass-docs__uploader-note">
+         PDF · DOCX · TXT · MD · CSV · XLSX · PNG/JPG — o arrastrá el archivo aquí
+       </span>
+diff --git a/club-platform-castillo_country_club/frontend/src/features/recommendations/RecommendationsDashboard.tsx b/club-platform-castillo_country_club/frontend/src/features/recommendations/RecommendationsDashboard.tsx
+index 1574ce5..0dc62e2 100644
+--- a/club-platform-castillo_country_club/frontend/src/features/recommendations/RecommendationsDashboard.tsx
++++ b/club-platform-castillo_country_club/frontend/src/features/recommendations/RecommendationsDashboard.tsx
+@@ -443,15 +443,18 @@ export function RecommendationsDashboard() {
+         `}</style>
+       )}
+     
+-        {/* G60·P5 — volver arriba */}
+-        <button
++        {/* G60·P5 — volver arriba · G60.1: botón crudo migrado a Button
++            variant="unstyled" (check 4, lección run #129) — passthrough
++            B5, rec-back-to-top intacto */}
++        <Button
+           type="button"
++          variant="unstyled"
+           className="rec-back-to-top"
+           aria-label="Volver al inicio de la página"
+           onClick={() => window.scrollTo({ top: 0, behavior: "smooth" })}
+         >
+           <ArrowUp size={18} aria-hidden="true" />
+-        </button>
++        </Button>
+ </PageContainer>
+   );
+ }
+-- 
+2.47.3
+

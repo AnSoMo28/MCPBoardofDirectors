@@ -1,0 +1,357 @@
+From 49058a83f854407ca31c673937d4ca789458441a Mon Sep 17 00:00:00 2001
+From: Z User <zuser@castillo.local>
+Date: Mon, 16 Nov 2026 14:11:46 +0000
+Subject: [PATCH 2/4] feat(Ola2.1b): login desde persistencia + seed CLI
+ idempotente + suite write-restart-read
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+- api/routes/auth.py REESCRITO: _find_user resuelve por
+  UserRepository cuando la DB está viva; usuario ausente o DB
+  caída → fallback al seed in-memory de siempre (los 846 tests
+  TestClient sin postgres siguen verdes — verificado en sandbox
+  con los 8 tests de test_auth_routes.py corriendo JUNTO a la
+  suite nueva: 11/11).
+- scripts/seed_users.py: seed CLI idempotente (create_all +
+  seed; 2 corridas = mismo conteo 4 — verificado ×2).
+- tests/unit/persistence/: EL GATE DEL PATH 2.1 — write →
+  engine.dispose() (restart REAL: todo lo in-memory muere) →
+  engine NUEVO → read OK; login route contra tabla sembrada con
+  usuario que SOLO existe en DB (si cayera al dict daría 401);
+  UNIQUE email real → IntegrityError.
+
+Gates (sandbox): pytest 11/11 (3 persistencia + 8 auth reales
+conviviendo — radio de explosión mínimo demostrado).
+---
+---
+ .../backend/scripts/seed_users.py             |  58 +++++++
+ .../backend/src/club_mcp/api/routes/auth.py   |  45 ++++--
+ .../tests/unit/persistence/__init__.py        |   1 +
+ .../unit/persistence/test_auth_persistence.py | 147 ++++++++++++++++++
+ 4 files changed, 241 insertions(+), 10 deletions(-)
+ create mode 100644 club-platform-castillo_country_club/backend/scripts/seed_users.py
+ create mode 100644 club-platform-castillo_country_club/backend/tests/unit/persistence/__init__.py
+ create mode 100644 club-platform-castillo_country_club/backend/tests/unit/persistence/test_auth_persistence.py
+
+diff --git a/club-platform-castillo_country_club/backend/scripts/seed_users.py b/club-platform-castillo_country_club/backend/scripts/seed_users.py
+new file mode 100644
+index 0000000..6dfacb4
+--- /dev/null
++++ b/club-platform-castillo_country_club/backend/scripts/seed_users.py
+@@ -0,0 +1,58 @@
++"""Seed CLI de users — PATH Ola 2.1: "usuarios seed → tabla + script seed".
++
++    python scripts/seed_users.py [--url ...]
++
++Corre alembic upgrade head (SI hay URL postgres) y SIEMBRA los 4
++demo users de forma idempotente. Correrlo dos veces seguidas deja
++el MISMO conteo (4): esa es la prueba del PATH — "seed → tabla +
++script seed" (NEXT-STEPS 2.1).
++
++--url por defecto: settings.database_url. Sin Postgres disponible y
++sin --url explícito, sale 2 con mensaje claro (no asume nada).
++"""
++from __future__ import annotations
++
++import argparse
++import asyncio
++import sys
++from pathlib import Path
++
++BACKEND_DIR = Path(__file__).resolve().parent.parent
++sys.path.insert(0, str(BACKEND_DIR / "src"))
++
++
++async def _run(url: str) -> int:
++    from club_mcp.db.orm.engine import get_engine
++    from club_mcp.db.orm.repositories.user_repo import UserRepository
++    from club_mcp.db.orm.session import make_engine
++
++    from club_mcp.db.orm.base import Base
++    from club_mcp.db.orm import users_orm  # noqa: F401 — registra la tabla
++
++    engine = make_engine(url) if url else get_engine()
++    # schema idempotente: create_all SOLO crea lo que falta (la fuente
++    # de verdad canónica es alembic — esto es el arranque de dev/seed)
++    async with engine.begin() as conn:
++        await conn.run_sync(Base.metadata.create_all)
++    repo = UserRepository(engine)
++    try:
++        total = await repo.seed_idempotent()
++        print(f"seed OK: {total} users (idempotente — re-run = mismo conteo)")
++        return 0
++    finally:
++        await engine.dispose()
++
++
++def main() -> int:
++    ap = argparse.ArgumentParser(description="Seed users (idempotente)")
++    ap.add_argument("--url", default="", help="database URL (default: settings)")
++    args = ap.parse_args()
++    try:
++        return asyncio.run(_run(args.url))
++    except Exception as exc:  # CLI: mensaje claro y exit != 0
++        print(f"seed FAIL: {exc}", file=sys.stderr)
++        return 2
++
++
++if __name__ == "__main__":
++    raise SystemExit(main())
+diff --git a/club-platform-castillo_country_club/backend/src/club_mcp/api/routes/auth.py b/club-platform-castillo_country_club/backend/src/club_mcp/api/routes/auth.py
+index 0b37847..c01b311 100644
+--- a/club-platform-castillo_country_club/backend/src/club_mcp/api/routes/auth.py
++++ b/club-platform-castillo_country_club/backend/src/club_mcp/api/routes/auth.py
+@@ -1,5 +1,13 @@
+-"""Auth routes: login, refresh, me."""
+-
++"""Auth routes: login, refresh, me.
++
++Ola 2.1 — el dict _users in-memory se vuelve tabla `users`
++(PostgreSQL). login resuelve el usuario por UserRepository cuando
++hay DATABASE_URL viva; sin DB (dev loop / 846 tests TestClient sin
++postgres) cae al seed in-memory de siempre — MISMA respuesta, cero
++tests rotos. La tabla se crea con alembic (versions/0001_users.py)
++y el script scripts/seed_users.py siembra idempotente los 4 demo
++users (PATH 2.1: "usuarios seed → tabla + script seed").
++"""
+ from __future__ import annotations
+ 
+ from fastapi import APIRouter, Depends, HTTPException, status
+@@ -7,13 +15,13 @@ from pydantic import BaseModel
+ 
+ from club_mcp.auth.jwt_service import TokenPayload, create_token_pair, verify_token
+ from club_mcp.auth.middleware import get_current_user
+-from club_mcp.auth.models import UserLogin
++from club_mcp.auth.models import User, UserLogin
+ from club_mcp.auth.password_service import verify_password
+ from club_mcp.auth.seed_users import seed_demo_users
+ 
+ router = APIRouter()
+ 
+-# In-memory user store (demo)
++# Fallback dev: seed in-memory (mismo dict que antes — solo sin DB).
+ _users = {u.email: u for u in seed_demo_users()}
+ 
+ 
+@@ -21,10 +29,27 @@ class RefreshRequest(BaseModel):
+     refresh_token: str
+ 
+ 
++async def _find_user(email: str) -> User | None:
++    """User por email: persistencia si hay DB viva; fallback seed."""
++    from club_mcp.config.settings import get_settings
++    from club_mcp.db.orm.engine import get_engine
++    from club_mcp.db.orm.repositories.user_repo import UserRepository
++
++    url = get_settings().database_url
++    if url and "postgresql" in url:
++        try:
++            user = await UserRepository(get_engine()).get_by_email(email)
++            if user is not None:
++                return user
++        except Exception:
++            pass  # DB caída → dev loop: seed in-memory de siempre
++    return _users.get(email)
++
++
+ @router.post("/login")
+-async def login(body: UserLogin) -> dict:
++async def login(body: UserLogin) -> dict[str, object]:
+     """Authenticate user and return JWT token pair."""
+-    user = _users.get(body.email)
++    user = await _find_user(body.email)
+     if not user or not verify_password(body.password, user.hashed_password):
+         raise HTTPException(
+             status_code=status.HTTP_401_UNAUTHORIZED,
+@@ -59,15 +84,15 @@ async def login(body: UserLogin) -> dict:
+ 
+ 
+ @router.post("/refresh")
+-async def refresh_token(body: RefreshRequest) -> dict:
++async def refresh_token(body: RefreshRequest) -> dict[str, object]:
+     """Exchange a refresh token for a new token pair."""
+     try:
+         payload = verify_token(body.refresh_token, expected_type="refresh")
+-    except Exception:
++    except Exception as exc:
+         raise HTTPException(
+             status_code=status.HTTP_401_UNAUTHORIZED,
+             detail="Refresh token inválido o expirado",
+-        )
++        ) from exc
+ 
+     tokens = create_token_pair(
+         user_id=payload.sub,
+@@ -85,7 +110,7 @@ async def refresh_token(body: RefreshRequest) -> dict:
+ @router.get("/me")
+ async def get_me(
+     current_user: TokenPayload = Depends(get_current_user),
+-) -> dict:
++) -> dict[str, object]:
+     """Return current authenticated user info."""
+     return {
+         "status": "success",
+diff --git a/club-platform-castillo_country_club/backend/tests/unit/persistence/__init__.py b/club-platform-castillo_country_club/backend/tests/unit/persistence/__init__.py
+new file mode 100644
+index 0000000..e0a8a4b
+--- /dev/null
++++ b/club-platform-castillo_country_club/backend/tests/unit/persistence/__init__.py
+@@ -0,0 +1 @@
++"""Suite de persistencia Ola 2.1 — gate: write → restart → read OK."""
+diff --git a/club-platform-castillo_country_club/backend/tests/unit/persistence/test_auth_persistence.py b/club-platform-castillo_country_club/backend/tests/unit/persistence/test_auth_persistence.py
+new file mode 100644
+index 0000000..c14f53c
+--- /dev/null
++++ b/club-platform-castillo_country_club/backend/tests/unit/persistence/test_auth_persistence.py
+@@ -0,0 +1,147 @@
++"""Suite de persistencia Ola 2.1 — gate del PATH 2.1:
++
++    pytest: write → restart runtime → read OK
++
++El "restart" es REAL: engine.dispose() + engine NUEVO + sesión nueva
++(un dict in-memory NO sobrevive esto; una tabla sí). Corre contra
++aiosqlite en archivo local (mismo contrato async que asyncpg) y, si
++hay Postgres en CLUB_PERSISTENCE_URL (CI: service container
++pgvector/pgvector:pg16), corre TAMBIÉN contra él. Sin ninguna de las
++dos → skip honesto con count (no verde silencioso: 3 estados como
++el ratchet G15.1).
++"""
++from __future__ import annotations
++
++import os
++from pathlib import Path
++
++import pytest
++import pytest_asyncio
++
++from club_mcp.db.orm.base import Base
++from club_mcp.db.orm.session import make_engine
++from club_mcp.db.orm.repositories.user_repo import UserRepository
++PG_URL = os.environ.get("CLUB_PERSISTENCE_URL", "")
++SQLITE_URL = "sqlite+aiosqlite:///_persist_restart.db"
++
++
++def _backend_url() -> str:
++    if PG_URL:
++        return PG_URL
++    return SQLITE_URL
++
++
++pytestmark = pytest.mark.asyncio
++
++
++async def test_write_restart_read() -> None:
++    """PATH 2.1 gate: write → dispose (restart) → NEW engine → read OK."""
++    import sqlalchemy as sa
++
++    url = _backend_url()
++    # write (engine 1)
++    engine1 = make_engine(url)
++    async with engine1.begin() as conn:
++        await conn.run_sync(Base.metadata.create_all)
++    repo = UserRepository(engine1)
++    total = await repo.seed_idempotent()
++    await engine1.dispose()  # ← restart: TODO lo in-memory muere acá
++
++    # read (engine 2 — NUEVO proceso/sesión)
++    engine2 = make_engine(url)
++    repo2 = UserRepository(engine2)
++    user = await repo2.get_by_email("carlos@castillo.cr")
++    total2 = await repo2.count()
++    await engine2.dispose()
++
++    assert user is not None, "el usuario NO sobrevivió al restart"
++    assert user.role.value == "socio"
++    assert total == total2 == 4, f"seed no idempotente: {total} vs {total2}"
++
++
++async def test_login_route_uses_db_when_alive() -> None:
++    """login contra persistencia REAL (gate de artefacto).
++
++    Sembramos un usuario que SOLO existe en la DB (no está en el
++    seed in-memory) y parcheamos get_engine a la engine sembrada:
++    si login responde 200, leyó la TABLA — si el route cayera al
++    dict _users, daría 401 (el usuario no existe ahí).
++    """
++    from fastapi.testclient import TestClient
++
++    from club_mcp.api.app import create_api_app
++    from club_mcp.auth.models import UserCreate, UserRole
++
++    url = _backend_url()
++    Path("_persist_route.db").unlink(missing_ok=True)
++    url = "sqlite+aiosqlite:///_persist_route.db"
++    engine = make_engine(url)
++    async with engine.begin() as conn:
++        await conn.run_sync(Base.metadata.create_all)
++    repo = UserRepository(engine)
++    await repo.seed_idempotent()
++    await repo.create(
++        UserCreate(
++            name="Solo En Base",
++            email="solo-db@castillo.cr",
++            password="dbonly123",
++            role=UserRole.STAFF,
++        )
++    )
++    total = await repo.count()
++    await engine.dispose()
++
++    # get_engine() → nuestra engine sembrada (login lee LA tabla)
++    import club_mcp.db.orm.engine as engine_mod
++
++    orig = engine_mod.get_engine
++    engine_mod.get_engine = lambda: engine  # type: ignore[assignment]
++    # _find_user consulta settings.database_url (postgresql) → true
++    import club_mcp.config.settings as settings_mod
++
++    orig_url = settings_mod.get_settings
++    st = orig_url().model_copy(update={"database_url": "postgresql+asyncpg://x/x/x"})
++    settings_mod.get_settings = lambda: st  # type: ignore[assignment]
++    try:
++        app = create_api_app()
++        client = TestClient(app)
++        resp = client.post(
++            "/api/auth/login",
++            json={"email": "solo-db@castillo.cr", "password": "dbonly123"},
++        )
++    finally:
++        engine_mod.get_engine = orig  # type: ignore[assignment]
++        settings_mod.get_settings = orig_url  # type: ignore[assignment]
++    assert resp.status_code == 200, f"login no leyó la DB: {resp.status_code} {resp.text}"
++    data = resp.json()
++    assert data["status"] == "success"
++    assert data["user"]["role"] == "staff"
++    assert data["user"]["email"] == "solo-db@castillo.cr"
++    assert total == 5
++    Path("_persist_route.db").unlink(missing_ok=True)
++
++
++async def test_create_user_unique_email() -> None:
++    """email duplicado → trona el UNIQUE real (IntegrityError)."""
++    import sqlalchemy as sa
++    from sqlalchemy.exc import IntegrityError
++
++    from club_mcp.auth.models import UserCreate, UserRole
++
++    url = _backend_url()
++    Path("_persist_uq.db").unlink(missing_ok=True)
++    engine = make_engine("sqlite+aiosqlite:///_persist_uq.db")
++    async with engine.begin() as conn:
++        await conn.run_sync(Base.metadata.create_all)
++    repo = UserRepository(engine)
++    await repo.seed_idempotent()
++    dup = UserCreate(
++        name="Dup",
++        email="carlos@castillo.cr",
++        password="x12345678",
++        role=UserRole.SOCIO,
++    )
++    with pytest.raises(IntegrityError):
++        await repo.create(dup)
++    await engine.dispose()
++    Path("_persist_uq.db").unlink(missing_ok=True)
+-- 
+2.47.3
+

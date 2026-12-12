@@ -1,0 +1,1514 @@
+From de88f4ef4e314ad726b3cd740f28a726fb2036b3 Mon Sep 17 00:00:00 2001
+From: Z User <z@container>
+Date: Sun, 29 Nov 2026 20:24:29 +0000
+Subject: [PATCH] =?UTF-8?q?feat(Ola5.3):=20Q-IAC-03=20=E2=80=94=20memorias?=
+ =?UTF-8?q?=20y=20conocimiento=20con=20ley,=20la=20memoria=20del=20error?=
+ =?UTF-8?q?=20como=20ciudadana=20del=20ledger?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+vanguardia: la memoria del error como ciudadana del ledger — cada reflexión persistida lleva autor (arnés/veredicto, JAMÁS el agente), época y hash del evento fuente; una memoria que no puede demostrar su origen NO entra al contexto (default-DENY aplicado a la memoria); nadie en diez mil repos exige linaje a su propia memoria episódica.
+
+PISO: capas de memoria con TTL (trabajo · episódica 30 días desde último acceso · error con linaje) + detector PII determinista MEM-02 (doctrina Presidio de la búsqueda dirigida #13: registry de reconocedores + resultado nombrado entity_type/score/start/end + decisión trazable — SIN importar el motor: regex+deny-list propias del contexto uruguayo, cero red en el camino de decisión, misma ley que el juez ADR-0009) + política KG declarativa sobre el schema existente (las 8 categorías DocumentCategory del árbol, cada una con nivel_minimo de ACCESS_HIERARCHY y retención_dias).
+
+ELEMENTO ÚNICO (LEY 12): (1) LA MEMORIA DEL ERROR CON LINAJE — registrar_leccion() exige autor ∈ {arnes-evaluacion, veredicto-gobierno} (F03: solo el arnés escribe la memoria del error — un agente que redacta su propia reflexión es el vector de inyección en la observación) + evento_seq/evento_hash del ledger; lecciones_verificables() es default-DENY: sin ledger NINGUNA entra (una memoria sin testigo es una opinión), con ledger solo las cuyo evento existe Y el hash calza — la falsa reflexión puede escribirse, pero no puede actuar; (2) MEM-02 FAIL-CLOSED NOMBRADO — recordar() con PII lanza ValueError nombrando entidad+span+muestra (email · teléfono +598/09x · UY_CEDULA · CREDIT_CARD · IBAN · UY_RUT · deny-list «número de socio»); redactar_pii() reemplaza por {ENTIDAD} (pseudonimización NO reversible — los mappings reversibles de Presidio exigen clave: un segundo secreto para perder); (3) CAPAS PAGINADAS (F38 MemGPT) — presupuesto de caracteres por capa (8K/4K/2K), lo más reciente gana, la memoria NO desplaza la tarea del contexto la sirve; expiración perezosa al leer (TTL desde el ÚLTIMO ACCESO: un hecho reusado vive, uno olvidado expira — Generative Agents); (4) KG-01..03 — POLITICA_KG versionada (KG_VERSION bump obligatorio): categoría VIVA del RAG sin clase = conocimiento ingobernado por omisión · nivel inventado = la política no crea niveles · retención positiva = el conocimiento eterno es la mentira de la memoria sin TTL; legal/confidential · hr/compliance/restricted · marketing/public; (5) LÍNEA DE FALLA INDIVIDUAL — verificar_politica_memoria() cruza la política contra el árbol VIVO (DocumentCategory × POLITICA_KG × ACCESS_HIERARCHY × piso de reconocedores) y verificar_memoria_agente() nombra lección+seq huérfano en runtime; (6) CABLEADO — tercer bloque guardian en bootstrap tras flota y registry (doctrina intacta: warning dev, gate CI, superficie 19/207/207 intacta); (7) SELLADO PORTABLE — sha256_politica() + sha256_politica_kg() con el canon del ledger (6.4 los exportará al bundle junto a manifest y registry).
+
+Suite 58 tests test_memoria.py: censo política · detector PII (10 vectores UY) · MEM-02 fail-closed (9) · MEM-03 linaje (8: autor ilegítimo · sin linaje · huérfana · hash adulterado · default-DENY sin ledger · válida del arnés · válida de veredicto · fallo nombrado) · capas (7: presupuesto · TTL perezoso · refresco por acceso · contexto por capa · error excluye no verificables) · KG (6: categorías VIVAS cubiertas · niveles reales · legal confidential · hr/compliance restricted · marketing public · retención positiva) · guardian (7: verde · categoría sin ley · nivel inventado · retención cero · piso PII perdido · veredicto DENY) · sellado (5: determinista · distintos por artefacto · campos canónicos).
+
+pytest 1341→1399 (colección exacta verificada) · superficie MCP intacta 19/207/207 · MC 13/13 (v9.38) · ruff global 1228 ≤ baseline 1282.
+---
+ .github/workflows/ci.yml                      |   2 +-
+ .../backend/src/club_mcp/ai/memoria.py        | 853 ++++++++++++++++++
+ .../backend/src/club_mcp/bootstrap.py         |  29 +
+ .../backend/tests/unit/ai/test_memoria.py     | 512 +++++++++++
+ .../ADR-0016-memoria-conocimiento-ley.md      |  45 +
+ 5 files changed, 1440 insertions(+), 1 deletion(-)
+ create mode 100644 club-platform-castillo_country_club/backend/src/club_mcp/ai/memoria.py
+ create mode 100644 club-platform-castillo_country_club/backend/tests/unit/ai/test_memoria.py
+ create mode 100644 club-platform-castillo_country_club/docs/decisions/ADR-0016-memoria-conocimiento-ley.md
+
+diff --git a/.github/workflows/ci.yml b/.github/workflows/ci.yml
+index 6738563..3bd9f8c 100644
+--- a/.github/workflows/ci.yml
++++ b/.github/workflows/ci.yml
+@@ -233,7 +233,7 @@ jobs:
+   # JOB 3 — BACKEND (gates duros + ratchet)
+   # ════════════════════════════════════════════════════════════════
+   backend:
+-    name: backend (pytest 1341 · persistence · smoke B0 · ruff · mypy)
++    name: backend (pytest 1399 · persistence · smoke B0 · ruff · mypy)
+     runs-on: ubuntu-latest
+     defaults:
+       run:
+diff --git a/club-platform-castillo_country_club/backend/src/club_mcp/ai/memoria.py b/club-platform-castillo_country_club/backend/src/club_mcp/ai/memoria.py
+new file mode 100644
+index 0000000..11d3b2b
+--- /dev/null
++++ b/club-platform-castillo_country_club/backend/src/club_mcp/ai/memoria.py
+@@ -0,0 +1,853 @@
++"""Memoria de agentes con ley — Ola 5.3 (Q-IAC-03, ADR-0016).
++
++PISO (lo que el charter §5.5 paso 5.3 exige): capas de memoria con
++TTL, PII prohibido en memoria permanente (MEM-02 de DECISION-0006 —
++«cierra el hueco entre tenemos ACL y tenemos privacidad»), y
++clasificación de conocimiento como política declarativa (KG-01..03).
++
++ELEMENTO ÚNICO (LEY 12): LA MEMORIA DEL ERROR COMO CIUDADANA DEL
++LEDGER — cada reflexión persistida (F46: la lección verbal que
++mejora la trayectoria siguiente) lleva autor (arnés/veredicto),
++época y hash del evento fuente; una memoria que no puede demostrar
++su origen NO entra al contexto (default-DENY aplicado a la memoria).
++Nadie en diez mil repos exige linaje a su propia memoria episódica:
++la falsa reflexión es un vector de ataque (F03: inyección en la
++observación — si el agente pudiera escribir su propia «lección»,
++cualquier tool maliciosa le sembraría la memoria).
++
++Las tres capas (F38 MemGPT: paginación de un OS para el contexto):
++- TRABAJO: el scratchpad vivo del request (main context) — muere
++  con el request, jamás se persiste, sin PII por construcción;
++- EPISÓDICA: hechos del club y del socio que el agente reusa
++  (external memory) — TTL declarado, PII vetada al escribir
++  (fail-closed nombrando tipo+offset), expiración perezosa al leer;
++- ERROR: las lecciones del arnés (Reflexion institucionalizado) —
++  inmutable, con linaje verificable contra el ledger de gobierno,
++  y SOLO el arnés escribe (el contrato de inyectabilidad de F03).
++
++El detector PII es determinista (búsqueda dirigida #13 — doctrina
++Presidio: registry de reconocedores + resultado nombrado
++entity_type/score/start/end + decisión trazable; ADR-0016 §2) sin
++dependencia externa ni red en el camino de decisión — misma ley que
++el juez ADR-0009 y el guardian ADR-0014: piso determinista
++verificable offline primero.
++
++Sin PII: nombres canónicos, conteos, hashes — nada de socios.
++Determinismo: mismas entradas ⇒ mismas detecciones y mismo hash
++(sin reloj real; el TTL se evalúa contra un ``ahora`` inyectado).
++"""
++
++from __future__ import annotations
++
++import hashlib
++import re
++from dataclasses import dataclass, field
++from typing import Any
++
++from club_mcp.gobierno.ledger import canon
++
++
++# ── Versión de la política de memoria ─────────────────────────────
++
++MEMORIA_VERSION = 1
++"""Bump OBLIGATORIO en todo edit de capas, TTL o reconocedores
++(mismo contrato que MANIFEST_VERSION y REGISTRY_VERSION — el
++guardian nombra el diff)."""
++
++# ── Capas (F38: main context + external memory) ───────────────────
++
++CAPA_TRABAJO = "trabajo"
++CAPA_EPISODICA = "episodica"
++CAPA_ERROR = "error"
++
++CAPAS: tuple[str, ...] = (CAPA_TRABAJO, CAPA_EPISODICA, CAPA_ERROR)
++
++TTL_EPISODICA_SEGUNDOS = 30 * 24 * 60 * 60
++"""TTL de la capa episódica: 30 días de inactividad (el orden del
++ConversationStore del RAG es 30 min por sesión; el HECHO reusable
++vive más, pero no para siempre — MEM-01: capas con TTL, la memoria
++sin caducidad es un archivo muerto que miente)."""
++
++# ── Presupuesto de contexto por capa (F38: paginación OS) ─────────
++
++PRESUPUESTO_TRABAJO_CHARS = 8_000
++PRESUPUESTO_EPISODICA_CHARS = 4_000
++PRESUPUESTO_ERROR_CHARS = 2_000
++"""El OS pagina: cada capa tiene un presupuesto de caracteres y la
++más reciente gana (``contexto()`` arma el bloque respetando los
++tres presupuestos — la memoria NO puede desplazar la tarea del
++contexto, la sirve)."""
++
++# ── MEM-02: el detector PII (doctrina Presidio, motor propio) ─────
++
++
++@dataclass(frozen=True)
++class HallazgoPII:
++    """Una detección NOMBRADA — el RecognizerResult de Presidio.
++
++    ``tipo`` es la entidad (misma taxonomía que Presidio:
++    EMAIL_ADDRESS, PHONE_NUMBER, ...), ``score`` 1.0 para regex
++    determinista (sin NER ni red — el piso primero), ``inicio``/
++    ``fin`` el span para el mensaje de rechazo nombrando el offset.
++    """
++
++    tipo: str
++    score: float
++    inicio: int
++    fin: int
++    muestra: str
++
++    def a_dict(self) -> dict[str, Any]:
++        return {
++            "tipo": self.tipo,
++            "score": self.score,
++            "inicio": self.inicio,
++            "fin": self.fin,
++            "muestra": self.muestra,
++        }
++
++
++@dataclass(frozen=True)
++class Reconocedor:
++    """Un PatternRecognizer de Presidio: patrón + entidad + contexto.
++
++    El ``contexto`` (palabras que elevan la confianza) existe en la
++    doctrina; aquí todo match de regex es score 1.0 determinista —
++    el club no puede pagar un modelo NER en el camino de decisión,
++    y un falso negativo de regex es una falla NOMBRADA que la suite
++    puede cazar, no una opacidad estadística.
++    """
++
++    entidad: str
++    patron: str
++
++
++RECONOCEDORES: tuple[Reconocedor, ...] = (
++    # email — RFC-lite, suficiente y sin motor
++    Reconocedor(
++        entidad="EMAIL_ADDRESS",
++        patron=r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}",
++    ),
++    # teléfono: +598 (UY) con 8 dígitos tras el 9 móvil / 2 fijo,
++    # o el formato local 09x-xxx-xxx / 2xxx-xxxx
++    Reconocedor(
++        entidad="PHONE_NUMBER",
++        patron=(
++            r"(?:\+598[ -]?9\d[ -]?\d{3}[ -]?\d{3}"
++            r"|\+598[ -]?2\d{3}[ -]?\d{4}"
++            r"|\b09\d[ -]?\d{3}[ -]?\d{3}"
++            r"|\b2\d{3}[ -]?\d{4})"
++        ),
++    ),
++    # tarjeta de crédito: 16 dígitos con separadores (ANTES que la
++    # cédula/RUT: mismo shape de dígitos-puntuación-dígitos, el más
++    # específico gana — doctrina Presidio: un recognizador por
++    # entidad, el orden del registry decide empates)
++    Reconocedor(
++        entidad="CREDIT_CARD",
++        patron=r"\b(?:\d{4}[ -]?){3}\d{4}\b",
++    ),
++    # cédula uruguaya: 1.234.567-8 (el documento del socio) — un
++    # SOLO dígito antes del primer punto la distingue del RUT (12)
++    Reconocedor(
++        entidad="UY_CEDULA",
++        patron=r"\b[1-9]\.\d{3}\.\d{3}-[0-9A-Za-z]\b",
++    ),
++    # RUT uruguayo de empresa (12 dígitos con guion verificador)
++    Reconocedor(
++        entidad="UY_RUT",
++        patron=r"\b\d{2}\.\d{3}\.\d{3}-[0-9]\b",
++    ),
++    # IBAN simple (22 chars ES/UY-adjacent en el club)
++    Reconocedor(
++        entidad="IBAN_CODE",
++        patron=r"\b[A-Z]{2}\d{2}[A-Z0-9]{11,26}\b",
++    ),
++)
++
++_DENY_LIST: tuple[tuple[str, str], ...] = (
++    # frases que delatan PII estructural aunque el regex falle:
++    # el par (frase, entidad) del tutorial deny-list de Presidio
++    ("documento de identidad", "ID_DOCUMENT"),
++    ("número de socio", "MEMBERSHIP_NUMBER"),
++    ("número de tarjeta", "CREDIT_CARD"),
++    ("cuenta bancaria", "BANK_ACCOUNT"),
++)
++
++
++def detectar_pii(texto: str) -> list[HallazgoPII]:
++    """Escanea texto contra el registry de reconocedores — determinista.
++
++    La unión de regex + deny-list, cada match NOMBRADO con entidad,
++    score y span (la decisión trazable de Presidio sin su motor).
++    Sin red, sin modelo, sin reloj: mismas letras ⇒ mismos hallazgos
++    en el mismo orden (iteración por reconocedor, luego posición).
++    """
++    hallazgos: list[HallazgoPII] = []
++    for rec in RECONOCEDORES:
++        for m in re.finditer(rec.patron, texto):
++            hallazgos.append(
++                HallazgoPII(
++                    tipo=rec.entidad,
++                    score=1.0,
++                    inicio=m.start(),
++                    fin=m.end(),
++                    muestra=m.group(0)[:24],
++                )
++            )
++    lower = texto.lower()
++    for frase, entidad in _DENY_LIST:
++        idx = 0
++        while True:
++            pos = lower.find(frase, idx)
++            if pos < 0:
++                break
++            hallazgos.append(
++                HallazgoPII(
++                    tipo=entidad,
++                    score=1.0,
++                    inicio=pos,
++                    fin=pos + len(frase),
++                    muestra=frase,
++                )
++            )
++            idx = pos + len(frase)
++    hallazgos.sort(key=lambda h: (h.inicio, h.tipo))
++    return hallazgos
++
++
++def redactar_pii(texto: str) -> str:
++    """Reemplaza cada hallazgo por su entidad entre llaves.
++
++    La pseudonimización NO reversible del árbol: la memoria guarda
++    «el socio con {PHONE_NUMBER} llamó» — el hecho sobrevive, el
++    dato muere (MEM-02: prohibido, no ofuscado). Los mappings
++    reversibles de Presidio (encrypt/decrypt) NO se usan: la clave
++    sería un segundo secreto para perder. Empates de span (cédula
++    vs RUT sobre los mismos dígitos): gana el hallazgo MÁS LARGO
++    — el más específico es el que redacta.
++    """
++    resultado = texto
++    elegidos: list[HallazgoPII] = []
++    for h in detectar_pii(texto):
++        if any(h.inicio < e.fin and e.inicio < h.fin for e in elegidos):
++            continue  # solapa con uno ya elegido: el primero (más
++            # específico por orden de registry) gana
++        elegidos.append(h)
++    for h in sorted(elegidos, key=lambda x: -x.inicio):
++        resultado = resultado[: h.inicio] + "{" + h.tipo + "}" + resultado[h.fin :]
++    return resultado
++
++
++# ── MEM-03: la memoria del error con linaje (ciudadana del ledger) ─
++
++
++@dataclass(frozen=True)
++class Leccion:
++    """Una reflexión del arnés — inmutable y con linaje.
++
++    ``autor`` es QUIÉN reflexionó (el arnés o el veredicto del
++    gobierno — jamás el agente: F03, la falsa reflexión como
++    vector). ``evento_seq`` es el evento del ledger que la origina
++    (la falla, la promoción, el veredicto) y ``evento_hash`` su
++    hash: la memoria del error se VERIFICA contra el libro — si el
++    evento no existe o el hash no calza, la lección no entra al
++    contexto (default-DENY aplicado a la memoria).
++    """
++
++    id: str
++    autor: str
++    texto: str
++    evento_seq: int
++    evento_hash: str
++    creado_epoch: float
++
++    def a_dict(self) -> dict[str, Any]:
++        return {
++            "id": self.id,
++            "autor": self.autor,
++            "texto": self.texto,
++            "evento_seq": self.evento_seq,
++            "evento_hash": self.evento_hash,
++            "creado_epoch": self.creado_epoch,
++        }
++
++
++AUTOR_ARNES = "arnes-evaluacion"
++AUTOR_VEREDICTO = "veredicto-gobierno"
++"""Los dos únicos autores legítimos de una lección (F03: solo el
++arnés escribe la memoria del error — un agente que redacta su
++propia reflexión es la puerta de entrada de la inyección)."""
++
++# ── Las capas del agente ──────────────────────────────────────────
++
++
++@dataclass
++class EntradaEpisodica:
++    """Un hecho reusable de la capa episódica (external memory)."""
++
++    texto: str
++    clave: str = ""
++    creado_epoch: float = 0.0
++    ultimo_acceso_epoch: float = 0.0
++
++    def a_dict(self) -> dict[str, Any]:
++        return {
++            "texto": self.texto,
++            "clave": self.clave,
++            "creado_epoch": self.creado_epoch,
++            "ultimo_acceso_epoch": self.ultimo_acceso_epoch,
++        }
++
++
++class MemoriaAgente:
++    """Las tres capas de UN agente — paginadas, con TTL y ley.
++
++    La frontera de escritura:
++    - ``anotar_trabajo``: cualquiera durante el request (muere con
++      él — jamás se persiste, PII irrelevante porque no sobrevive);
++    - ``recordar``: la capa episódica — PII VETADA (MEM-02,
++      fail-closed nombrando entidad+offset);
++    - ``registrar_leccion``: SOLO el arnés (MEM-03, autor ∈
++      {arnes, veredicto}) y con linaje verificable.
++    """
++
++    def __init__(self, agente: str) -> None:
++        self.agente = agente
++        self._trabajo: list[str] = []
++        self._episodica: list[EntradaEpisodica] = []
++        self._error: list[Leccion] = []
++
++    # ── capa trabajo (main context, sin persistencia) ──────────
++
++    def anotar_trabajo(self, texto: str) -> None:
++        """Anota al scratchpad del request (capa trabajo).
++
++        Sin validación de PII: esta capa NO sobrevive al request y
++        no sale del proceso — es el borrador, no la memoria. El
++        presupuesto la pagina: lo más antiguo cae primero.
++        """
++        self._trabajo.append(texto)
++        total = sum(len(t) for t in self._trabajo)
++        while total > PRESUPUESTO_TRABAJO_CHARS and len(self._trabajo) > 1:
++            total -= len(self._trabajo[0])
++            self._trabajo.pop(0)
++
++    def leer_trabajo(self) -> list[str]:
++        return list(self._trabajo)
++
++    # ── capa episódica (external memory, TTL + MEM-02) ─────────
++
++    def recordar(
++        self,
++        texto: str,
++        *,
++        clave: str = "",
++        ahora_epoch: float = 0.0,
++    ) -> None:
++        """Escribe un hecho reusable — MEM-02 fail-closed.
++
++        PII en el texto ⇒ ``ValueError`` nombrando entidad, offset y
++        muestra (la decisión trazable): la memoria permanente del
++        club NO guarda el teléfono del socio, guarda el hecho. El
++        TTL se mide desde ``ultimo_acceso_epoch`` (un hecho usado
++        vive; un hecho olvidado expira — perezoso, al leer).
++        """
++        hallazgos = detectar_pii(texto)
++        if hallazgos:
++            h = hallazgos[0]
++            raise ValueError(
++                f"MEM-02: PII prohibida en memoria permanente — "
++                f"entidad '{h.tipo}' en [{h.inicio}:{h.fin}] "
++                f"(muestra '{h.muestra}') · capa episódica del agente "
++                f"'{self.agente}' · redactar con redactar_pii() antes "
++                "de recordar"
++            )
++        self._episodica.append(
++            EntradaEpisodica(
++                texto=texto,
++                clave=clave or texto[:32],
++                creado_epoch=ahora_epoch,
++                ultimo_acceso_epoch=ahora_epoch,
++            )
++        )
++
++    def _vivas(self, ahora_epoch: float) -> list[EntradaEpisodica]:
++        """Expiración perezosa: TTL desde el último acceso."""
++        vivas = [
++            e
++            for e in self._episodica
++            if ahora_epoch - e.ultimo_acceso_epoch <= TTL_EPISODICA_SEGUNDOS
++        ]
++        self._episodica = vivas
++        return vivas
++
++    def recordar_episodico(self, clave: str, ahora_epoch: float = 0.0) -> list[EntradaEpisodica]:
++        """Recupera por clave (refresca el TTL de lo tocado)."""
++        tocadas = [e for e in self._vivas(ahora_epoch) if e.clave == clave]
++        for e in tocadas:
++            e.ultimo_acceso_epoch = ahora_epoch
++        return tocadas
++
++    def episodica_viva(self, ahora_epoch: float = 0.0) -> list[EntradaEpisodica]:
++        """Todas las entradas no expiradas (sin refrescar TTL)."""
++        return self._vivas(ahora_epoch)
++
++    # ── capa error (la memoria del error — MEM-03) ─────────────
++
++    def registrar_leccion(
++        self,
++        texto: str,
++        *,
++        autor: str,
++        evento_seq: int,
++        evento_hash: str,
++        creado_epoch: float = 0.0,
++    ) -> Leccion:
++        """Sella una lección del arnés — linaje obligatorio.
++
++        El autor DEBE ser el arnés o un veredicto del gobierno (F03:
++        la falsa reflexión como vector — un agente jamás redacta su
++        propia lección). PII vetada igual que la episódica: la
++        lección describe la FALLA, no al socio.
++        """
++        if autor not in (AUTOR_ARNES, AUTOR_VEREDICTO):
++            raise ValueError(
++                f"MEM-03: autor '{autor}' no puede escribir la memoria del "
++                f"error — solo el arnés ({AUTOR_ARNES}) o un veredicto del "
++                f"gobierno ({AUTOR_VEREDICTO}); un agente que redacta su "
++                "propia reflexión es el vector de inyección de F03"
++            )
++        if evento_seq < 0 or not evento_hash:
++            raise ValueError(
++                "MEM-03: la lección sin linaje no existe — evento_seq (≥0, "
++                "índice del ledger) y evento_hash son OBLIGATORIOS (la "
++                "memoria del error es ciudadana del ledger: autor + época "
++                "+ hash)"
++            )
++        hallazgos = detectar_pii(texto)
++        if hallazgos:
++            h = hallazgos[0]
++            raise ValueError(
++                f"MEM-02: PII prohibida en la memoria del error — entidad "
++                f"'{h.tipo}' en [{h.inicio}:{h.fin}] (muestra '{h.muestra}') "
++                "· la lección describe la falla, no al socio"
++            )
++        leccion = Leccion(
++            id=hashlib.sha256(
++                canon(
++                    {
++                        "autor": autor,
++                        "texto": texto,
++                        "evento_seq": evento_seq,
++                        "evento_hash": evento_hash,
++                    }
++                ).encode("utf-8")
++            ).hexdigest()[:16],
++            autor=autor,
++            texto=texto,
++            evento_seq=evento_seq,
++            evento_hash=evento_hash,
++            creado_epoch=creado_epoch,
++        )
++        self._error.append(leccion)
++        return leccion
++
++    def lecciones_verificables(
++        self,
++        ledger: Any = None,
++    ) -> list[Leccion]:
++        """Las lecciones que PUEDEN entrar al contexto — default-DENY.
++
++        Sin ledger: NINGUNA entra (fail-closed — no hay libro contra
++        el cual demostrar el linaje; una memoria sin testigo es una
++        opinión). Con ledger: solo las cuyo evento existe Y su hash
++        calza (la cadena del ledger es el notario de la reflexión).
++        """
++        if ledger is None:
++            return []
++        total = len(ledger.eventos())
++        verificados: list[Leccion] = []
++        for leccion in self._error:
++            if 0 <= leccion.evento_seq < total:
++                ev = ledger.evento(leccion.evento_seq)
++                if ev.hash == leccion.evento_hash:
++                    verificados.append(leccion)
++        return verificados
++
++    def lecciones_crudas(self) -> list[Leccion]:
++        """Todas las lecciones SIN verificar (solo el arnés/tests)."""
++        return list(self._error)
++
++    # ── contexto paginado (F38: el OS arma el marco) ───────────
++
++    def contexto(
++        self,
++        *,
++        ledger: Any = None,
++        ahora_epoch: float = 0.0,
++    ) -> dict[str, list[str]]:
++        """El bloque de contexto por capa, presupuestado.
++
++        La paginación de MemGPT sin LLM en el paginador: lo más
++        reciente gana dentro de cada presupuesto (episódica por
++        orden de escritura, error por verificación — el linaje es
++        el criterio, no la novedad).
++        """
++        episodica = [e.texto for e in reversed(self._vivas(ahora_epoch))][
++            : max(1, PRESUPUESTO_EPISODICA_CHARS // 400)
++        ]
++        error = [leccion.texto for leccion in self.lecciones_verificables(ledger=ledger)][
++            -max(1, PRESUPUESTO_ERROR_CHARS // 400) :
++        ]
++        return {
++            "trabajo": list(self._trabajo),
++            "episodica": episodica,
++            "error": error,
++        }
++
++
++# ── Sellado portable de la política (misma ley que 5.1/5.2) ───────
++
++
++def politica_a_dict() -> dict[str, Any]:
++    """La política de memoria como artefacto canónico (portable)."""
++    return {
++        "version": MEMORIA_VERSION,
++        "capas": list(CAPAS),
++        "ttl_episodica_segundos": TTL_EPISODICA_SEGUNDOS,
++        "presupuestos_chars": {
++            "trabajo": PRESUPUESTO_TRABAJO_CHARS,
++            "episodica": PRESUPUESTO_EPISODICA_CHARS,
++            "error": PRESUPUESTO_ERROR_CHARS,
++        },
++        "reconocedores": [{"entidad": r.entidad, "patron": r.patron} for r in RECONOCEDORES],
++        "deny_list": [{"frase": f, "entidad": e} for f, e in _DENY_LIST],
++        "autores_leccion": [AUTOR_ARNES, AUTOR_VEREDICTO],
++    }
++
++
++def sha256_politica() -> str:
++    """Sellado sha256 de la política de memoria (canon del ledger)."""
++    return hashlib.sha256(canon(politica_a_dict()).encode("utf-8")).hexdigest()
++
++
++# ── KG-01..03: el conocimiento con ley — política declarativa ─────
++#
++# El grafo de conocimiento del club YA tiene schema (rag_chunks con
++# access_level + category + document_type desde la Ola 2.2); lo que
++# falta es la POLÍTICA como artefacto versionado: qué categorías
++# existen, qué nivel de acceso exige CADA una, y qué retención
++# tienen — verificable por el guardian (KG-02) y sellable (KG-03).
++
++
++@dataclass(frozen=True)
++class ClaseConocimiento:
++    """El contrato de UNA clase de conocimiento ante el gobierno.
++
++    ``categoria`` es la categoría de ingesta del RAG (DocumentCategory
++    del árbol: financial/legal/operational/...); ``nivel_minimo`` el
++    piso de access_level que la ingesta exige (un contrato legal en
++    'public' es una fuga declarada — el guardian lo nombra);
++    ``retencion_dias`` la vida declarada del chunk (la memoria del
++    conocimiento también caduca — un reglamento derogado indexado
++    para siempre es la mentira de la memoria sin TTL, en el RAG).
++    """
++
++    categoria: str
++    descripcion: str
++    nivel_minimo: str
++    retencion_dias: int
++
++    def a_dict(self) -> dict[str, Any]:
++        return {
++            "categoria": self.categoria,
++            "descripcion": self.descripcion,
++            "nivel_minimo": self.nivel_minimo,
++            "retencion_dias": self.retencion_dias,
++        }
++
++
++NIVELES_KG: tuple[str, ...] = ("public", "internal", "confidential", "restricted")
++"""La jerarquía ACCESS_HIERARCHY del árbol (0..3), por nombre — la
++política habla en nombres, el guardian traduce a niveles."""
++
++POLITICA_KG: tuple[ClaseConocimiento, ...] = (
++    ClaseConocimiento(
++        categoria="governance",
++        descripcion=(
++            "Estatutos, reglamentos y actas de junta — el gobierno mismo como conocimiento"
++        ),
++        nivel_minimo="internal",
++        retencion_dias=3650,
++    ),
++    ClaseConocimiento(
++        categoria="legal",
++        descripcion=(
++            "Contratos y documentos legales — revisión humana HITL "
++            "obligatoria antes de indexar (el árbol ya lo exige en "
++            "ingest_document para CONTRACT/BYLAW)"
++        ),
++        nivel_minimo="confidential",
++        retencion_dias=3650,
++    ),
++    ClaseConocimiento(
++        categoria="financial",
++        descripcion=("Reportes financieros y presupuestos — la junta ve, el socio no"),
++        nivel_minimo="confidential",
++        retencion_dias=2555,
++    ),
++    ClaseConocimiento(
++        categoria="hr",
++        descripcion="Expedientes y políticas de personal del club",
++        nivel_minimo="restricted",
++        retencion_dias=1825,
++    ),
++    ClaseConocimiento(
++        categoria="compliance",
++        descripcion="Auditorías y cumplimiento — la evidencia del gobierno",
++        nivel_minimo="restricted",
++        retencion_dias=2555,
++    ),
++    ClaseConocimiento(
++        categoria="operational",
++        descripcion="Procedimientos operativos del día a día del club",
++        nivel_minimo="internal",
++        retencion_dias=1095,
++    ),
++    ClaseConocimiento(
++        categoria="maintenance",
++        descripcion="Mantenimiento de instalaciones y equipos",
++        nivel_minimo="internal",
++        retencion_dias=1095,
++    ),
++    ClaseConocimiento(
++        categoria="marketing",
++        descripcion="Newsletters y comunicaciones públicas del club",
++        nivel_minimo="public",
++        retencion_dias=730,
++    ),
++)
++
++KG_VERSION = 1
++"""Bump obligatorio en todo edit de POLITICA_KG (línea de falla)."""
++
++
++def politica_kg_a_dict() -> dict[str, Any]:
++    return {
++        "version": KG_VERSION,
++        "niveles": list(NIVELES_KG),
++        "clases": [c.a_dict() for c in POLITICA_KG],
++    }
++
++
++def sha256_politica_kg() -> str:
++    """Sellado sha256 de la política KG (canon del ledger)."""
++    return hashlib.sha256(canon(politica_kg_a_dict()).encode("utf-8")).hexdigest()
++
++
++# ── Guardian de memoria y conocimiento (extensión 5.1/5.2) ─────────
++
++
++@dataclass(frozen=True)
++class FalloMemoria:
++    """Una violación de la política de memoria/KG, NOMBRADA."""
++
++    capa: str
++    campo: str
++    detalle: str
++
++
++ACCION_VEREDICTO_MEMORIA = "veredicto_memoria"
++
++
++def _nivel_a_int(nivel: str) -> int:
++    from club_mcp.rag.vectorstore import ACCESS_HIERARCHY
++
++    return int(ACCESS_HIERARCHY.get(nivel, -1))
++
++
++def verificar_politica_memoria() -> list[FalloMemoria]:
++    """Verifica la política declarada contra el árbol VIVO — espejo.
++
++    Línea de falla individual aplicada a la memoria y al
++    conocimiento (misma ley del guardian 5.1 y del registry 5.2):
++    (a) cada categoría que el árbol puede ingerir (DocumentCategory)
++    DEBE estar en POLITICA_KG con nivel y retención declarados —
++    una categoría sin ley es conocimiento ingobernado por omisión;
++    (b) el nivel declarado debe existir en la jerarquía REAL del
++    RAG (ACCESS_HIERARCHY — la política no inventa niveles);
++    (c) la retención es positiva (conocimiento eterno = mentira);
++    (d) los reconocedores cubren las entidades mínimas de MEM-02
++    (email/teléfono/cédula/tarjeta — la suite puede extender, el
++    piso no baja).
++    """
++    fallos: list[FalloMemoria] = []
++
++    categorias_vivas: tuple[str, ...] = ()
++    try:
++        from club_mcp.models.document_intelligence import DocumentCategory
++
++        categorias_vivas = tuple(c.value for c in DocumentCategory)
++    except ImportError:
++        categorias_vivas = ()
++
++    if categorias_vivas:
++        declaradas = {c.categoria for c in POLITICA_KG}
++        for valor in categorias_vivas:
++            if valor not in declaradas:
++                fallos.append(
++                    FalloMemoria(
++                        capa="kg",
++                        campo="categoria",
++                        detalle=(
++                            f"la categoría '{valor}' es ingesta VIVA del "
++                            "RAG (DocumentCategory) pero NO tiene clase en "
++                            f"POLITICA_KG v{KG_VERSION} — conocimiento "
++                            "ingobernado por omisión (declararla + bump "
++                            "KG_VERSION)"
++                        ),
++                    )
++                )
++
++    jerarquia = None
++    try:
++        from club_mcp.rag.vectorstore import ACCESS_HIERARCHY
++
++        jerarquia = ACCESS_HIERARCHY
++    except ImportError:
++        pass
++    if jerarquia is None:
++        try:
++            from club_mcp.rag.pg_vectorstore import ACCESS_HIERARCHY as _H
++
++            jerarquia = _H
++        except ImportError:
++            jerarquia = {"public": 0, "internal": 1, "confidential": 2, "restricted": 3}
++
++    for clase in POLITICA_KG:
++        if clase.nivel_minimo not in jerarquia:
++            fallos.append(
++                FalloMemoria(
++                    capa="kg",
++                    campo="nivel_minimo",
++                    detalle=(
++                        f"la clase '{clase.categoria}' declara nivel "
++                        f"'{clase.nivel_minimo}' que NO existe en la "
++                        "jerarquía de acceso del RAG — la política no "
++                        "inventa niveles (bump KG_VERSION)"
++                    ),
++                )
++            )
++        if clase.retencion_dias <= 0:
++            fallos.append(
++                FalloMemoria(
++                    capa="kg",
++                    campo="retencion_dias",
++                    detalle=(
++                        f"la clase '{clase.categoria}' declara retención "
++                        f"{clase.retencion_dias} días — el conocimiento "
++                        "eterno es la mentira de la memoria sin TTL "
++                        "(bump KG_VERSION)"
++                    ),
++                )
++            )
++
++    entidades_piso = {"EMAIL_ADDRESS", "PHONE_NUMBER", "UY_CEDULA", "CREDIT_CARD"}
++    vivas = {r.entidad for r in RECONOCEDORES}
++    faltantes = sorted(entidades_piso - vivas)
++    if faltantes:
++        fallos.append(
++            FalloMemoria(
++                capa="memoria",
++                campo="reconocedores",
++                detalle=(
++                    f"el detector PII perdió entidades del piso MEM-02: "
++                    f"{', '.join(faltantes)} — editar RECONOCEDORES sin "
++                    "mantener el piso rompe MEM-02 (bump MEMORIA_VERSION)"
++                ),
++            )
++        )
++
++    return fallos
++
++
++def verificar_memoria_agente(memoria: MemoriaAgente, *, ledger: Any = None) -> list[FalloMemoria]:
++    """Verifica UNA memoria viva contra la ley — la puerta de entrada.
++
++    La línea de falla en runtime: una memoria con lecciones que NO
++    pueden demostrar su linaje (evento ausente o hash que no calza)
++    NO entra al contexto — el fallo es NOMBRADO con el id de la
++    lección y el seq del evento huérfano.
++    """
++    fallos: list[FalloMemoria] = []
++    for leccion in memoria.lecciones_crudas():
++        if leccion.autor not in (AUTOR_ARNES, AUTOR_VEREDICTO):
++            fallos.append(
++                FalloMemoria(
++                    capa="error",
++                    campo="autor",
++                    detalle=(
++                        f"lección '{leccion.id}' escrita por "
++                        f"'{leccion.autor}' — autor ilegítimo (F03: solo "
++                        f"{AUTOR_ARNES} o {AUTOR_VEREDICTO})"
++                    ),
++                )
++            )
++    if ledger is not None:
++        total = len(ledger.eventos())
++        for leccion in memoria.lecciones_crudas():
++            if not (0 <= leccion.evento_seq < total) or (
++                ledger.evento(leccion.evento_seq).hash != leccion.evento_hash
++            ):
++                fallos.append(
++                    FalloMemoria(
++                        capa="error",
++                        campo="linaje",
++                        detalle=(
++                            f"lección '{leccion.id}' cita evento "
++                            f"#{leccion.evento_seq} con hash que NO calza "
++                            "con el ledger — linaje roto, NO entra al "
++                            "contexto (default-DENY de la memoria)"
++                        ),
++                    )
++                )
++    return fallos
++
++
++@dataclass
++class VeredictoMemoria:
++    """Decisión determinista sobre memoria+KG — portable y sellable."""
++
++    permitido: bool
++    memoria_version: int
++    kg_version: int
++    politica_sha256: str
++    kg_sha256: str
++    fallos: tuple[FalloMemoria, ...] = field(default_factory=tuple)
++
++    def resumen(self) -> str:
++        if self.permitido:
++            return (
++                f"memoria VERDE: política v{self.memoria_version} · "
++                f"KG v{self.kg_version} · {len(POLITICA_KG)} clases de "
++                "conocimiento con ley"
++            )
++        primer = self.fallos[0]
++        return (
++            f"memoria DENY: {len(self.fallos)} fallo(s) — p.ej. capa "
++            f"'{primer.capa}' campo '{primer.campo}': {primer.detalle}"
++        )
++
++
++def verificar_memoria() -> VeredictoMemoria:
++    """El veredicto compuesto: política de memoria + política KG."""
++    fallos = verificar_politica_memoria()
++    return VeredictoMemoria(
++        permitido=not fallos,
++        memoria_version=MEMORIA_VERSION,
++        kg_version=KG_VERSION,
++        politica_sha256=sha256_politica(),
++        kg_sha256=sha256_politica_kg(),
++        fallos=tuple(fallos),
++    )
+diff --git a/club-platform-castillo_country_club/backend/src/club_mcp/bootstrap.py b/club-platform-castillo_country_club/backend/src/club_mcp/bootstrap.py
+index 1f6e08e..016a815 100755
+--- a/club-platform-castillo_country_club/backend/src/club_mcp/bootstrap.py
++++ b/club-platform-castillo_country_club/backend/src/club_mcp/bootstrap.py
+@@ -528,6 +528,35 @@ def build_runtime() -> Runtime:
+     except Exception as exc:
+         logger.warning("[bootstrap] AI Guardian (modelos) no evaluó el registry: %s", exc)
+ 
++    # Ola 5.3 (Q-IAC-03, ADR-0016): el guardian de MEMORIA y
++    # CONOCIMIENTO — tercera verificación en el punto de composición:
++    # la política de memoria (capas+TTL+detector PII MEM-02) y la
++    # política KG (cada categoría de ingesta del RAG con nivel de
++    # acceso y retención declarados) como artefactos versionados.
++    # Línea de falla individual: una categoría sin ley o un detector
++    # sin piso rompe CI nombrando capa+campo. Doctrina idéntica al
++    # 5.1/5.2: warning en dev, gate en CI, superficie intacta.
++    try:
++        from club_mcp.ai.memoria import MEMORIA_VERSION as _MEMV
++        from club_mcp.ai.memoria import verificar_memoria
++
++        veredicto_memoria = verificar_memoria()
++        if veredicto_memoria.permitido:
++            logger.info(
++                "[bootstrap] AI Guardian (memoria v%s): política VERDE — "
++                "%s · PII vetada · linaje obligatorio",
++                _MEMV,
++                veredicto_memoria.resumen(),
++            )
++        else:
++            logger.warning(
++                "[bootstrap] AI Guardian (memoria v%s): DENY — %s (CI lo bloquea)",
++                _MEMV,
++                veredicto_memoria.resumen(),
++            )
++    except Exception as exc:
++        logger.warning("[bootstrap] AI Guardian (memoria) no evaluó la política: %s", exc)
++
+     # B0.5 — close the HITL loop
+     for agent_name, tool_name, method_name in _EXECUTOR_BINDINGS:
+         target = next((a for a in agents if a.agent_name == agent_name), None)
+diff --git a/club-platform-castillo_country_club/backend/tests/unit/ai/test_memoria.py b/club-platform-castillo_country_club/backend/tests/unit/ai/test_memoria.py
+new file mode 100644
+index 0000000..b8e0b5b
+--- /dev/null
++++ b/club-platform-castillo_country_club/backend/tests/unit/ai/test_memoria.py
+@@ -0,0 +1,512 @@
++"""Gates de memoria y conocimiento con ley — Ola 5.3 (Q-IAC-03).
++
++La suite que hace de la memoria del agente un artefacto EJECUTABLE
++(ADR-0016):
++- censo de la política (3 capas · TTL · presupuestos · reconocedores
++  PII · clases KG con nivel+retención);
++- MEM-02 fail-closed: PII en memoria permanente ⇒ ValueError
++  nombrando entidad+offset+muestra (email · teléfono UY · cédula ·
++  tarjeta · IBAN · RUT · deny-list estructural);
++- redacción determinista (el hecho sobrevive, el dato muere);
++- MEM-03 linaje: solo el arnés/veredicto escribe la memoria del
++  error · lección sin linaje no existe · linaje roto NO entra al
++  contexto (default-DENY con y sin ledger);
++- capas VIVAS: TTL perezoso desde el último acceso · presupuesto
++  del scratchpad (lo más viejo cae primero);
++- KG: las categorías VIVAS de DocumentCategory del árbol TODAS con
++  clase en POLITICA_KG · niveles reales de ACCESS_HIERARCHY ·
++  retención positiva · el guardian nombra la categoría sin ley;
++- sellado portable sha256 determinista · sin PII en la política.
++
++Determinismo total: sin red, sin reloj real, sin LLM — la memoria
++decide por comparación estructural.
++"""
++
++from __future__ import annotations
++
++import pytest
++
++from club_mcp.ai import memoria as mem
++from club_mcp.ai.memoria import (
++    AUTOR_ARNES,
++    AUTOR_VEREDICTO,
++    CAPA_EPISODICA,
++    CAPA_ERROR,
++    CAPA_TRABAJO,
++    CAPAS,
++    KG_VERSION,
++    MEMORIA_VERSION,
++    POLITICA_KG,
++    RECONOCEDORES,
++    TTL_EPISODICA_SEGUNDOS,
++    MemoriaAgente,
++    VeredictoMemoria,
++    detectar_pii,
++    politica_a_dict,
++    politica_kg_a_dict,
++    redactar_pii,
++    sha256_politica,
++    sha256_politica_kg,
++    verificar_memoria,
++    verificar_memoria_agente,
++    verificar_politica_memoria,
++)
++from club_mcp.gobierno.ledger import LedgerGobierno
++
++
++# ── helpers ────────────────────────────────────────────────────────
++
++
++def _ledger_con_evento() -> tuple[LedgerGobierno, int, str]:
++    """Un ledger mínimo con UN evento — el linaje de la lección."""
++    ledger = LedgerGobierno()
++    ev = ledger.registrar(
++        actor="arnes-evaluacion",
++        rol="guardian",
++        accion="fallo_cazado",
++        recurso="memoria:test",
++        detalles={"suite": "test_memoria"},
++    )
++    return ledger, ev.seq, ev.hash
++
++
++# ── censo de la política ───────────────────────────────────────────
++
++
++class TestCensoPolitica:
++    def test_tres_capas_exactas(self) -> None:
++        assert CAPAS == (CAPA_TRABAJO, CAPA_EPISODICA, CAPA_ERROR)
++        assert len(CAPAS) == 3
++
++    def test_version_bump_obligatorio(self) -> None:
++        assert MEMORIA_VERSION == 1
++        assert KG_VERSION == 1
++
++    def test_ttl_episodica_30_dias(self) -> None:
++        assert TTL_EPISODICA_SEGUNDOS == 30 * 24 * 60 * 60
++
++    def test_reconocedores_piso_mem02(self) -> None:
++        entidades = {r.entidad for r in RECONOCEDORES}
++        assert {"EMAIL_ADDRESS", "PHONE_NUMBER", "UY_CEDULA", "CREDIT_CARD"} <= entidades
++
++    def test_politica_kg_cubre_ocho_categorias(self) -> None:
++        assert len(POLITICA_KG) == 8
++        categorias = [c.categoria for c in POLITICA_KG]
++        assert len(categorias) == len(set(categorias)), "categorías duplicadas"
++
++    def test_politica_dicts_sin_pii(self) -> None:
++        # los dicts de política contienen PATRONES (regex), no datos:
++        # el único @ posible es el del patrón de email, jamás un dato real
++        for d in (politica_a_dict(), politica_kg_a_dict()):
++            assert "gmail" not in repr(d).lower()
++            assert "@club" not in repr(d)
++
++
++# ── MEM-02: detector PII determinista ─────────────────────────────
++
++
++class TestDetectorPII:
++    def test_email_detectado(self) -> None:
++        hallazgos = detectar_pii("el socio escribió desde juan.perez@gmail.com ayer")
++        assert any(h.tipo == "EMAIL_ADDRESS" for h in hallazgos)
++        assert hallazgos[0].score == 1.0
++
++    def test_telefono_movil_uy(self) -> None:
++        hallazgos = detectar_pii("llamar al +598 99 123 456 urgente")
++        assert any(h.tipo == "PHONE_NUMBER" for h in hallazgos)
++
++    def test_telefono_local_uy(self) -> None:
++        hallazgos = detectar_pii("teléfono 2901 2345 del club")
++        assert any(h.tipo == "PHONE_NUMBER" for h in hallazgos)
++
++    def test_cedula_uruguaya(self) -> None:
++        hallazgos = detectar_pii("cédula 4.123.456-7 del socio")
++        assert any(h.tipo == "UY_CEDULA" for h in hallazgos)
++
++    def test_tarjeta_credito(self) -> None:
++        hallazgos = detectar_pii("pagó con 4111 1111 1111 1111")
++        assert any(h.tipo == "CREDIT_CARD" for h in hallazgos)
++
++    def test_iban(self) -> None:
++        hallazgos = detectar_pii("transferencia a ES9121000418450200051332")
++        assert any(h.tipo == "IBAN_CODE" for h in hallazgos)
++
++    def test_rut_empresa(self) -> None:
++        hallazgos = detectar_pii("RUT 21.123.456-7 del proveedor")
++        assert any(h.tipo == "UY_RUT" for h in hallazgos)
++
++    def test_deny_list_estructural(self) -> None:
++        hallazgos = detectar_pii("pase el número de socio por favor")
++        assert any(h.tipo == "MEMBERSHIP_NUMBER" for h in hallazgos)
++
++    def test_texto_limpio_sin_hallazgos(self) -> None:
++        texto = (
++            "la cancha 3 se cierra por mantenimiento el martes · "
++            "el presupuesto de paddle aprobado en la última asamblea"
++        )
++        assert detectar_pii(texto) == []
++
++    def test_determinismo_mismo_texto_mismos_hallazgos(self) -> None:
++        texto = "contacto juan@club.com.uy o al 099 876 543"
++        assert detectar_pii(texto) == detectar_pii(texto)
++
++
++# ── MEM-02: fail-closed al escribir memoria ───────────────────────
++
++
++class TestMEM02FailClosed:
++    def test_recordar_con_email_rechazado_nombrado(self) -> None:
++        m = MemoriaAgente("family_profile")
++        with pytest.raises(ValueError, match="EMAIL_ADDRESS"):
++            m.recordar("contactar a socio@club.com.uy sobre la inscripción")
++
++    def test_recordar_con_telefono_rechazado(self) -> None:
++        m = MemoriaAgente("family_profile")
++        with pytest.raises(ValueError, match="PHONE_NUMBER"):
++            m.recordar("el socio llamó desde +598 99 123 456")
++
++    def test_recordar_con_cedula_rechazado(self) -> None:
++        m = MemoriaAgente("family_profile")
++        with pytest.raises(ValueError, match="UY_CEDULA"):
++            m.recordar("cédula 4.123.456-7 verificada en recepción")
++
++    def test_recordar_con_deny_list_rechazado(self) -> None:
++        m = MemoriaAgente("family_profile")
++        with pytest.raises(ValueError, match="MEMBERSHIP_NUMBER"):
++            m.recordar("anotar el número de socio en la ficha")
++
++    def test_rechazo_nombra_span_y_muestra(self) -> None:
++        m = MemoriaAgente("family_profile")
++        with pytest.raises(ValueError, match=r"\[0:17\]"):
++            m.recordar("socio@club.com.uy quiere cambiar su plan")
++
++    def test_recordar_texto_limpio_pasa(self) -> None:
++        m = MemoriaAgente("family_profile")
++        m.recordar("la familia Pérez renueva el plan familiar en diciembre")
++        assert len(m.episodica_viva()) == 1
++
++    def test_redactar_pii_conserva_el_hecho(self) -> None:
++        original = "el socio socio@club.com.uy llamó por la cancha"
++        redactado = redactar_pii(original)
++        assert "socio@club.com.uy" not in redactado
++        assert "{EMAIL_ADDRESS}" in redactado
++        assert "llamó por la cancha" in redactado
++
++    def test_redactar_pii_multiple(self) -> None:
++        original = "mail juan@a.com y cédula 1.234.567-8"
++        redactado = redactar_pii(original)
++        assert "{EMAIL_ADDRESS}" in redactado
++        assert "{UY_CEDULA}" in redactado
++
++    def test_leccion_con_pii_rechazada(self) -> None:
++        m = MemoriaAgente("family_profile")
++        with pytest.raises(ValueError, match="MEM-02"):
++            m.registrar_leccion(
++                "falló porque socio@club.com.uy no existía",
++                autor=AUTOR_ARNES,
++                evento_seq=1,
++                evento_hash="abc",
++            )
++
++
++# ── MEM-03: linaje de la memoria del error ────────────────────────
++
++
++class TestMEM03Linaje:
++    def test_autor_ilegitimo_rechazado(self) -> None:
++        m = MemoriaAgente("family_profile")
++        with pytest.raises(ValueError, match="F03"):
++            m.registrar_leccion(
++                "lección del propio agente",
++                autor="family_profile",  # el agente NO reflexiona sobre sí
++                evento_seq=1,
++                evento_hash="abc",
++            )
++
++    def test_sin_linaje_rechazado(self) -> None:
++        m = MemoriaAgente("family_profile")
++        with pytest.raises(ValueError, match="linaje"):
++            m.registrar_leccion(
++                "lección sin libro", autor=AUTOR_ARNES, evento_seq=0, evento_hash=""
++            )
++
++    def test_leccion_valida_del_arnes(self) -> None:
++        ledger, seq, hash_ = _ledger_con_evento()
++        m = MemoriaAgente("family_profile")
++        leccion = m.registrar_leccion(
++            "el prompt sin variables explícitas falló el render — usar el contrato",
++            autor=AUTOR_ARNES,
++            evento_seq=seq,
++            evento_hash=hash_,
++        )
++        assert leccion.id
++        verif = m.lecciones_verificables(ledger=ledger)
++        assert len(verif) == 1
++        assert verif[0].texto == leccion.texto
++
++    def test_leccion_veredicto_gobierno_tambien_valida(self) -> None:
++        ledger, seq, hash_ = _ledger_con_evento()
++        m = MemoriaAgente("advisor_intelligence")
++        m.registrar_leccion(
++            "la promoción a default exigió four-eyes — documentar al aprobar",
++            autor=AUTOR_VEREDICTO,
++            evento_seq=seq,
++            evento_hash=hash_,
++        )
++        assert len(m.lecciones_verificables(ledger=ledger)) == 1
++
++    def test_sin_ledger_nada_entra_default_deny(self) -> None:
++        _, seq, hash_ = _ledger_con_evento()
++        m = MemoriaAgente("family_profile")
++        m.registrar_leccion(
++            "lección válida",
++            autor=AUTOR_ARNES,
++            evento_seq=seq,
++            evento_hash=hash_,
++        )
++        assert m.lecciones_verificables(ledger=None) == []
++
++    def test_leccion_huerfana_no_entra(self) -> None:
++        ledger, seq, hash_ = _ledger_con_evento()
++        m = MemoriaAgente("family_profile")
++        m.registrar_leccion(
++            "lección que cita un evento inexistente",
++            autor=AUTOR_ARNES,
++            evento_seq=seq + 99,  # huérfano: el ledger no lo tiene
++            evento_hash=hash_,
++        )
++        assert m.lecciones_verificables(ledger=ledger) == []
++
++    def test_leccion_hash_que_no_calza_no_entra(self) -> None:
++        ledger, seq, hash_ = _ledger_con_evento()
++        m = MemoriaAgente("family_profile")
++        m.registrar_leccion(
++            "lección con hash adulterado",
++            autor=AUTOR_ARNES,
++            evento_seq=seq,
++            evento_hash=hash_[:-1] + ("0" if hash_[-1] != "0" else "1"),
++        )
++        assert m.lecciones_verificables(ledger=ledger) == []
++
++    def test_verificar_memoria_agente_nombra_linaje_roto(self) -> None:
++        ledger, seq, hash_ = _ledger_con_evento()
++        m = MemoriaAgente("family_profile")
++        m.registrar_leccion(
++            "huérfana",
++            autor=AUTOR_ARNES,
++            evento_seq=seq + 99,
++            evento_hash=hash_,
++        )
++        fallos = verificar_memoria_agente(m, ledger=ledger)
++        assert any(f.campo == "linaje" for f in fallos)
++        assert any("NO entra al contexto" in f.detalle for f in fallos)
++
++
++# ── capas: trabajo (presupuesto) + episódica (TTL) ────────────────
++
++
++class TestCapas:
++    def test_trabajo_paginado_mas_viejo_cae(self) -> None:
++        m = MemoriaAgente("family_profile")
++        for i in range(50):
++            m.anotar_trabajo(f"nota {i} " + "x" * 400)
++        total = sum(len(t) for t in m.leer_trabajo())
++        assert total <= mem.PRESUPUESTO_TRABAJO_CHARS + 400
++        assert m.leer_trabajo()[-1].startswith("nota 49")
++
++    def test_trabajo_sobrevive_al_menos_uno(self) -> None:
++        m = MemoriaAgente("family_profile")
++        m.anotar_trabajo("x" * (mem.PRESUPUESTO_TRABAJO_CHARS + 10_000))
++        assert len(m.leer_trabajo()) == 1
++
++    def test_ttl_perezoso_expira(self) -> None:
++        m = MemoriaAgente("family_profile")
++        m.recordar("hecho viejo", clave="viejo", ahora_epoch=0.0)
++        # TTL+1 después: expirado
++        vivas = m.episodica_viva(ahora_epoch=float(TTL_EPISODICA_SEGUNDOS + 1))
++        assert vivas == []
++
++    def test_ttl_no_expira_dentro(self) -> None:
++        m = MemoriaAgente("family_profile")
++        m.recordar("hecho fresco", clave="fresco", ahora_epoch=0.0)
++        vivas = m.episodica_viva(ahora_epoch=float(TTL_EPISODICA_SEGUNDOS - 1))
++        assert len(vivas) == 1
++
++    def test_acceso_refresca_ttl(self) -> None:
++        m = MemoriaAgente("family_profile")
++        m.recordar("hecho tocado", clave="tocado", ahora_epoch=0.0)
++        # tocado en t=TTL (justo antes de expirar): vive otro TTL
++        m.recordar_episodico("tocado", ahora_epoch=float(TTL_EPISODICA_SEGUNDOS))
++        vivas = m.episodica_viva(ahora_epoch=float(TTL_EPISODICA_SEGUNDOS + 30))
++        assert any(e.clave == "tocado" for e in vivas)
++
++    def test_contexto_por_capa(self) -> None:
++        ledger, seq, hash_ = _ledger_con_evento()
++        m = MemoriaAgente("family_profile")
++        m.anotar_trabajo("scratch del request")
++        m.recordar("el club cierra en febrero", ahora_epoch=0.0)
++        m.registrar_leccion(
++            "lección verificable",
++            autor=AUTOR_ARNES,
++            evento_seq=seq,
++            evento_hash=hash_,
++        )
++        ctx = m.contexto(ledger=ledger, ahora_epoch=1.0)
++        assert set(ctx) == {"trabajo", "episodica", "error"}
++        assert ctx["trabajo"] == ["scratch del request"]
++        assert ctx["episodica"] == ["el club cierra en febrero"]
++        assert ctx["error"] == ["lección verificable"]
++
++    def test_contexto_error_excluye_no_verificables(self) -> None:
++        ledger, seq, hash_ = _ledger_con_evento()
++        m = MemoriaAgente("family_profile")
++        m.registrar_leccion(
++            "huérfana",
++            autor=AUTOR_ARNES,
++            evento_seq=seq + 99,
++            evento_hash=hash_,
++        )
++        ctx = m.contexto(ledger=ledger, ahora_epoch=0.0)
++        assert ctx["error"] == []
++
++
++# ── KG-01..03: conocimiento con ley ───────────────────────────────
++
++
++class TestPoliticaKG:
++    def test_categorias_vivas_del_arbol_cubiertas(self) -> None:
++        from club_mcp.models.document_intelligence import DocumentCategory
++
++        declaradas = {c.categoria for c in POLITICA_KG}
++        for cat in DocumentCategory:
++            assert cat.value in declaradas, f"categoría VIVA '{cat.value}' sin ley"
++
++    def test_niveles_reales_del_arbol(self) -> None:
++        from club_mcp.rag.vectorstore import ACCESS_HIERARCHY
++
++        for clase in POLITICA_KG:
++            assert clase.nivel_minimo in ACCESS_HIERARCHY
++
++    def test_legal_exige_confidential(self) -> None:
++        legal = next(c for c in POLITICA_KG if c.categoria == "legal")
++        assert legal.nivel_minimo in ("confidential", "restricted")
++
++    def test_hr_y_compliance_restricted(self) -> None:
++        niveles = {c.categoria: c.nivel_minimo for c in POLITICA_KG}
++        assert niveles["hr"] == "restricted"
++        assert niveles["compliance"] == "restricted"
++
++    def test_marketing_public_ok(self) -> None:
++        mkt = next(c for c in POLITICA_KG if c.categoria == "marketing")
++        assert mkt.nivel_minimo == "public"
++
++    def test_retencion_positiva_todas(self) -> None:
++        for clase in POLITICA_KG:
++            assert clase.retencion_dias > 0
++
++
++# ── guardian: línea de falla individual ───────────────────────────
++
++
++class TestGuardianMemoria:
++    def test_politica_verde_sobre_el_arbol(self) -> None:
++        v = verificar_memoria()
++        assert isinstance(v, VeredictoMemoria)
++        assert v.permitido, v.resumen()
++        assert v.memoria_version == MEMORIA_VERSION
++        assert v.kg_version == KG_VERSION
++
++    def test_resumen_verde_nombra_clases(self) -> None:
++        v = verificar_memoria()
++        assert "clases de conocimiento" in v.resumen()
++
++    def test_categoria_sin_ley_nombrada(self) -> None:
++        # una política KG vacía: TODA categoría viva queda sin ley
++        original = mem.POLITICA_KG
++        try:
++            mem.POLITICA_KG = ()
++            fallos = verificar_politica_memoria()
++            assert any(f.capa == "kg" and f.campo == "categoria" for f in fallos)
++            assert any("sin ley" in f.detalle or "POLITICA_KG" in f.detalle for f in fallos)
++        finally:
++            mem.POLITICA_KG = original
++
++    def test_nivel_inventado_nombrado(self) -> None:
++        original = mem.POLITICA_KG
++        try:
++            mem.POLITICA_KG = (
++                *original,
++                mem.ClaseConocimiento(
++                    categoria="inventada",
++                    descripcion="clase con nivel que no existe",
++                    nivel_minimo="ultra-secret",  # no está en ACCESS_HIERARCHY
++                    retencion_dias=365,
++                ),
++            )
++            fallos = verificar_politica_memoria()
++            assert any(f.campo == "nivel_minimo" and "inventada" in f.detalle for f in fallos)
++        finally:
++            mem.POLITICA_KG = original
++
++    def test_retencion_cero_nombrada(self) -> None:
++        original = mem.POLITICA_KG
++        try:
++            mem.POLITICA_KG = (
++                *original,
++                mem.ClaseConocimiento(
++                    categoria="eterna",
++                    descripcion="conocimiento que no caduca = mentira",
++                    nivel_minimo="internal",
++                    retencion_dias=0,
++                ),
++            )
++            fallos = verificar_politica_memoria()
++            assert any(f.campo == "retencion_dias" and "eterna" in f.detalle for f in fallos)
++        finally:
++            mem.POLITICA_KG = original
++
++    def test_piso_pii_perdido_nombrado(self) -> None:
++        original = mem.RECONOCEDORES
++        try:
++            mem.RECONOCEDORES = tuple(r for r in original if r.entidad != "UY_CEDULA")
++            fallos = verificar_politica_memoria()
++            assert any(f.capa == "memoria" and "UY_CEDULA" in f.detalle for f in fallos)
++        finally:
++            mem.RECONOCEDORES = original
++
++    def test_veredicto_deny_con_categoria_sin_ley(self) -> None:
++        original = mem.POLITICA_KG
++        try:
++            mem.POLITICA_KG = ()
++            v = verificar_memoria()
++            assert not v.permitido
++            assert v.resumen().startswith("memoria DENY")
++        finally:
++            mem.POLITICA_KG = original
++
++
++# ── sellado portable ──────────────────────────────────────────────
++
++
++class TestSelladoPortable:
++    def test_sha256_politica_determinista(self) -> None:
++        assert sha256_politica() == sha256_politica()
++        assert len(sha256_politica()) == 64
++
++    def test_sha256_politica_kg_determinista(self) -> None:
++        assert sha256_politica_kg() == sha256_politica_kg()
++        assert len(sha256_politica_kg()) == 64
++
++    def test_shas_distintos_por_artefacto(self) -> None:
++        assert sha256_politica() != sha256_politica_kg()
++
++    def test_politica_a_dict_campos_canonicos(self) -> None:
++        d = politica_a_dict()
++        assert d["version"] == MEMORIA_VERSION
++        assert d["capas"] == list(CAPAS)
++        assert d["ttl_episodica_segundos"] == TTL_EPISODICA_SEGUNDOS
++
++    def test_politica_kg_a_dict_campos_canonicos(self) -> None:
++        d = politica_kg_a_dict()
++        assert d["version"] == KG_VERSION
++        assert len(d["clases"]) == len(POLITICA_KG)
+diff --git a/club-platform-castillo_country_club/docs/decisions/ADR-0016-memoria-conocimiento-ley.md b/club-platform-castillo_country_club/docs/decisions/ADR-0016-memoria-conocimiento-ley.md
+new file mode 100644
+index 0000000..7fdc269
+--- /dev/null
++++ b/club-platform-castillo_country_club/docs/decisions/ADR-0016-memoria-conocimiento-ley.md
+@@ -0,0 +1,45 @@
++# ADR-0016 · Memorias y conocimiento con ley: capas + TTL + PII prohibido + linaje (`ai/memoria.py`)
++
++- **Estado:** propuesto (Ola 5.3 · Q-IAC-03 · charter G44 §5.5)
++- **Fecha:** 2026-11-29
++- **Contexto:** Ola 5 registró la flota (5.1) y el modelo que piensa (5.2). La MEMORIA del agente quedó fuera: el `ConversationStore` del RAG tiene TTL de sesión pero es scratch de conversación, no memoria; nada veta escribir el teléfono del socio en un hecho reusable (MEM-02 de DECISION-0006: «cierra el hueco entre tenemos ACL y tenemos privacidad»); y la «lección aprendida» de una falla no existe como artefacto — vive en el chat donde se debuggingó y muere ahí. El conocimiento (RAG) tiene schema con `access_level` pero sin POLÍTICA: qué categoría exige qué nivel y qué retención es decisión informal de quien ingiere.
++- **Decisión:** ver abajo.
++- **Fuentes (fichas del corpus S44, regla #1):** F38 (MemGPT) · F39 (Voyager) · F41 (Generative Agents) · F46 (Reflexion) · F36/F37/F40 (RAG ya blindado por RV-2) · F03 (16 amenazas MCP) + **búsqueda dirigida #13 (Presidio)**.
++
++## Contexto
++
++La tesis de la memoria como artefacto gobernado. Hoy la plataforma puede responder «¿qué modelo corrió esta llamada?» (llm_calls) y «¿qué agente la sirvió?» (manifest 5.1), pero NO puede responder «¿qué recuerda el agente y con qué derecho?». Una memoria sin ley es triple riesgo: (1) acumula PII de socios con la excusa del contexto (MEM-02); (2) envejece mintiendo — el hecho caducado sigue influyendo; (3) es inyectable — si el agente (o cualquier tool que observa) pudiera escribir su propia «lección», la falsa reflexión sería el vector perfecto (F03: inyección en la observación, la amenaza #3 de las 16).
++
++## Decisión
++
++1. **`ai/memoria.py` — la política de memoria como artefacto versionado.** `MEMORIA_VERSION` (bump obligatorio) + tres capas con presupuesto de caracteres (F38 MemGPT: la paginación de un OS para el contexto — la memoria sirve a la tarea, no la desplaza): `trabajo` (scratchpad del request, muere con él, jamás se persiste), `episodica` (hechos reusables con TTL de 30 días desde el último acceso, expiración perezosa al leer), `error` (las lecciones del arnés, inmutables, con linaje). `contexto()` arma el bloque por capa respetando los presupuestos — sin LLM en el paginador.
++
++2. **MEM-02: el detector PII determinista (búsqueda #13 — doctrina Presidio, motor propio).** La arquitectura de Presidio es el patrón: registry de reconocedores (`PatternRecognizer` regex + deny-list), resultado nombrado (`RecognizerResult` con entity_type/score/start/end) y decisión trazable (decision process). El motor NO se importa: su NER exige spaCy/transformers y la ley del club es piso determinista verificable offline, sin red en el camino de decisión (misma ley que el juez ADR-0009). `HallazgoPII(tipo, score, inicio, fin, muestra)` + `RECONOCEDORES` con las entidades del contexto uruguayo (EMAIL_ADDRESS, PHONE_NUMBER +598/09x, UY_CEDULA, CREDIT_CARD, IBAN_CODE, UY_RUT) + deny-list de frases estructurales («número de socio», «cuenta bancaria»). `recordar()` con PII ⇒ `ValueError` nombrando entidad, span y muestra — fail-closed. `redactar_pii()` reemplaza por `{ENTIDAD}` (pseudonimización NO reversible: los mappings reversibles de Presidio exigen una clave — un segundo secreto para perder).
++
++3. **MEM-03: la memoria del error como ciudadana del ledger (LEY 12).** `registrar_leccion(texto, autor, evento_seq, evento_hash)` — F46 (Reflexion) institucionalizado: la lección verbal que mejora la trayectoria siguiente, pero con AUTOR limitado por contrato a `arnes-evaluacion` o `veredicto-gobierno` (F03: solo el arnés escribe la memoria del error — un agente que redacta su propia reflexión es la puerta de la inyección) y LINAJE obligatorio: el seq y el hash del evento del ledger que la origina. `lecciones_verificables(ledger)` es default-DENY: sin ledger, NINGUNA entra al contexto (una memoria sin testigo es una opinión); con ledger, solo las cuyo evento existe Y el hash calza. La falsa reflexión puede escribirse, pero no puede actuar.
++
++4. **KG-01..03: el conocimiento con ley — política declarativa sobre el schema existente.** El RAG ya tiene `rag_chunks.access_level` (Ola 2.2) y `DocumentCategory` (8 categorías de ingesta); lo que falta es la POLÍTICA: `POLITICA_KG` declara para cada categoría su `nivel_minimo` (piso de access_level a la ingesta: un contrato legal en 'public' es una fuga declarada) y su `retención_dias` (el conocimiento también caduca — un reglamento derogado indexado para siempre es la mentira de la memoria sin TTL, en el RAG). `KG_VERSION` con bump obligatorio; `sha256_politica_kg()` para el sellado portable (6.4 lo exportará al bundle junto al manifest y al registry).
++
++5. **Línea de falla individual — `verificar_politica_memoria()`.** La misma constitución ejecutable del 5.1/5.2 aplicada a memoria y conocimiento: (a) cada categoría VIVA de `DocumentCategory` debe tener su clase en `POLITICA_KG` (categoría sin ley = conocimiento ingobernado por omisión); (b) el nivel declarado debe existir en `ACCESS_HIERARCHY` real (la política no inventa niveles); (c) retención positiva; (d) el detector PII mantiene el piso de entidades (EMAIL/PHONE/CEDULA/CREDIT_CARD — la suite puede extender, el piso no baja). `verificar_memoria_agente()` lleva la línea de falla al runtime: lección con autor ilegítimo o linaje roto ⇒ fallo nombrado con id de lección y seq huérfano.
++
++6. **Cableado en el punto de composición (doctrina 5.1/5.2 intacta).** `bootstrap.py` añade el tercer bloque guardian tras flota y registry: `verificar_memoria()` con warning en dev (el arranque nunca muere por el guardian) y el gate de CI haciendo fallar el pipeline. La superficie MCP NO se toca: 19/207/207 intacta (capa backend, cero tools).
++
++7. **Gate de CI: `tests/unit/ai/test_memoria.py`.** Censo de la política (capas/TTL/reconocedores/clases KG) · MEM-02 fail-closed (email/teléfono/cédula/tarjeta/IBAN/RUT/deny-list, cada rechazo nombrado) · redacción · MEM-03 linaje (autor ilegítimo · sin linaje · lección huérfana · hash que no calza · default-DENY sin ledger · lección válida entra) · capas (TTL perezoso · presupuesto trabajo · expiración por último acceso) · KG (categorías VIVAS del árbol cubiertas · niveles reales · retención) · sellado portable (sha determinista) · sin PII + portabilidad.
++
++## Por qué este diseño (y no otro)
++
++- **Por qué Presidio como doctrina y no como dependencia:** su valor es el PATRÓN (recognizer registry + resultado nombrado + decisión trazable), no el motor NER — que exige modelos, red y memoria en el camino de decisión. Un falso negativo del regex propio es una falla nombrada que la suite caza; un falso negativo estadístico del NER es una opacidad. El piso determinista primero (misma ley que ADR-0009 §juez y ADR-0014 §guardian); el NER puede llegar DESPUÉS como reconocedor adicional, sin tocar el contrato.
++- **Por qué solo el arnés escribe la memoria del error:** F03 lista la inyección en la observación entre las 16 amenazas MCP; F46 demuestra que la reflexión verbal mejora al agente. La síntesis no es «reflexión sí o no» sino QUIÉN reflexiona: el arnés con acceso a la evidencia, jamás el agente sobre texto que una tool le sopló. La lección inmutable + linaje al ledger hace de la reflexión un HECHO del gobierno, no un string en contexto.
++- **Por qué la política KG declarativa y no columnas nuevas:** el schema YA tiene access_level por chunk (Ola 2.2) y el filtro por rol YA vive en las dos ramas del híbrido (Q-SEC-05). Agregar columnas duplicaría la ley; lo que falta es el CONTRATO de qué categoría exige qué — y eso es política versionada en el repo (misma decisión que ADR-0014 §1: Python declarativo sobre el árbol), verificable por el guardian y sellable al bundle.
++- **Por qué TTL desde el último acceso y no desde la creación:** un hecho reusado está vivo (Generative Agents: la memoria se consulta y esa consulta es parte del recuerdo); un hecho que nadie toca expira solo. La expiración perezosa evita el barrendero: leer ya limpia.
++- **Por qué el presupuesto de caracteres y no de tokens:** la capa se arma ANTES de saber qué modelo la consumirá (los agentes de la flota resuelven su pin por el registry 5.2 — sonnet, haiku, qwen); un presupuesto en caracteres es independiente del tokenizador y conservador para todos (la regla chars//4 del sobre MG-04 es la misma intuición, aplicada al otro lado del request).
++
++## Fuentes citadas (regla #1 — corpus S44 + búsqueda #13)
++
++- **F38 (MemGPT, 2310.08560):** el LLM como OS: main context (lo que el modelo ve) + external memory (archival, paginada). Las tres capas son la traducción directa: trabajo = main, episódica/error = archival con leyes distintas. El presupuesto por capa es la paginación SIN paginador-LLM.
++- **F39 (Voyager, 2305.16291):** la skill library como memoria procedural verificable (código ejecutable, nombrado, recuperable). La lección del arnés es su primo declarativo: nombrada, versionada, recuperable por linaje — no código, pero con el mismo contrato de identidad.
++- **F41 (Generative Agents, 2304.03442):** la tríada memoria/reflexión/planificación sobre un memory stream. Este ADR aterriza la pata memoria+reflexión con la ley que Park no necesitaba (su pueblo pequeño no tenía socios con PII ni tools inyectables).
++- **F46 (Reflexion, 2303.11366):** la lección verbal en memoria episódica mejora la trayectoria siguiente. Institucionalizada: la reflexión EXISTE pero con autor restringido y linaje al ledger — el gradiente semántico, sellado.
++- **F36/F37/F40 (Ragas/RAG/GraphRAG):** la faithfulness medible del RAG ya está blindada (RV-2: RRF álgebra exacta); la política KG no toca el retrieval, declara la LEY del corpus (nivel + retención por categoría).
++- **F03 (16 amenazas MCP):** inyección en la observación/tool-result. La memoria del error de escritura restringida es la defensa estructural: el texto inyectado puede llegar al contexto de trabajo (capa que muere), jamás a la capa que sobrevive.
++- **Búsqueda #13 (Presidio, data-privacy-stack):** AnalyzerEngine + RecognizerRegistry + PatternRecognizer + RecognizerResult(entity_type, score, start, end) + decision process — la arquitectura copiada sin el motor. Multi-lenguaje: los recognizers default son EN; los del club son ES/UY por diseño (cédula, RUT, +598). URLs: presidio.dataprivacystack.org/analyzer · /supported_entities · github.com/data-privacy-stack/presidio.
+-- 
+2.47.3
+

@@ -1,0 +1,1193 @@
+From ddf29a88a8c98b71781cd54231d038c6e45be86e Mon Sep 17 00:00:00 2001
+From: Z User <z@container>
+Date: Wed, 11 Nov 2026 02:52:37 +0000
+Subject: =?UTF-8?q?feat(B4-frontend):=20VI=20alias-aware=20+=20dev-mocks?=
+ =?UTF-8?q?=20legacy=20=E2=80=94=20=C2=A76=2040=E2=86=9219?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+- verify-integration (2 bugs raíz corregidos):
+  · vi14Snake: acrónimos (MLIntelligenceAgent → mlintelligence, nunca
+    matcheaba ml_intelligence.*) — 8 tools ml_intelligence + todo el
+    server quedaban fuera del índice
+  · patrón posicional @MCPTool("name", ...) — event_orchestrator
+    (13 tools) no era extraído
+  · extractBackendCompatAliases: pass de agent-renames (AGENT_ALIASES
+    sin tool-rename: hitl.get_pending_approvals y events.* obtienen
+    compat key) + fallback de spelling vía VI14_AGENT_SERVER_ALIASES
+  · checks 2 y 8 alias-aware (mismo mapa que check 6): un ref cuenta
+    como cubierto si el alias lleva a un mock canónico; un mock no es
+    huérfano si es target de un alias usado
+  · VI14_NO_MAIN guard — el script es importable como librería
+- dev-mocks bajo keys legacy: guests.×3 (today+trial), facilities.get_facility,
+  families.get_family, finance.get_transactions/invoices/stress_test,
+  engagement.get_survey_results/active_survey, member_engagement.design_reactivation_campaign
+- jspdf+xlsx a dependencies (exportReport.ts los importa; build los necesita)
+- VI: check 2: 16→0 warnings · §6: 40→19 infos (los 19 restantes son
+  mock-served por diseño — divergencia semántica documentada) · total 683→667
+---
+ .../frontend/package.json                     |   2 +
+ .../frontend/pnpm-lock.yaml                   | 237 ++++++++++++++++
+ .../frontend/src/shared/mocks/factories.ts    | 265 ++++++++++++++++++
+ .../src/shared/mocks/mock-registry.ts         |  48 ++++
+ .../scripts/verify-integration.ts             | 101 +++++--
+ 5 files changed, 637 insertions(+), 16 deletions(-)
+
+diff --git a/club-platform-castillo_country_club/frontend/package.json b/club-platform-castillo_country_club/frontend/package.json
+index 22bdaac..03613a0 100644
+--- a/club-platform-castillo_country_club/frontend/package.json
++++ b/club-platform-castillo_country_club/frontend/package.json
+@@ -23,6 +23,7 @@
+     "@tanstack/react-query": "^5.62.0",
+     "clsx": "^2.1.1",
+     "framer-motion": "^12.0.0",
++    "jspdf": "^4.2.1",
+     "jwt-decode": "^4.0.0",
+     "lucide-react": "^0.469.0",
+     "react": "^19.0.0",
+@@ -31,6 +32,7 @@
+     "recharts": "^2.15.0",
+     "tailwind-merge": "^3.0.0",
+     "three": "^0.184.0",
++    "xlsx": "^0.18.5",
+     "zod": "^4.4.3",
+     "zustand": "^5.0.0"
+   },
+diff --git a/club-platform-castillo_country_club/frontend/pnpm-lock.yaml b/club-platform-castillo_country_club/frontend/pnpm-lock.yaml
+index 6ee6f3e..d0c1877 100644
+--- a/club-platform-castillo_country_club/frontend/pnpm-lock.yaml
++++ b/club-platform-castillo_country_club/frontend/pnpm-lock.yaml
+@@ -17,6 +17,9 @@ importers:
+       framer-motion:
+         specifier: ^12.0.0
+         version: 12.38.0(react-dom@19.2.6(react@19.2.6))(react@19.2.6)
++      jspdf:
++        specifier: ^4.2.1
++        version: 4.2.1
+       jwt-decode:
+         specifier: ^4.0.0
+         version: 4.0.0
+@@ -41,6 +44,9 @@ importers:
+       three:
+         specifier: ^0.184.0
+         version: 0.184.0
++      xlsx:
++        specifier: ^0.18.5
++        version: 0.18.5
+       zod:
+         specifier: ^4.4.3
+         version: 4.4.3
+@@ -908,6 +914,12 @@ packages:
+   '@types/node@20.19.43':
+     resolution: {integrity: sha512-6oYBAi5ikg4Pl+kGsoYtawUMBT2zZMCvPNF7pVLnHZfd1zf38DRiWn/gT01RYCdUqkv7Fhr+C9ot4/tb+2sVvA==}
+ 
++  '@types/pako@2.0.4':
++    resolution: {integrity: sha512-VWDCbrLeVXJM9fihYodcLiIv0ku+AlOa/TQ1SvYOaBuyrSKgEcro95LJyIsJ4vSo6BXIxOKxiJAat04CmST9Fw==}
++
++  '@types/raf@3.4.3':
++    resolution: {integrity: sha512-c4YAvMedbPZ5tEyxzQdMoOhhJ4RD3rngZIdwC2/qDN3d7JpEhB6fiBRKVY1lg5B7Wk+uPBjn5f39j1/2MY1oOw==}
++
+   '@types/react-dom@19.2.3':
+     resolution: {integrity: sha512-jp2L/eY6fn+KgVVQAOqYItbF0VY/YApe5Mz2F0aykSO8gx31bYCZyvSeYxCHKvzHG5eZjc+zyaS5BrBWya2+kQ==}
+     peerDependencies:
+@@ -922,6 +934,9 @@ packages:
+   '@types/three@0.184.1':
+     resolution: {integrity: sha512-6q4VdiqVsrTRqmk62/BnlcAvIrnDM0zf2ZDVKI5kZiniWrSaOHaQzmbp+BNzoggc/8tgW412pL//wZIxu2PPTA==}
+ 
++  '@types/trusted-types@2.0.7':
++    resolution: {integrity: sha512-ScaPdn1dQczgbl0QFTeTOmVHFULt394XJgOQNoyVhZ6r2vLnMLJfBPd53SB52T/3G36VI1/g2MZaX0cwDuXsfw==}
++
+   '@types/webxr@0.5.24':
+     resolution: {integrity: sha512-h8fgEd/DpoS9CBrjEQXR+dIDraopAEfu4wYVNY2tEPwk60stPWhvZMf4Foo5FakuQ7HFZoa8WceaWFervK2Ovg==}
+ 
+@@ -1029,6 +1044,10 @@ packages:
+     engines: {node: '>=0.4.0'}
+     hasBin: true
+ 
++  adler-32@1.3.1:
++    resolution: {integrity: sha512-ynZ4w/nUUv5rrsR8UUGoe1VC9hZj6V5hU9Qw1HlMDJGEJw5S7TfTErWTjMys6M7vr0YWcPqs3qAr4ss0nDfP+A==}
++    engines: {node: '>=0.8'}
++
+   ajv@6.15.0:
+     resolution: {integrity: sha512-fgFx7Hfoq60ytK2c7DhnF8jIvzYgOMxfugjLOSMHjLIPgenqa7S7oaagATUq99mV6IYvN2tRmC0wnTYX6iPbMw==}
+ 
+@@ -1050,6 +1069,10 @@ packages:
+     resolution: {integrity: sha512-BLrgEcRTwX2o6gGxGOCNyMvGSp35YofuYzw9h1IMTRmKqttAZZVU67bdb9Pr2vUHA8+j3i2tJfjO6C6+4myGTA==}
+     engines: {node: 18 || 20 || >=22}
+ 
++  base64-arraybuffer@1.0.2:
++    resolution: {integrity: sha512-I3yl4r9QB5ZRY3XuJVEPfc2XhZO6YweFPI+UovAzn+8/hb3oJ6lnysaFcjVpkCPfVWFUDvoZ8kmVDP7WyRtYtQ==}
++    engines: {node: '>= 0.6.0'}
++
+   baseline-browser-mapping@2.10.29:
+     resolution: {integrity: sha512-Asa2krT+XTPZINCS+2QcyS8WTkObE77RwkydwF7h6DmnKqbvlalz93m/dnphUyCa6SWSP51VgtEUf2FN+gelFQ==}
+     engines: {node: '>=6.0.0'}
+@@ -1081,6 +1104,14 @@ packages:
+   caniuse-lite@1.0.30001792:
+     resolution: {integrity: sha512-hVLMUZFgR4JJ6ACt1uEESvQN1/dBVqPAKY0hgrV70eN3391K6juAfTjKZLKvOMsx8PxA7gsY1/tLMMTcfFLLpw==}
+ 
++  canvg@3.0.11:
++    resolution: {integrity: sha512-5ON+q7jCTgMp9cjpu4Jo6XbvfYwSB2Ow3kzHKfIyJfaCAOHLbdKPQqGKgfED/R5B+3TFFfe8pegYA+b423SRyA==}
++    engines: {node: '>=10.0.0'}
++
++  cfb@1.2.2:
++    resolution: {integrity: sha512-KfdUZsSOw19/ObEWasvBP/Ac4reZvAGauZhs6S/gqNhXhI7cKwvlH7ulj+dOEYnca4bm4SGo8C1bTAQvnTjgQA==}
++    engines: {node: '>=0.8'}
++
+   chai@5.3.3:
+     resolution: {integrity: sha512-4zNhdJD/iOjSH0A05ea+Ke6MU5mmpQcbQsSOkgdaUMJ9zTlDTD/GYlwohmIE2u0gaxHYiVHEn1Fw9mZ/ktJWgw==}
+     engines: {node: '>=18'}
+@@ -1100,6 +1131,10 @@ packages:
+   code-block-writer@13.0.3:
+     resolution: {integrity: sha512-Oofo0pq3IKnsFtuHqSF7TqBfr71aeyZDVJ0HpmqB7FBM2qEigL0iPONSCZSO9pE9dZTAxANe5XHG9Uy0YMv8cg==}
+ 
++  codepage@1.15.0:
++    resolution: {integrity: sha512-3g6NUTPd/YtuuGrhMnOMRjFc+LJw/bnMp3+0r/Wcz3IXUuCosKRJvMphm5+Q+bvTVGcJJuRvVLuYba+WojaFaA==}
++    engines: {node: '>=0.8'}
++
+   color-convert@2.0.1:
+     resolution: {integrity: sha512-RRECPsj7iu/xb5oKYcsFHSppFNnsj/52OVTRKb4zP5onXwVF3zVmmToNcOfGC+CRDpfK/U584fMg38ZHCaElKQ==}
+     engines: {node: '>=7.0.0'}
+@@ -1117,10 +1152,21 @@ packages:
+     resolution: {integrity: sha512-ei8Aos7ja0weRpFzJnEA9UHJ/7XQmqglbRwnf2ATjcB9Wq874VKH9kfjjirM6UhU2/E5fFYadylyhFldcqSidQ==}
+     engines: {node: '>=18'}
+ 
++  core-js@3.51.0:
++    resolution: {integrity: sha512-7bDKx/5jm5MxzsXxc93g6Z2+4ZsuT/MddrfRmTDJNAkWsYWHU8EVNEsBiIEWnMAMCHMmRfUEjkuo3jeNBOIHRw==}
++
++  crc-32@1.2.2:
++    resolution: {integrity: sha512-ROmzCKrTnOwybPcJApAA6WBWij23HVfGVNKqqrZpuyZOHqK2CwHSvpGuyt/UNNvaIjEd8X5IFGp4Mh+Ie1IHJQ==}
++    engines: {node: '>=0.8'}
++    hasBin: true
++
+   cross-spawn@7.0.6:
+     resolution: {integrity: sha512-uV2QOWP2nWzsy2aMp8aRibhi9dlzF5Hgh5SHaB9OiTGEyDTiJJyx0uy51QXdyWbtAHNua4XJzUKca3OzKUd3vA==}
+     engines: {node: '>= 8'}
+ 
++  css-line-break@2.1.0:
++    resolution: {integrity: sha512-FHcKFCZcAha3LwfVBhCQbW2nCNbkZXn7KVUJcsT5/P8YmfsVja0FMPJr0B903j/E69HUphKiV9iQArX8SDYA4w==}
++
+   csstype@3.2.3:
+     resolution: {integrity: sha512-z1HGKcYy2xA8AGQfwrn0PAy+PB7X/GSj3UVJW9qKyn43xWa+gl5nXmU4qqLMRzWVLFC8KusUX8T/0kCiOYpAIQ==}
+ 
+@@ -1194,6 +1240,9 @@ packages:
+   dom-helpers@5.2.1:
+     resolution: {integrity: sha512-nRCa7CK3VTrM2NmGkIy4cbK7IZlgBE/PYMn55rrXefr5xXDP0LdtfPnblFDoVdcAfslJ7or6iqAUnx0CCGIWQA==}
+ 
++  dompurify@3.4.17:
++    resolution: {integrity: sha512-B/pSlYVHQ58kqISD/yDjuJ1yfzI34m1gF4lAod2bwSRhiN4K5Cl3H8Af7hqB2PmTL911tdEudnnXn5FnhRoz0w==}
++
+   electron-to-chromium@1.5.355:
+     resolution: {integrity: sha512-LUPZhKzZPYSPme1jEYohpkA+ybYCJztr1quAdBd7E7h3+VOBVcKkwwtBJu41nrjawrRzfb8mtMfzWozoaK0ZIQ==}
+ 
+@@ -1307,6 +1356,9 @@ packages:
+   fast-levenshtein@2.0.6:
+     resolution: {integrity: sha512-DCXu6Ifhqcks7TZKY3Hxp3y6qphY5SJZmrWMDrKcERSOXWQdMhU9Ig/PYrzyw/ul9jOIyh0N4M0tbC5hodg8dw==}
+ 
++  fast-png@6.4.0:
++    resolution: {integrity: sha512-kAqZq1TlgBjZcLr5mcN6NP5Rv4V2f22z00c3g8vRrwkcqjerx7BEhPbOnWCPqaHUl2XWQBJQvOT/FQhdMT7X/Q==}
++
+   fdir@6.5.0:
+     resolution: {integrity: sha512-tIbYtZbucOs0BRGqPJkshJUYdL+SDH7dVM8gjy+ERp3WAUjLEFJE+02kanyHtwjWOnwrKYBiwAmM0p4kLJAnXg==}
+     engines: {node: '>=12.0.0'}
+@@ -1334,6 +1386,10 @@ packages:
+   flatted@3.4.2:
+     resolution: {integrity: sha512-PjDse7RzhcPkIJwy5t7KPWQSZ9cAbzQXcafsetQoD7sOJRQlGikNbx7yZp2OotDnJyrDcbyRq3Ttb18iYOqkxA==}
+ 
++  frac@1.1.2:
++    resolution: {integrity: sha512-w/XBfkibaTl3YDqASwfDUqkna4Z2p9cFSr1aHDt0WoMTECnRfBOv2WArlZILlqgWlmdIlALXGpM2AOhEk5W3IA==}
++    engines: {node: '>=0.8'}
++
+   framer-motion@12.38.0:
+     resolution: {integrity: sha512-rFYkY/pigbcswl1XQSb7q424kSTQ8q6eAC+YUsSKooHQYuLdzdHjrt6uxUC+PRAO++q5IS7+TamgIw1AphxR+g==}
+     peerDependencies:
+@@ -1388,6 +1444,10 @@ packages:
+     resolution: {integrity: sha512-EykJT/Q1KjTWctppgIAgfSO0tKVuZUjhgMr17kqTumMl6Afv3EISleU7qZUzoXDFTAHTDC4NOoG/ZxU3EvlMPQ==}
+     engines: {node: '>=8'}
+ 
++  html2canvas@1.4.1:
++    resolution: {integrity: sha512-fPU6BHNpsyIhr8yyMpTLLxAbkaK8ArIBcmZIRiBLiDhjeqvXolaEmDGmELFuX9I4xDcaKKcJl+TKZLqruBbmWA==}
++    engines: {node: '>=8.0.0'}
++
+   ignore@5.3.2:
+     resolution: {integrity: sha512-hsBTNUqQTDwkWtcdYI2i06Y/nUBEsNEDJKjWdigLvegy8kDuJAS8uRlpkkcQpyEXL0Z/pjDy5HBmMjRCJ2gq+g==}
+     engines: {node: '>= 4'}
+@@ -1415,6 +1475,9 @@ packages:
+     resolution: {integrity: sha512-5Hh7Y1wQbvY5ooGgPbDaL5iYLAPzMTUrjMulskHLH6wnv/A+1q5rgEaiuqEjB+oxGXIVZs1FF+R/KPN3ZSQYYg==}
+     engines: {node: '>=12'}
+ 
++  iobuffer@5.4.0:
++    resolution: {integrity: sha512-DRebOWuqDvxunfkNJAlc3IzWIPD5xVxwUNbHr7xKB8E6aLJxIPfNX3CoMJghcFjpv6RWQsrcJbghtEwSPoJqMA==}
++
+   is-extglob@2.1.1:
+     resolution: {integrity: sha512-SbKbANkN603Vi4jEZv49LeVJMn4yGwsbzZworEoyEiutsN3nJYdbO36zfhGJ6QEDpOZIFkDtnq5JRxmvl3jsoQ==}
+     engines: {node: '>=0.10.0'}
+@@ -1459,6 +1522,9 @@ packages:
+     engines: {node: '>=6'}
+     hasBin: true
+ 
++  jspdf@4.2.1:
++    resolution: {integrity: sha512-YyAXyvnmjTbR4bHQRLzex3CuINCDlQnBqoSYyjJwTP2x9jDLuKDzy7aKUl0hgx3uhcl7xzg32agn5vlie6HIlQ==}
++
+   jwt-decode@4.0.0:
+     resolution: {integrity: sha512-+KJGIyHgkGuIq3IEBNftfhW/LfWhXUIY6OmyVWjliu5KH1y0fw7VQ8YndE2O4qZdMSd9SqbnC8GOcZEy0Om7sA==}
+     engines: {node: '>=18'}
+@@ -1625,6 +1691,9 @@ packages:
+     resolution: {integrity: sha512-LaNjtRWUBY++zB5nE/NwcaoMylSPk+S+ZHNB1TzdbMJMny6dynpAGt7X/tl/QYq3TIeE6nxHppbo2LGymrG5Pw==}
+     engines: {node: '>=10'}
+ 
++  pako@2.2.0:
++    resolution: {integrity: sha512-zJq6RP/5q+TO2OpFV3FHzlPnFjmkb7Nc99a5SNjJE+uu/PkpChs+NIZSSzbBoD+6kjiISXjfYdwj1ZRQ81dz/w==}
++
+   parent-module@1.0.1:
+     resolution: {integrity: sha512-GQ2EWRpQV8/o+Aw8YqtfZZPfNRWZYkbidE9k5rpl/hC3vtHHBfGm2Ifi6qWV+coDGkrUKZAxE3Lot5kcsRlh+g==}
+     engines: {node: '>=6'}
+@@ -1647,6 +1716,9 @@ packages:
+     resolution: {integrity: sha512-//nshmD55c46FuFw26xV/xFAaB5HF9Xdap7HJBBnrKdAd6/GxDBaNA1870O79+9ueg61cZLSVc+OaFlfmObYVQ==}
+     engines: {node: '>= 14.16'}
+ 
++  performance-now@2.1.0:
++    resolution: {integrity: sha512-7EAHlyLHI56VEIdK57uwHdHKIaAGbnXPiw0yWbarQZOKaKpvUIgW0jWRVLiatnM+XXlSwsanIBH/hzGMJulMow==}
++
+   picocolors@1.1.1:
+     resolution: {integrity: sha512-xceH2snhtb5M9liqDsmEw56le376mTZkEX/jEb/RxNFyegNul7eNslCXP9FDj/Lcu0X8KEyMceP2ntpaHrDEVA==}
+ 
+@@ -1669,6 +1741,9 @@ packages:
+     resolution: {integrity: sha512-vYt7UD1U9Wg6138shLtLOvdAu+8DsC/ilFtEVHcH+wydcSpNE20AfSOduf6MkRFahL5FY7X1oU7nKVZFtfq8Fg==}
+     engines: {node: '>=6'}
+ 
++  raf@3.4.1:
++    resolution: {integrity: sha512-Sq4CW4QhwOHE8ucn6J34MqtZCeWFP2aQSmrlroYgqAV1PjStIhJXxYuTgUIfkEk7zTLjmIjLmU5q+fbD1NnOJA==}
++
+   react-dom@19.2.6:
+     resolution: {integrity: sha512-0prMI+hvBbPjsWnxDLxlCGyM8PN6UuWjEUCYmZhO67xIV9Xasa/r/vDnq+Xyq4Lo27g8QSbO5YzARu0D1Sps3g==}
+     peerDependencies:
+@@ -1721,10 +1796,17 @@ packages:
+       react: ^16.0.0 || ^17.0.0 || ^18.0.0 || ^19.0.0
+       react-dom: ^16.0.0 || ^17.0.0 || ^18.0.0 || ^19.0.0
+ 
++  regenerator-runtime@0.13.11:
++    resolution: {integrity: sha512-kY1AZVr2Ra+t+piVaJ4gxaFaReZVH40AKNo7UCX6W+dEwBo/2oZJzqfuN1qLq1oL45o56cPaTXELwrTh8Fpggg==}
++
+   resolve-from@4.0.0:
+     resolution: {integrity: sha512-pb/MYmXstAkysRFx8piNI1tGFNQIFA3vkE3Gq4EuA1dF6gHp/+vgZqsCGJapvy8N3Q+4o7FwvquPJcnZ7RYy4g==}
+     engines: {node: '>=4'}
+ 
++  rgbcolor@1.0.1:
++    resolution: {integrity: sha512-9aZLIrhRaD97sgVhtJOW6ckOEh6/GnvQtdVNfdZ6s67+3/XwLS9lBcQYzEEhYVeUowN7pRzMLsyGhK2i/xvWbw==}
++    engines: {node: '>= 0.8.15'}
++
+   rollup@4.60.4:
+     resolution: {integrity: sha512-WHeFSbZYsPu3+bLoNRUuAO+wavNlocOPf3wSHTP7hcFKVnJeWsYlCDbr3mTS14FCizf9ccIxXA8sGL8zKeQN3g==}
+     engines: {node: '>=18.0.0', npm: '>=8.0.0'}
+@@ -1760,9 +1842,17 @@ packages:
+     resolution: {integrity: sha512-UXWMKhLOwVKb728IUtQPXxfYU+usdybtUrK/8uGE8CQMvrhOpwvzDBwj0QhSL7MQc7vIsISBG8VQ8+IDQxpfQA==}
+     engines: {node: '>=0.10.0'}
+ 
++  ssf@0.11.2:
++    resolution: {integrity: sha512-+idbmIXoYET47hH+d7dfm2epdOMUDjqcB4648sTZ+t2JwoyBFL/insLfB/racrDmsKB3diwsDA696pZMieAC5g==}
++    engines: {node: '>=0.8'}
++
+   stackback@0.0.2:
+     resolution: {integrity: sha512-1XMJE5fQo1jGH6Y/7ebnwPOBEkIEnT4QF32d5R1+VXdXveM0IBMJt8zfaxX1P3QhVwrYe+576+jkANtSS2mBbw==}
+ 
++  stackblur-canvas@2.7.0:
++    resolution: {integrity: sha512-yf7OENo23AGJhBriGx0QivY5JP6Y1HbrrDI6WLt6C5auYZXlQrheoY8hD4ibekFKz1HOfE48Ww8kMWMnJD/zcQ==}
++    engines: {node: '>=0.1.14'}
++
+   std-env@3.10.0:
+     resolution: {integrity: sha512-5GS12FdOZNliM5mAOxFRg7Ir0pWz8MdpYm6AY6VPkGpbA7ZzmbzNcBJQ0GPvvyWgcY7QAhCgf9Uy89I03faLkg==}
+ 
+@@ -1777,6 +1867,10 @@ packages:
+     resolution: {integrity: sha512-qpCAvRl9stuOHveKsn7HncJRvv501qIacKzQlO/+Lwxc9+0q2wLyv4Dfvt80/DPn2pqOBsJdDiogXGR9+OvwRw==}
+     engines: {node: '>=8'}
+ 
++  svg-pathdata@6.0.3:
++    resolution: {integrity: sha512-qsjeeq5YjBZ5eMdFuUa4ZosMLxgr5RZ+F+Y1OrDhuOCEInRMA3x74XdBtggJcj9kOeInz0WE+LgCPDkZFlBYJw==}
++    engines: {node: '>=12.0.0'}
++
+   tailwind-merge@3.7.0:
+     resolution: {integrity: sha512-XPPUyAc+cvspz3lHTcR/QgPfW2A0lv/xQNIjX3HGhLR+Nq2lHaLq5MtTesHn8GUr3W3DguT2KT5x3NVgRtYwmA==}
+ 
+@@ -1787,6 +1881,9 @@ packages:
+     resolution: {integrity: sha512-uxc/zpqFg6x7C8vOE7lh6Lbda8eEL9zmVm/PLeTPBRhh1xCgdWaQ+J1CUieGpIfm2HdtsUpRv+HshiasBMcc6A==}
+     engines: {node: '>=6'}
+ 
++  text-segmentation@1.0.3:
++    resolution: {integrity: sha512-iOiPUo/BGnZ6+54OsWxZidGCsdU8YbE4PSpdPinp7DeMtUJNJBoJ/ouUSTJjHkh1KntHaltHl/gDs2FC4i5+Nw==}
++
+   three@0.184.0:
+     resolution: {integrity: sha512-wtTRjG92pM5eUg/KuUnHsqSAlPM296brTOcLgMRqEeylYTh/CdtvKUvCyyCQTzFuStieWxvZb8mVTMvdPyUpxg==}
+ 
+@@ -1860,6 +1957,9 @@ packages:
+   uri-js@4.4.1:
+     resolution: {integrity: sha512-7rKUyy33Q1yc98pQ1DAmLtwX109F7TIfWlW1Ydo8Wl1ii1SeHieeh0HHfPeL2fMXK6z0s8ecKs9frCuLJvndBg==}
+ 
++  utrie@1.0.2:
++    resolution: {integrity: sha512-1MLa5ouZiOmQzUbjbu9VmjLzn1QLXBhwpUa7kdLUQK+KQ5KA9I1vk5U4YHe/X2Ch7PYnJfWuWT+VbuxbGwljhw==}
++
+   victory-vendor@36.9.2:
+     resolution: {integrity: sha512-PnpQQMuxlwYdocC8fIJqVXvkeViHYzotI+NJrCuav0ZYFoq912ZHBk3mCeuj+5/VpodOjPe1z0Fk2ihgzlXqjQ==}
+ 
+@@ -1954,13 +2054,26 @@ packages:
+     engines: {node: '>=8'}
+     hasBin: true
+ 
++  wmf@1.0.2:
++    resolution: {integrity: sha512-/p9K7bEh0Dj6WbXg4JG0xvLQmIadrner1bi45VMJTfnbVHsc7yIajZyoSoK60/dtVBs12Fm6WkUI5/3WAVsNMw==}
++    engines: {node: '>=0.8'}
++
+   word-wrap@1.2.5:
+     resolution: {integrity: sha512-BN22B5eaMMI9UMtjrGd5g5eCYPpCPDUy0FJXbYsaT5zYxjFOckS53SQDE3pWkVoWpHXVb3BrYcEN4Twa55B5cA==}
+     engines: {node: '>=0.10.0'}
+ 
++  word@0.3.0:
++    resolution: {integrity: sha512-OELeY0Q61OXpdUfTp+oweA/vtLVg5VDOXh+3he3PNzLGG/y0oylSOC1xRVj0+l4vQ3tj/bB1HVHv1ocXkQceFA==}
++    engines: {node: '>=0.8'}
++
+   wrappy@1.0.2:
+     resolution: {integrity: sha512-l4Sp/DRseor9wL6EvV2+TuQn63dMkPjZ/sp9XkghTEbV9KlPS1xUsZ3u7/IQO4wxtcFB4bgpQPRcR3QCvezPcQ==}
+ 
++  xlsx@0.18.5:
++    resolution: {integrity: sha512-dmg3LCjBPHZnQp5/F/+nnTa+miPJxUXB6vtk42YjBBKayDNagxGEeIdWApkYPOf3Z3pm3k62Knjzp7lMeTEtFQ==}
++    engines: {node: '>=0.8'}
++    hasBin: true
++
+   yallist@3.1.1:
+     resolution: {integrity: sha512-a4UGQaWPH59mOXUYnAG2ewncQS4i4F43Tv3JoAM+s2VDAmS9NsK8GpDMLrCHPksFT7h3K6TOoUNn2pb7RoXx4g==}
+ 
+@@ -2575,6 +2688,11 @@ snapshots:
+     dependencies:
+       undici-types: 6.21.0
+ 
++  '@types/pako@2.0.4': {}
++
++  '@types/raf@3.4.3':
++    optional: true
++
+   '@types/react-dom@19.2.3(@types/react@19.2.14)':
+     dependencies:
+       '@types/react': 19.2.14
+@@ -2594,6 +2712,9 @@ snapshots:
+       fflate: 0.8.3
+       meshoptimizer: 1.1.1
+ 
++  '@types/trusted-types@2.0.7':
++    optional: true
++
+   '@types/webxr@0.5.24': {}
+ 
+   '@typescript-eslint/eslint-plugin@8.59.3(@typescript-eslint/parser@8.59.3(eslint@9.39.4(jiti@2.7.0)(supports-color@7.2.0))(supports-color@7.2.0)(typescript@5.9.3))(eslint@9.39.4(jiti@2.7.0)(supports-color@7.2.0))(supports-color@7.2.0)(typescript@5.9.3)':
+@@ -2747,6 +2868,8 @@ snapshots:
+ 
+   acorn@8.16.0: {}
+ 
++  adler-32@1.3.1: {}
++
+   ajv@6.15.0:
+     dependencies:
+       fast-deep-equal: 3.1.3
+@@ -2766,6 +2889,9 @@ snapshots:
+ 
+   balanced-match@4.0.4: {}
+ 
++  base64-arraybuffer@1.0.2:
++    optional: true
++
+   baseline-browser-mapping@2.10.29: {}
+ 
+   brace-expansion@1.1.14:
+@@ -2795,6 +2921,23 @@ snapshots:
+ 
+   caniuse-lite@1.0.30001792: {}
+ 
++  canvg@3.0.11:
++    dependencies:
++      '@babel/runtime': 7.29.2
++      '@types/raf': 3.4.3
++      core-js: 3.51.0
++      raf: 3.4.1
++      regenerator-runtime: 0.13.11
++      rgbcolor: 1.0.1
++      stackblur-canvas: 2.7.0
++      svg-pathdata: 6.0.3
++    optional: true
++
++  cfb@1.2.2:
++    dependencies:
++      adler-32: 1.3.1
++      crc-32: 1.2.2
++
+   chai@5.3.3:
+     dependencies:
+       assertion-error: 2.0.1
+@@ -2814,6 +2957,8 @@ snapshots:
+ 
+   code-block-writer@13.0.3: {}
+ 
++  codepage@1.15.0: {}
++
+   color-convert@2.0.1:
+     dependencies:
+       color-name: 1.1.4
+@@ -2826,12 +2971,22 @@ snapshots:
+ 
+   cookie@1.1.1: {}
+ 
++  core-js@3.51.0:
++    optional: true
++
++  crc-32@1.2.2: {}
++
+   cross-spawn@7.0.6:
+     dependencies:
+       path-key: 3.1.1
+       shebang-command: 2.0.0
+       which: 2.0.2
+ 
++  css-line-break@2.1.0:
++    dependencies:
++      utrie: 1.0.2
++    optional: true
++
+   csstype@3.2.3: {}
+ 
+   d3-array@3.2.4:
+@@ -2891,6 +3046,11 @@ snapshots:
+       '@babel/runtime': 7.29.2
+       csstype: 3.2.3
+ 
++  dompurify@3.4.17:
++    optionalDependencies:
++      '@types/trusted-types': 2.0.7
++    optional: true
++
+   electron-to-chromium@1.5.355: {}
+ 
+   enhanced-resolve@5.21.3:
+@@ -3058,6 +3218,12 @@ snapshots:
+ 
+   fast-levenshtein@2.0.6: {}
+ 
++  fast-png@6.4.0:
++    dependencies:
++      '@types/pako': 2.0.4
++      iobuffer: 5.4.0
++      pako: 2.2.0
++
+   fdir@6.5.0(picomatch@4.0.4):
+     optionalDependencies:
+       picomatch: 4.0.4
+@@ -3080,6 +3246,8 @@ snapshots:
+ 
+   flatted@3.4.2: {}
+ 
++  frac@1.1.2: {}
++
+   framer-motion@12.38.0(react-dom@19.2.6(react@19.2.6))(react@19.2.6):
+     dependencies:
+       motion-dom: 12.38.0
+@@ -3122,6 +3290,12 @@ snapshots:
+ 
+   has-flag@4.0.0: {}
+ 
++  html2canvas@1.4.1:
++    dependencies:
++      css-line-break: 2.1.0
++      text-segmentation: 1.0.3
++    optional: true
++
+   ignore@5.3.2: {}
+ 
+   ignore@7.0.5: {}
+@@ -3142,6 +3316,8 @@ snapshots:
+ 
+   internmap@2.0.3: {}
+ 
++  iobuffer@5.4.0: {}
++
+   is-extglob@2.1.1: {}
+ 
+   is-glob@4.0.3:
+@@ -3170,6 +3346,17 @@ snapshots:
+ 
+   json5@2.2.3: {}
+ 
++  jspdf@4.2.1:
++    dependencies:
++      '@babel/runtime': 7.29.2
++      fast-png: 6.4.0
++      fflate: 0.8.3
++    optionalDependencies:
++      canvg: 3.0.11
++      core-js: 3.51.0
++      dompurify: 3.4.17
++      html2canvas: 1.4.1
++
+   jwt-decode@4.0.0: {}
+ 
+   keyv@4.5.4:
+@@ -3307,6 +3494,8 @@ snapshots:
+     dependencies:
+       p-limit: 3.1.0
+ 
++  pako@2.2.0: {}
++
+   parent-module@1.0.1:
+     dependencies:
+       callsites: 3.1.0
+@@ -3321,6 +3510,9 @@ snapshots:
+ 
+   pathval@2.0.1: {}
+ 
++  performance-now@2.1.0:
++    optional: true
++
+   picocolors@1.1.1: {}
+ 
+   picomatch@4.0.4: {}
+@@ -3341,6 +3533,11 @@ snapshots:
+ 
+   punycode@2.3.1: {}
+ 
++  raf@3.4.1:
++    dependencies:
++      performance-now: 2.1.0
++    optional: true
++
+   react-dom@19.2.6(react@19.2.6):
+     dependencies:
+       react: 19.2.6
+@@ -3396,8 +3593,14 @@ snapshots:
+       tiny-invariant: 1.3.3
+       victory-vendor: 36.9.2
+ 
++  regenerator-runtime@0.13.11:
++    optional: true
++
+   resolve-from@4.0.0: {}
+ 
++  rgbcolor@1.0.1:
++    optional: true
++
+   rollup@4.60.4:
+     dependencies:
+       '@types/estree': 1.0.8
+@@ -3447,8 +3650,15 @@ snapshots:
+ 
+   source-map-js@1.2.1: {}
+ 
++  ssf@0.11.2:
++    dependencies:
++      frac: 1.1.2
++
+   stackback@0.0.2: {}
+ 
++  stackblur-canvas@2.7.0:
++    optional: true
++
+   std-env@3.10.0: {}
+ 
+   strip-json-comments@3.1.1: {}
+@@ -3461,12 +3671,20 @@ snapshots:
+     dependencies:
+       has-flag: 4.0.0
+ 
++  svg-pathdata@6.0.3:
++    optional: true
++
+   tailwind-merge@3.7.0: {}
+ 
+   tailwindcss@4.3.0: {}
+ 
+   tapable@2.3.3: {}
+ 
++  text-segmentation@1.0.3:
++    dependencies:
++      utrie: 1.0.2
++    optional: true
++
+   three@0.184.0: {}
+ 
+   tiny-invariant@1.3.3: {}
+@@ -3532,6 +3750,11 @@ snapshots:
+     dependencies:
+       punycode: 2.3.1
+ 
++  utrie@1.0.2:
++    dependencies:
++      base64-arraybuffer: 1.0.2
++    optional: true
++
+   victory-vendor@36.9.2:
+     dependencies:
+       '@types/d3-array': 3.2.2
+@@ -3640,10 +3863,24 @@ snapshots:
+       siginfo: 2.0.0
+       stackback: 0.0.2
+ 
++  wmf@1.0.2: {}
++
+   word-wrap@1.2.5: {}
+ 
++  word@0.3.0: {}
++
+   wrappy@1.0.2: {}
+ 
++  xlsx@0.18.5:
++    dependencies:
++      adler-32: 1.3.1
++      cfb: 1.2.2
++      codepage: 1.15.0
++      crc-32: 1.2.2
++      ssf: 0.11.2
++      wmf: 1.0.2
++      word: 0.3.0
++
+   yallist@3.1.1: {}
+ 
+   yocto-queue@0.1.0: {}
+diff --git a/club-platform-castillo_country_club/frontend/src/shared/mocks/factories.ts b/club-platform-castillo_country_club/frontend/src/shared/mocks/factories.ts
+index ec33ec1..15c0760 100644
+--- a/club-platform-castillo_country_club/frontend/src/shared/mocks/factories.ts
++++ b/club-platform-castillo_country_club/frontend/src/shared/mocks/factories.ts
+@@ -14948,3 +14948,268 @@ export function createMockGetTodaySummary(
+     ],
+   } as unknown as import("@/features/guests/types").GuestTodaySummary;
+ }
++
++// ══════════════════════════════════════════════════════════════
++// B4 — dev mocks for legacy-keyed reads whose backend tools landed
++// in B3/B4 (finance.get_transactions/get_invoices, guests.* block,
++// facilities.get_facility, engagement survey reads, stress_test).
++// Mirrors the real tools' contracts so dev-without-backend renders
++// the same shapes as production.
++// ══════════════════════════════════════════════════════════════
++
++export function createMockFinanceTransactionsList(
++  params?: Record<string, unknown>,
++): import("@/features/finance/types").TransactionListResponse {
++  const page = (params?.page as number) || 1;
++  const pageSize = (params?.page_size as number) || 15;
++  const all: import("@/features/finance/types").Transaction[] = [
++    {
++      id: "inv-2026-081",
++      date: "2026-11-01",
++      description: "Cuota mensual noviembre — Familia Chen",
++      category: "membership",
++      category_label: "Membresía",
++      amount: 150_000,
++      type: "charge",
++      reference: "INV-2026-081",
++      status: "completed",
++    },
++    {
++      id: "pay-2026-112",
++      date: "2026-11-05",
++      description: "Pago transferencia — INV-2026-081",
++      category: "payment",
++      category_label: "Pago",
++      amount: 150_000,
++      type: "payment",
++      reference: "PAY-2026-112",
++      status: "completed",
++    },
++    {
++      id: "inv-2026-082",
++      date: "2026-11-08",
++      description: "Alquiler cancha tenis — 2 horas",
++      category: "facilities",
++      category_label: "Instalaciones",
++      amount: 24_000,
++      type: "charge",
++      reference: "INV-2026-082",
++      facility_name: "Canchas de Tenis",
++      status: "pending",
++    },
++    {
++      id: "pay-2026-118",
++      date: "2026-10-28",
++      description: "Pago SINPE — factura octubre",
++      category: "payment",
++      category_label: "Pago",
++      amount: 148_500,
++      type: "payment",
++      reference: "PAY-2026-118",
++      status: "completed",
++    },
++  ];
++  const total = all.length;
++  const start = (page - 1) * pageSize;
++  return {
++    transactions: all.slice(start, start + pageSize),
++    total,
++    page,
++    page_size: pageSize,
++    total_pages: Math.max(1, Math.ceil(total / pageSize)),
++  };
++}
++
++export function createMockFinanceInvoicesList(
++  _params?: Record<string, unknown>,
++): { invoices: import("@/features/finance/types").Invoice[]; total: number } {
++  const invoices: import("@/features/finance/types").Invoice[] = [
++    {
++      id: "inv-2026-081",
++      invoice_number: "INV-2026-081",
++      date: "2026-11-01",
++      due_date: "2026-11-15",
++      amount: 150_000,
++      paid_amount: 150_000,
++      balance: 0,
++      status: "paid",
++      items: [{ description: "Cuota mensual noviembre", quantity: 1, unit_price: 150_000, total: 150_000 }],
++    },
++    {
++      id: "inv-2026-082",
++      invoice_number: "INV-2026-082",
++      date: "2026-11-08",
++      due_date: "2026-11-22",
++      amount: 24_000,
++      paid_amount: 0,
++      balance: 24_000,
++      status: "pending",
++      items: [{ description: "Alquiler cancha tenis", quantity: 2, unit_price: 12_000, total: 24_000 }],
++    },
++    {
++      id: "inv-2026-079",
++      invoice_number: "INV-2026-079",
++      date: "2026-10-01",
++      due_date: "2026-10-15",
++      amount: 148_500,
++      paid_amount: 100_000,
++      balance: 48_500,
++      status: "partial",
++      items: [{ description: "Cuota mensual octubre", quantity: 1, unit_price: 148_500, total: 148_500 }],
++    },
++  ];
++  return { invoices, total: invoices.length };
++}
++
++export function createMockGetSurveyResults(
++  _params?: Record<string, unknown>,
++): Record<string, unknown> {
++  // SurveyResultsResponse-compatible payload (features/engagement/types).
++  return {
++    survey_id: "srv-2026-gala",
++    survey_name: "Encuesta Gala Anual 2026",
++    total_responses: 48,
++    completion_rate: 0.86,
++    avg_overall_score: 4.3,
++    avg_nps: 42,
++    nps_distribution: { promoters: 31, passives: 9, detractors: 8 },
++    question_summaries: [
++      { question_id: "q-1", question: "Calidad general del evento", type: "rating", avg_score: 4.5 },
++      { question_id: "q-2", question: "Organización y horarios", type: "rating", avg_score: 4.1 },
++      { question_id: "q-3", question: "Comida y bebida", type: "rating", avg_score: 3.9 },
++      { question_id: "q-4", question: "Recomendaría el evento", type: "nps", avg_score: 4.6 },
++    ],
++    sentiment_breakdown: {
++      positive: 36, positive_pct: 75,
++      neutral: 7, neutral_pct: 14.6,
++      negative: 5, negative_pct: 10.4,
++    },
++    ai_insights: [
++      {
++        type: "trend",
++        title: "Satisfacción en alza",
++        description: "La Gala Anual superó el promedio histórico de eventos sociales (4.3 vs 4.1).",
++        confidence: 0.88,
++      },
++    ],
++    recent_comments: [
++      { member: "Familia Chen", comment: "Excelente organización, la cena fue memorable.", submitted_at: "2026-10-28T21:40:00Z" },
++      { member: "Familia Mora", comment: "Los horarios fueron ajustados pero valió la pena.", submitted_at: "2026-10-28T20:05:00Z" },
++    ],
++  };
++}
++
++export function createMockGetActiveSurvey(
++  _params?: Record<string, unknown>,
++): Record<string, unknown> {
++  // SurveyTemplate-compatible payload.
++  return {
++    id: "standard-v1",
++    name: "Encuesta Estándar de Satisfacción",
++    description: "Cuestionario de 10 dimensiones aplicado tras cada evento.",
++    event_type: "general",
++    questions: Array.from({ length: 10 }, (_, i) => ({
++      id: `q-${i + 1}`,
++      order: i + 1,
++      type: "rating",
++      question: `Pregunta estándar ${i + 1} (instalaciones, comida, atención, ...)`,
++      options: ["1", "2", "3", "4", "5"],
++      required: true,
++      ai_suggested: i >= 8,
++    })),
++    is_active: true,
++    usage_count: 48,
++    avg_completion_rate: 0.92,
++  };
++}
++
++export function createMockGetFacility(
++  params?: Record<string, unknown>,
++): Record<string, unknown> {
++  // FacilityDetailData-compatible payload composed from repo reads (B3
++  // tool: facility_management.get_facility).
++  const facilityId = (params?.facilityId as string) || (params?.facility_id as string) || "fac-001";
++  return {
++    status: "success",
++    message: "🏟️ Piscina Principal",
++    facility: {
++      id: facilityId,
++      name: "Piscina Principal",
++      facility_type: "pool",
++      status: "operational",
++      location: "Zona norte",
++      capacity: 120,
++      description: "Piscina semiolímpica con área infantil.",
++      amenities: ["vestidores", "bar", "sombrillas"],
++      opening_time: "06:00",
++      closing_time: "22:00",
++    },
++    upcoming_reservations: [
++      { id: "res-301", family_name: "Familia Chen", date: "2026-11-12", time: "10:00", status: "confirmed" },
++      { id: "res-305", family_name: "Familia Solano", date: "2026-11-13", time: "16:00", status: "pending" },
++    ],
++    utilization_history: Array.from({ length: 7 }, (_, i) => ({
++      date: `2026-11-${String(i + 3).padStart(2, "0")}`,
++      utilization: 48 + ((i * 7) % 30),
++    })),
++    maintenance_log: [
++      { id: "mnt-101", maintenance_type: "cleaning", status: "completed", priority: "low", scheduled_date: "2026-11-02" },
++      { id: "mnt-104", maintenance_type: "repair", status: "in_progress", priority: "medium", scheduled_date: "2026-11-09" },
++    ],
++  };
++}
++
++export function createMockDesignReactivationCampaign(
++  params?: Record<string, unknown>,
++): import("@/features/engagement/types").CampaignListResponse {
++  // member_engagement.design_reactivation_campaign (HITL write in the
++  // backend) — the dev mock returns the list/action shape the page reads.
++  const action = (params?.action as string) || "list";
++  const campaigns: import("@/features/engagement/types").ReactivationCampaign[] = [
++    {
++      id: "rc-2026-01",
++      name: "Reactivación Otoño 2026",
++      description: "Contacto dirigido a familias con 90+ días sin asistencia.",
++      status: "active",
++      target_level: "dormant",
++      target_level_label: "Inactivas (90+ días)",
++      target_count: 42,
++      reached_count: 38,
++      responded_count: 12,
++      reactivated_count: 9,
++      response_rate: 0.32,
++      reactivation_rate: 0.24,
++      channel: "email",
++      channel_label: "Correo",
++      message_template: "¡Te extrañamos en el club! Esta semana, clase gratis.",
++      start_date: "2026-09-15",
++      end_date: "2026-11-15",
++      created_at: "2026-09-10T09:00:00Z",
++    },
++    {
++      id: "rc-2026-02",
++      name: "Winback Fiesta de Fin de Año",
++      description: "Invitación personal + beneficio por referido.",
++      status: "draft",
++      target_level: "at_risk",
++      target_level_label: "En riesgo (60-90 días)",
++      target_count: 25,
++      reached_count: 0,
++      responded_count: 0,
++      reactivated_count: 0,
++      response_rate: 0,
++      reactivation_rate: 0,
++      channel: "sms",
++      channel_label: "SMS",
++      message_template: "Reserva tu mesa: la fiesta del año te espera.",
++      start_date: "2026-12-01",
++      end_date: "2026-12-20",
++      created_at: "2026-11-05T15:30:00Z",
++    },
++  ];
++  if (action === "get" && params?.campaign_id) {
++    const found = campaigns.find((c) => c.id === params.campaign_id);
++    return { campaigns: found ? [found] : [], total: found ? 1 : 0 } as import("@/features/engagement/types").CampaignListResponse;
++  }
++  return { campaigns, total: campaigns.length } as import("@/features/engagement/types").CampaignListResponse;
++}
+diff --git a/club-platform-castillo_country_club/frontend/src/shared/mocks/mock-registry.ts b/club-platform-castillo_country_club/frontend/src/shared/mocks/mock-registry.ts
+index f56e8ec..a588a73 100644
+--- a/club-platform-castillo_country_club/frontend/src/shared/mocks/mock-registry.ts
++++ b/club-platform-castillo_country_club/frontend/src/shared/mocks/mock-registry.ts
+@@ -261,6 +261,14 @@ import {
+   createMockGetRiskMatrix,
+   createMockGetTodayGuests,
+   createMockGetTodaySummary,
++
++  // ── B4 (legacy-keyed dev mocks) ─────────────────────
++  createMockFinanceTransactionsList,
++  createMockFinanceInvoicesList,
++  createMockGetSurveyResults,
++  createMockGetActiveSurvey,
++  createMockGetFacility,
++  createMockDesignReactivationCampaign,
+ } from "./factories";
+ 
+ 
+@@ -332,10 +340,20 @@ export const MOCK_REGISTRY: Record<string, Record<string, MockFactory>> = {
+       createMockNarrativeGenerate(params),
+     finance_decision_simulate: (params) =>
+       createMockFinanceDecisionSimulate(params),
++
++    // ── B4: legacy reads (backend tools landed in B3 — the
++    //    useFamilyAccount callsite still uses these keys).
++    get_transactions: (params) => createMockFinanceTransactionsList(params),
++    get_invoices: (params) => createMockFinanceInvoicesList(params),
++    stress_test: (params) => createMockStressTest(params),
+   },
+ 
+   // ── Member Engagement ──
+   member_engagement: {
++    // B4: the real HITL tool exists (member_engagement_agent.py:171) —
++    // dev mock serves the page while no backend session is active.
++    design_reactivation_campaign: (params) =>
++      createMockDesignReactivationCampaign(params),
+     get_engagement_dashboard: () => createEngagementDashboard(),
+     get_engagement_insights: (params) => createMockGetEngagementInsights(params),
+     submit_feedback: (params) => createMockSubmitFeedback(params),
+@@ -541,6 +559,36 @@ export const MOCK_REGISTRY: Record<string, Record<string, MockFactory>> = {
+     approve_request: () => createApproveRequest(),
+     reject_request: () => createRejectRequest(),
+   },
++
++  // ── Engagement (B4) — legacy satisfaction reads; the real tools live
++  //    in the backend (satisfaction.survey_results / active_survey, B3).
++  engagement: {
++    get_survey_results: (params) => createMockGetSurveyResults(params),
++    get_active_survey: (params) => createMockGetActiveSurvey(params),
++  },
++
++  // ── Guests (B4) — legacy server name; canonical mocks live in
++  //    guest_management (the registry alias guests → guest_management
++  //    resolves at runtime; this block serves dev-without-backend).
++  guests: {
++    get_today_guests: (params) => createMockGetTodayGuests(params),
++    get_today_summary: (params) => createMockGetTodaySummary(params),
++    manage_trial_memberships: (params) =>
++      createMockTrialMembershipsResponse(params),
++  },
++
++  // ── Facilities (B4) — legacy reads; canonical mock entries live in
++  //    facility_management.
++  facilities: {
++    get_facility: (params) => createMockGetFacility(params),
++  },
++
++  // ── Families (B4) — mi-club landing reads; canonical entry is
++  //    family_profile.family_get_profile (the B3 adapter handles the
++  //    camelCase shape on the backend side).
++  families: {
++    get_family: (params) => createMockFamilyDetail(params),
++  },
+   
+   // ── Families — F29 Complete (16 tools) ──
+   // Server name aligned with backend: family_profile
+diff --git a/club-platform-castillo_country_club/scripts/verify-integration.ts b/club-platform-castillo_country_club/scripts/verify-integration.ts
+index 2045788..8a6fad7 100644
+--- a/club-platform-castillo_country_club/scripts/verify-integration.ts
++++ b/club-platform-castillo_country_club/scripts/verify-integration.ts
+@@ -524,6 +524,10 @@ const VI14_EQUIVALENCES: Record<string, string[]> = {
+ function vi14Snake(name: string): string {
+   return name
+     .replace(/([a-z0-9])([A-Z])/g, "$1_$2")
++    // acronym boundaries: MLIntelligence -> ML_Intelligence (the v1 regex
++    // left "mlintelligence" — no separator between consecutive capitals,
++    // so the MLIntelligenceAgent server never matched ml_intelligence.*).
++    .replace(/([A-Z]+)([A-Z][a-z])/g, "$1_$2")
+     .replace(/([A-Za-z])([0-9])/g, "$1_$2")
+     .toLowerCase();
+ }
+@@ -557,6 +561,7 @@ function extractBackendToolNames(pyFiles: string[]): Vi14BackendIndex {
+     /\bname[ \t]*:[ \t]*[A-Za-z_]\w*[ \t]*=[ \t]*["']([a-z][a-z0-9_]{3,50})["']/g,
+     /\b(?:ToolSpec|Tool)[ \t]*\([ \t]*["']([a-z][a-z0-9_]{3,50})["']/g,
+   ];
++
+   const DICT_KEY_RE = /^[ \t]*["']?([a-z][a-z0-9_]{5,60})["']?[ \t]*:/;
+   const LIST_ITEM_RE = /^[ \t]*["']?([a-z][a-z0-9_]{5,60})["']?[ \t]*,?[ \t]*$/;
+ 
+@@ -608,6 +613,15 @@ function extractBackendToolNames(pyFiles: string[]): Vi14BackendIndex {
+       }
+     }
+ 
++    // 1b) B4: positional @MCPTool("name", ...) declarations.
++    for (let i = 0; i < lines.length; i++) {
++      if (!/@MCPTool\(/.test(lines[i]!)) continue;
++      // inspect the declaration window for the first bare string argument
++      const window = lines.slice(i, i + 6).join("\n");
++      const sm = /@MCPTool\(\s*\n\s*["']([a-z][a-z0-9_]{3,50})["']/.exec(window);
++      if (sm) record(sm[1]!, "spec positional", i + 1);
++    }
++
+     // 2) docstring TOOLS: blocks
+     for (let i = 0; i < lines.length; i++) {
+       if (!TOOLS_DOC_RE.test(lines[i]!)) continue;
+@@ -756,7 +770,7 @@ function vi14ClassifyRef(
+   return { status: "deuda-real", real: null, evidence: ["no trace in specs, docstrings, methods, defs or mock"] };
+ }
+ 
+-export { extractBackendToolNames, vi14ClassifyRef, vi14RefCandidates };
++export { extractBackendToolNames, extractBackendCompatAliases, vi14ClassifyRef, vi14RefCandidates };
+ 
+ /** Custom properties defined at declaration position (line start). */
+ function extractDefinedTokens(cssFiles: string[]): Set<string> {
+@@ -783,7 +797,9 @@ function buildContext(root: string): ScanContext {
+   const pyFiles = backendScanned
+     ? walk(backendSrc, [".py"]).filter((f) => isBackendSource(f, backendSrc))
+     : [];
+-  const compatAliases = extractBackendCompatAliases(backendSrc);
++  const backendTools = extractBackendToolNames(pyFiles);
++  // B4: the compat map needs the backend index for the agent-rename pass.
++  const compatAliases = extractBackendCompatAliases(backendSrc, backendTools);
+ 
+   const routerContent = read(path.join(frontendSrc, "app", "router.tsx"));
+ 
+@@ -793,7 +809,6 @@ function buildContext(root: string): ScanContext {
+ 
+   const mcpQueries = collectMcpQueries(frontendSrc, tsFiles);
+   const extraToolRefs = collectExtraToolRefs(frontendSrc, tsFiles); // VI-12
+-  const backendTools = extractBackendToolNames(pyFiles);
+ 
+   const definedTokens = extractDefinedTokens(cssFiles);
+   const tokenSource: "css" | "legacy" = definedTokens.size > 0 ? "css" : "legacy";
+@@ -824,7 +839,10 @@ function buildContext(root: string): ScanContext {
+  * Sunset headers). This keeps the verifier in sync with the single source
+  * of truth instead of a hand-maintained equivalence table.
+  */
+-function extractBackendCompatAliases(backendSrc: string): Map<string, string> {
++function extractBackendCompatAliases(
++  backendSrc: string,
++  backend: Vi14BackendIndex,
++): Map<string, string> {
+   const out = new Map<string, string>();
+   const registryPath = path.join(backendSrc, "registry.py");
+   const content = read(registryPath);
+@@ -839,6 +857,28 @@ function extractBackendCompatAliases(backendSrc: string): Map<string, string> {
+     }
+   }
+ 
++  // B4: agent-level renames with NO tool rename (B2 pattern: the tool
++  // keeps its name under the canonical server). The parser only saw
++  // TOOL_ALIASES entries, so hitl.get_pending_approvals (tool exists in
++  // executive_dashboard under the SAME name) never got a compat key and
++  // the mock fallback fired first. Emit legacy→canonical keys for every
++  // agent rename; the classifier still requires the target tool to exist
++  // in the backend or the mocks, so dead renames stay dead.
++  for (const [legacyName, canonical] of Object.entries(agentRenames)) {
++    // The backend index keys servers by the agent CLASS snake name
++    // (EventOrchestratorAgent → "events"), while AGENT_ALIASES targets
++    // the agent_name ("event_orchestrator"). VI14_AGENT_SERVER_ALIASES
++    // maps agent_name → class-snake server; use it to find the index
++    // key that actually holds the canonical agent's tools.
++    const indexServer =
++      backend.byServer.has(canonical)
++        ? canonical
++        : VI14_AGENT_SERVER_ALIASES[canonical] ?? canonical;
++    const targetSet = backend.byServer.get(indexServer);
++    if (!targetSet) continue;
++    for (const t of targetSet) out.set(legacyName + "." + t, canonical + "." + t);
++  }
++
+   // TOOL_ALIASES: nested { canonical_agent: { legacy: target } } where
+   // target is "tool", ("agent", "tool") or AliasAdapter(target=(...)).
+   // The canonical agent lives in the OUTER dict key of each inner block,
+@@ -988,8 +1028,20 @@ function checkMcpCoverage(ctx: ScanContext): CheckOutcome {
+   const notes: string[] = [];
+   const invalid = new Map<string, { tool: string; occurrences: Array<[string, number]> }>();
+ 
++  // B4: a ref is ALSO covered when the backend registry alias resolves it
++  // to a canonical key that HAS a dev-mock (e.g. guests.get_today_guests →
++  // guest_management.get_today_guests, the B3 dev-mock block). Mirrors what
++  // the runtime dispatch does: mock layer keyed by canonical names.
++  const aliasCovered = (server: string, tool: string): string | null => {
++    const canonical = ctx.compatAliases.get(server + "." + tool);
++    if (!canonical) return null;
++    const [cs, ct] = canonical.split(".");
++    return ctx.registryKeys.has(cs + "::" + ct) ? canonical : null;
++  };
++
+   for (const q of ctx.mcpQueries) {
+     if (ctx.registryKeys.has(`${q.server}::${q.tool}`)) continue;
++    if (aliasCovered(q.server, q.tool)) continue;
+     const key = `${q.server}::${q.tool}`;
+     const entry = invalid.get(key) ?? { tool: q.tool, occurrences: [] };
+     entry.occurrences.push([q.file, q.line]);
+@@ -1008,6 +1060,9 @@ function checkMcpCoverage(ctx: ScanContext): CheckOutcome {
+ 
+   if (!ctx.registryFound) notes.push("mock-registry.ts was not found — every query counts as uncovered.");
+   notes.push("Tools outside the mock registry may still resolve via the backend fallback (see check 6).");
++  notes.push(
++    "B4: alias-aware — a ref also counts as covered when the backend registry alias (registry.py) maps it to a canonical key with a dev-mock (mock layer is canonical-keyed, like the runtime dispatch).",
++  );
+ 
+   const uncoveredRefs = [...invalid.values()].reduce((n, e) => n + e.occurrences.length, 0);
+   return outcome(
+@@ -1389,6 +1444,16 @@ function checkOrphanMocks(ctx: ScanContext): CheckOutcome {
+       .concat(ctx.extraToolRefs)
+       .map((q) => `${q.server}::${q.tool}`),
+   );
++  // B4: a legacy ref that the registry alias maps to this canonical mock
++  // key means the mock IS used (guests.get_today_guests consumes the
++  // guest_management.get_today_guests dev-mock).
++  for (const [legacyDotted, canonical] of ctx.compatAliases) {
++    const [ls, lt] = legacyDotted.split(".");
++    if (usedKeys.has(ls + "::" + lt)) {
++      const [cs, ct] = canonical.split(".");
++      usedKeys.add(cs + "::" + ct);
++    }
++  }
+   const orphansByServer = new Map<string, string[]>();
+   let orphanCount = 0;
+   for (const key of ctx.registryKeys) {
+@@ -1663,17 +1728,21 @@ function main(): void {
+   process.exitCode = exitCode;
+ }
+ 
+-try {
+-  main();
+-} catch (err) {
+-  if (err instanceof UsageError) {
+-    console.error(`verify-integration: ${err.message}`);
+-    console.error("Run with --help for usage.");
+-    process.exitCode = 3;
+-  } else {
+-    console.error(
+-      `verify-integration: internal error — ${err instanceof Error ? err.stack ?? err.message : String(err)}`,
+-    );
+-    process.exitCode = 3;
++// B4: guard behind VI14_NO_MAIN so the verifier is importable as a
++// library (extract* functions) without triggering the CLI run.
++if (process.env.VI14_NO_MAIN !== "1") {
++  try {
++    main();
++  } catch (err) {
++    if (err instanceof UsageError) {
++      console.error(`verify-integration: ${err.message}`);
++      console.error("Run with --help for usage.");
++      process.exitCode = 3;
++    } else {
++      console.error(
++        `verify-integration: internal error — ${err instanceof Error ? err.stack ?? err.message : String(err)}`,
++      );
++      process.exitCode = 3;
++    }
+   }
+ }
+-- 
+2.47.3
+

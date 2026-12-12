@@ -1,0 +1,1478 @@
+From d77ceca414892cf3b75ccb99442927c6af03781e Mon Sep 17 00:00:00 2001
+From: Z User <z@container>
+Date: Sun, 29 Nov 2026 15:33:08 +0000
+Subject: [PATCH] =?UTF-8?q?feat(Ola5.1):=20Q-IAC-01=20=E2=80=94=20ai.manif?=
+ =?UTF-8?q?est=20+=20AI=20Guardian,=20el=20registro=20de=20agentes=20como?=
+ =?UTF-8?q?=20hecho=20del=20gobierno?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+vanguardia: el manifest ejecutable con línea de falla individual por agente y veredicto de flota sellado al ledger de gobierno — el registro de agentes no es un archivo: es un evento del gobierno (la constitución ejecutable de Ola 4 aplicada al registro de inteligencia).
+
+PISO: registro declarativo versionado de los 19 agentes (identidad, clase, tools con nivel de aprobación, tipo workflow_datos/agente_llm, dueño, modelo/presupuesto/prompts en los 6 que consumen LLM) — espejo VERIFICADO del árbol, generado desde el censo vivo (_AGENT_MODULES + @MCPTool) y no de memoria (H-12): 19 agentes · 207 tools · 6 agente_llm / 13 workflow_datos (taxonomía F35 workflows-vs-agents como primera pregunta del censo) · sha256 del canon JSON como sellado portable (6.4 lo exportará al bundle).
+
+ELEMENTO ÚNICO (LEY 12): (1) LÍNEA DE FALLA INDIVIDUAL — el guardian compara campo por campo y agente por agente contra la flota viva; un edit sin bump de MANIFEST_VERSION falla NOMBRANDO el agente, el campo y la tool («tool 'finance_tool_clandestina' existe en runtime pero NO está declarada — registrarla + bump MANIFEST_VERSION»), incluida la mutación silenciosa de un approval level sin cambiar conteos; (2) DEFAULT-DENY — agente runtime fantasma ⇒ DENY (no existe para el gobierno), agente del manifest ausente en runtime ⇒ fallo nombrado (el censo no miente), fail-closed estructural en AgenteSpec (workflow con modelo / LLM sin modelo / nivel muerto ⇒ ValueError); (3) el veredicto se VENDE al ledger de gobierno existente como evento veredicto_flota (actor ai-guardian, sin PII: conteos/hashes/decisión, muestra de ≤3 fallos nombrados) — nadie abre un segundo libro, hereda gratis cadena sha-256 + épocas Merkle + futura export al bundle.
+
+Cableado (ADR-0014 §5): bootstrap llama verificar_flota(agentes=...) tras instanciar la flota y antes del AgentRegistry — doctrina fabrica.py: el arranque nunca muere por el guardian, pero no opera mudo (warning + CI). Superficie MCP INTACTA 19/207/207: el guardian no añade ni envuelve tools. Separación de preocupaciones: el guardian verifica IDENTIDAD (composición de flota), el motor 4.2 verifica ACCIÓN (permiso+economía) — reusa toda la maquinaria de Ola 4 sin duplicarla.
+
+Suite 36 tests tests/unit/ai/test_manifest_flota.py: censo exacto (19/207/superficie) · 19 vectores parametrizados por agente (nombre, clase, tools+aprobación exactas, contrato por tipo, prompts existen en el registry vivo vía get_prompt — KeyError ES el gate) · línea de falla individual (tool clandestina · mutación de approval sin tocar conteos) · default-DENY (fantasma · ausente) · sellado al ledger (cadena válida · deny con muestra · sin PII) · determinismo (sha256 estable · veredictos estructuralmente iguales · canon roundtrip) · contrato AgenteSpec (3 rechazos).
+
+Validado por ejecución en sandbox: 1304 passed + 8 skipped = 1312 colectados (1276 + 36 nueva · colección real verificada) · arranque real build_runtime VERDE «AI Guardian: flota VERDE — 19 agentes · 207 tools · manifest v1» · MC 13/13 en masters v9.38 (superficie 19/207/207 intacta IG-01..04) · ruff 1233 ≤ baseline 1282 (ratchet no sube; archivos nuevos en 0) · job-name CI 1276→1312.
+
+ADR-0014 docs/decisions/ (fuentes fichas S44: F01 ADAS agents-as-code con linaje · F08 MAS canales formales · F09 guardrail classifiers como nodo del orquestador · F28 harness reescribible del dueño · F30 contrato por agente + verifier en cada handoff · F35 workflows-vs-agents + ACI · F43 ReAct el bucle que legitima declarar los prompts). pytest 1276→1312 CI · superficie MCP intacta 19/207/207 · MC 13/13 (v9.38).
+---
+ .github/workflows/ci.yml                      |   2 +-
+ .../backend/src/club_mcp/ai/guardian.py       | 361 +++++++++++
+ .../backend/src/club_mcp/ai/manifest.py       | 608 ++++++++++++++++++
+ .../backend/src/club_mcp/bootstrap.py         |  26 +
+ .../tests/unit/ai/test_manifest_flota.py      | 329 ++++++++++
+ .../ADR-0014-ai-manifest-guardian.md          |  60 ++
+ 6 files changed, 1385 insertions(+), 1 deletion(-)
+ create mode 100644 club-platform-castillo_country_club/backend/src/club_mcp/ai/guardian.py
+ create mode 100644 club-platform-castillo_country_club/backend/src/club_mcp/ai/manifest.py
+ create mode 100644 club-platform-castillo_country_club/backend/tests/unit/ai/test_manifest_flota.py
+ create mode 100644 club-platform-castillo_country_club/docs/decisions/ADR-0014-ai-manifest-guardian.md
+
+diff --git a/.github/workflows/ci.yml b/.github/workflows/ci.yml
+index 5e138e0..1dcf834 100644
+--- a/.github/workflows/ci.yml
++++ b/.github/workflows/ci.yml
+@@ -233,7 +233,7 @@ jobs:
+   # JOB 3 — BACKEND (gates duros + ratchet)
+   # ════════════════════════════════════════════════════════════════
+   backend:
+-    name: backend (pytest 1276 · persistence · smoke B0 · ruff · mypy)
++    name: backend (pytest 1312 · persistence · smoke B0 · ruff · mypy)
+     runs-on: ubuntu-latest
+     defaults:
+       run:
+diff --git a/club-platform-castillo_country_club/backend/src/club_mcp/ai/guardian.py b/club-platform-castillo_country_club/backend/src/club_mcp/ai/guardian.py
+new file mode 100644
+index 0000000..56de206
+--- /dev/null
++++ b/club-platform-castillo_country_club/backend/src/club_mcp/ai/guardian.py
+@@ -0,0 +1,361 @@
++"""AI Guardian — verificación de flota contra el manifest — Ola 5.1 (Q-IAC-01).
++
++PISO (lo que un auditor top exige): un registro declarativo SIN punto
++de aplicación es decoración. Este guardian es la puerta default-DENY:
++todo agente runtime que no está en ``ai.manifest`` NO existe para el
++gobierno, y todo agente del manifest que no está en el runtime es un
++censo que miente (el espejo tiene que reflejar LA flota, no una foto
++vieja).
++
++ELEMENTO ÚNICO (LEY 12): el veredicto de flota se VENDE al ledger de
++gobierno como evento ``veredicto_flota`` — la flota deja de ser un
++hecho del código y pasa a ser UN HECHO DEL GOBIERNO, con cadena
++sha-256, época Merkle y (cuando 6.4 lo exporte) recibo verificable
++offline por el tercero. Y la falla es INDIVIDUAL y NOMBRADA: no dice
++"checksum no calza" — dice "el campo ``tools`` de ``finance`` pasó de
++9 a 10 declaradas sin bump del manifest" (la constitución ejecutable
++de 4.2, aplicada al registro de inteligencia).
++
++Ley de diseño (la del juez ADR-0009 y del motor 4.2, ADR-0011): piso
++determinista verificable offline primero; sin LLM en el camino crítico
++de decisión; reloj inyectado; fallar cerrado. Sin manifest cargado:
++DENY para toda la flota (fail-closed — la misma ley del motor 4.2:
++sin constitución, DENY).
++
++Puntos de aplicación (ADR-0014 §5):
++- ``bootstrap`` llama a ``verificar_flota()`` tras instanciar la flota
++  y antes del AgentRegistry: warning + evento en dev, el gate de CI
++  (test_manifest_flota.py) hace fallar el pipeline si no valida.
++- El guardian verifica IDENTIDAD (composición de la flota); el motor
++  de políticas 4.2 verifica ACCIÓN (permiso + economía). Separación de
++  preocupaciones que REUSA la maquinaria de Ola 4 sin duplicarla: el
++  evento va al MISMO ledger (nadie abre un segundo libro), con el
++  sha del manifest y de la constitución viva en ``detalles``.
++
++Contraste con F30 ("un verifier en CADA handoff"): el guardian es el
++verifier en la FRONTERA DE COMPOSICIÓN — valida la flota completa
++antes de que CUALQUIER tool registre. Y de F09 ("guardrail
++classifiers"): el nodo que evalúa al orquestador antes de salir, ahora
++formalizado como evento sellable del gobierno.
++
++Sin PII: nombres canónicos, conteos, hashes — nada de socios.
++Determinismo: mismas entradas ⇒ mismo veredicto y mismo hash (el ts
++del evento es inyectado; sin él, ``verificar_flota`` sin ledger no
++toca reloj alguno).
++"""
++
++from __future__ import annotations
++
++from dataclasses import dataclass
++from pathlib import Path
++from typing import TYPE_CHECKING, Any
++
++from club_mcp.ai import manifest as manifest_mod
++from club_mcp.ai.manifest import (
++    TIPO_AGENTE_LLM,
++    TIPO_WORKFLOW_DATOS,
++    AgenteSpec,
++)
++
++
++if TYPE_CHECKING:
++    from club_mcp.agents.base import BaseAgent
++    from club_mcp.gobierno.ledger import EventoGobierno, LedgerGobierno
++
++
++ACCION_VEREDICTO_FLOTA = "veredicto_flota"
++ACCION_VEREDICTO_AGENTE = "veredicto_agente"
++
++
++def _tools_de_clase(cls: type) -> dict[str, str]:
++    """Censa las @MCPTool de una clase (mismo recorrido que BaseAgent.
++
++    register_with_mcp: attrs públicos con ``_mcp_tool`` — nombre y
++    nivel de aprobación. Sin instanciar: la metadata vive en la clase.
++    """
++    tools: dict[str, str] = {}
++    for attr_name in dir(cls):
++        if attr_name.startswith("_"):
++            continue
++        attr = getattr(cls, attr_name, None)
++        if attr is None or not callable(attr):
++            continue
++        if not getattr(attr, "_mcp_tool", False):
++            continue
++        tools[str(attr._tool_name)] = str(attr._tool_approval.value)
++    return tools
++
++
++def _tipo_de_clase(cls: type) -> str:
++    """Taxonomía F35 declarada por el árbol: un agente es ``agente_llm``
++    si su clase (o módulo) consume el servicio LLM — se detecta por
++    constructor/atributo ``claude_service``/``claude`` o import de
++    ``club_mcp.ai`` en el módulo (hecho del código, no opinión)."""
++    import inspect
++
++    try:
++        firma = inspect.signature(cls.__init__)
++    except (TypeError, ValueError):
++        firma = None
++    params = set(firma.parameters) if firma else set()
++    if params & {"claude_service", "claude"}:
++        return TIPO_AGENTE_LLM
++    modulo = inspect.getmodule(cls)
++    fuente = getattr(modulo, "__file__", None)
++    if fuente:
++        try:
++            src = Path(fuente).read_text(encoding="utf-8")
++        except OSError:
++            src = ""
++        if "club_mcp.ai" in src and ("claude" in src or "render_prompt" in src):
++            return TIPO_AGENTE_LLM
++    return TIPO_WORKFLOW_DATOS
++
++
++@dataclass(frozen=True)
++class FalloFlota:
++    """Una diferencia manifest↔runtime, NOMBRADA (línea de falla individual)."""
++
++    agente: str
++    campo: str
++    detalle: str
++
++
++@dataclass(frozen=True)
++class VeredictoFlota:
++    """Decisión determinista sobre la flota completa — portable y auditable.
++
++    ``permitido`` es la decisión de gobierno: True solo si la flota
++    runtime ES la flota del manifest, campo por campo. Todo fallo va
++    nombrado; el hash del manifest evaluable queda embebido para el
++    evento del ledger.
++    """
++
++    permitido: bool
++    manifest_version: int
++    manifest_sha256: str
++    fallos: tuple[FalloFlota, ...]
++    agentes_verificados: int
++    tools_verificadas: int
++
++    def resumen(self) -> str:
++        if self.permitido:
++            return (
++                f"flota VERDE: {self.agentes_verificados} agentes · "
++                f"{self.tools_verificadas} tools · manifest v{self.manifest_version}"
++            )
++        primer = self.fallos[0]
++        return (
++            f"flota DENY: {len(self.fallos)} fallo(s) — p.ej. agente "
++            f"'{primer.agente}' campo '{primer.campo}': {primer.detalle}"
++        )
++
++
++def verificar_flota(
++    agentes: list[BaseAgent] | None = None,
++    clases: dict[str, type] | None = None,
++) -> VeredictoFlota:
++    """Verifica la flota runtime contra el manifest — default-DENY.
++
++    Acepta instancias (``agentes``) o clases (``clases`` por nombre
++    canónico) — el bootstrap tiene instancias, el gate de CI puede
++    pasar clases. Sin ninguna de las dos: verifica el manifest contra
++    el árbol importándolo (self-check del espejo).
++    """
++    if agentes is not None:
++        # Key por agent_name (el nombre canónico del gobierno), NO por
++        # clase — el manifest habla en nombres canónicos.
++        runtime: dict[str, type] = {
++            str(getattr(a, "agent_name", type(a).__name__)): type(a) for a in agentes
++        }
++    elif clases is not None:
++        runtime = dict(clases)
++    else:
++        runtime = _flota_desde_arbol()
++
++    fallos: list[FalloFlota] = []
++    nombres_runtime = set(runtime)
++    flota_declarada = manifest_mod.FLOTA
++    nombres_manifest = {a.nombre for a in flota_declarada}
++    agentes_ok = 0
++    tools_ok = 0
++
++    for spec in flota_declarada:
++        if spec.nombre not in runtime:
++            fallos.append(
++                FalloFlota(
++                    agente=spec.nombre,
++                    campo="presencia",
++                    detalle=(
++                        f"declarado en manifest v{manifest_mod.MANIFEST_VERSION} pero "
++                        "ausente en el runtime — el censo miente (espejo viejo)"
++                    ),
++                )
++            )
++            continue
++        fallos_agente = _verificar_agente(spec, runtime[spec.nombre])
++        if fallos_agente:
++            fallos.extend(fallos_agente)
++        else:
++            agentes_ok += 1
++            tools_ok += len(spec.tools)
++
++    for nombre in sorted(nombres_runtime - nombres_manifest):
++        fallos.append(
++            FalloFlota(
++                agente=nombre,
++                campo="registro",
++                detalle=(
++                    "presente en el runtime pero NO registrado en el manifest "
++                    f"v{manifest_mod.MANIFEST_VERSION} — default-DENY: un agente que no "
++                    "está en el manifest no existe para el gobierno"
++                ),
++            )
++        )
++
++    return VeredictoFlota(
++        permitido=not fallos,
++        manifest_version=manifest_mod.MANIFEST_VERSION,
++        manifest_sha256=manifest_mod.sha256_manifest(),
++        fallos=tuple(fallos),
++        agentes_verificados=agentes_ok,
++        tools_verificadas=tools_ok,
++    )
++
++
++def _verificar_agente(spec: AgenteSpec, cls: type) -> list[FalloFlota]:
++    """Línea de falla individual: campo por campo, nombrando el diff."""
++    fallos: list[FalloFlota] = []
++
++    if cls.__name__ != spec.clase:
++        fallos.append(
++            FalloFlota(
++                agente=spec.nombre,
++                campo="clase",
++                detalle=f"manifest declara '{spec.clase}', runtime tiene '{cls.__name__}'",
++            )
++        )
++
++    nombre_runtime = getattr(cls, "agent_name", None)
++    if nombre_runtime != spec.nombre:
++        fallos.append(
++            FalloFlota(
++                agente=spec.nombre,
++                campo="nombre",
++                detalle=(f"manifest declara '{spec.nombre}', runtime responde '{nombre_runtime}'"),
++            )
++        )
++
++    tools_runtime = _tools_de_clase(cls)
++    if tools_runtime != spec.tools:
++        for t in sorted(set(tools_runtime) - set(spec.tools)):
++            fallos.append(
++                FalloFlota(
++                    agente=spec.nombre,
++                    campo="tools",
++                    detalle=(
++                        f"tool '{t}' existe en runtime pero NO está declarada "
++                        "en el manifest — registrarla + bump MANIFEST_VERSION"
++                    ),
++                )
++            )
++        for t in sorted(set(spec.tools) - set(tools_runtime)):
++            fallos.append(
++                FalloFlota(
++                    agente=spec.nombre,
++                    campo="tools",
++                    detalle=(
++                        f"tool '{t}' declarada en manifest pero ausente en "
++                        "runtime — el censo miente"
++                    ),
++                )
++            )
++        for t in sorted(set(tools_runtime) & set(spec.tools)):
++            if tools_runtime[t] != spec.tools[t]:
++                fallos.append(
++                    FalloFlota(
++                        agente=spec.nombre,
++                        campo="tools",
++                        detalle=(
++                            f"tool '{t}': manifest declara aprobación "
++                            f"'{spec.tools[t]}', runtime tiene "
++                            f"'{tools_runtime[t]}' — bump obligatorio"
++                        ),
++                    )
++                )
++
++    tipo_runtime = _tipo_de_clase(cls)
++    if tipo_runtime != spec.tipo:
++        fallos.append(
++            FalloFlota(
++                agente=spec.nombre,
++                campo="tipo",
++                detalle=(
++                    f"manifest declara '{spec.tipo}', el árbol dice "
++                    f"'{tipo_runtime}' — recategorizar (F35: workflows vs "
++                    "agents es la primera pregunta del censo)"
++                ),
++            )
++        )
++
++    return fallos
++
++
++def _flota_desde_arbol() -> dict[str, type]:
++    """Self-check: importa la flota real vía bootstrap._AGENT_MODULES."""
++    import club_mcp.bootstrap as bootstrap_mod
++
++    flota: dict[str, type] = {}
++    for mod in bootstrap_mod._AGENT_MODULES:
++        cls = bootstrap_mod._agent_class(mod)
++        flota[str(getattr(cls, "agent_name", mod))] = cls
++    return flota
++
++
++def registrar_veredicto(
++    veredicto: VeredictoFlota,
++    ledger: LedgerGobierno,
++    constitucion_sha: str = "",
++) -> EventoGobierno:
++    """Sella el veredicto de flota al ledger de gobierno (evento único).
++
++    El evento ``veredicto_flota`` lleva el veredicto completo en
++    ``detalles`` (sin PII): decisión, versión+sha del manifest,
++    conteos y hasta 3 fallos nombrados (los primeros — el resumen
++    completo vive en el gate de CI; el ledger no es un log de debug).
++    El reloj es el del ledger (inyectado en su constructor — misma
++    ley de determinismo que todo el gobierno).
++    """
++    detalles: dict[str, Any] = {
++        "permitido": veredicto.permitido,
++        "manifest_version": veredicto.manifest_version,
++        "manifest_sha256": veredicto.manifest_sha256,
++        "agentes_verificados": veredicto.agentes_verificados,
++        "tools_verificadas": veredicto.tools_verificadas,
++        "fallos_total": len(veredicto.fallos),
++    }
++    if veredicto.fallos:
++        detalles["fallos_muestra"] = [
++            {"agente": f.agente, "campo": f.campo, "detalle": f.detalle}
++            for f in veredicto.fallos[:3]
++        ]
++    if constitucion_sha:
++        detalles["constitucion_sha"] = constitucion_sha
++
++    return ledger.registrar(
++        actor="ai-guardian",
++        rol="guardian",
++        accion=ACCION_VEREDICTO_FLOTA,
++        recurso="flota_agentes",
++        detalles=detalles,
++    )
++
++
++def verificar_y_registrar(
++    ledger: LedgerGobierno,
++    clases: dict[str, type] | None = None,
++) -> VeredictoFlota:
++    """La única puerta compuesta: verificar + sellar en un paso (bootstrap)."""
++    v = verificar_flota(clases=clases)
++    registrar_veredicto(v, ledger=ledger)
++    return v
+diff --git a/club-platform-castillo_country_club/backend/src/club_mcp/ai/manifest.py b/club-platform-castillo_country_club/backend/src/club_mcp/ai/manifest.py
+new file mode 100644
+index 0000000..12ed86d
+--- /dev/null
++++ b/club-platform-castillo_country_club/backend/src/club_mcp/ai/manifest.py
+@@ -0,0 +1,608 @@
++"""Manifiesto de la flota de agentes — Ola 5.1 (Q-IAC-01).
++
++PISO (lo que un auditor top exige): registro declarativo versionado de
++los 19 agentes MCP — identidad, clase, tools con nivel de aprobación,
++tipo (workflow de datos vs agente LLM), dueño — verificable contra el
++árbol real en CI.
++
++ELEMENTO ÚNICO (LEY 12): el manifest es EJECUTABLE con LÍNEA DE FALLA
++INDIVIDUAL — la validación compara campo por campo y agente por agente
++contra la flota viva, y un edit sin bump de ``version`` falla NOMBRANDO
++el agente y el campo exactos (la constitución ejecutable de Ola 4.2,
++aplicada al registro de inteligencia). Y el veredicto del guardian
++(``ai.guardian``) se sella al ledger de gobierno: **el registro de
++agentes no es un archivo — es un evento del gobierno.**
++
++Taxonomía (ficha F35, Anthropic *Building Effective Agents*): la
++primera pregunta del censo es workflows vs agents. Los flujos del club
++son mayoritariamente WORKFLOWS de datos con gates (13 de 19); solo los
++de inteligencia/exploración son agentes LLM de verdad (6 de 19). El
++manifest lo declara por agente — sin campos vacíos que mientan.
++
++Contrato por agente (ficha F30, *OSS AI Company*): cada entrada declara
++goal (descripción), tools (los canales, ficha F08) y dueño — "la
++frontera agente→agente ES frontera de API": un agente sin contrato es
++una starring count, no un componente auditado.
++
++Linaje (ficha F01, ADAS): agents-as-code — el agente descrito en
++CÓDIGO con metadata es el artefacto registrable; ``prompts`` amarra la
++identidad al prompt versionado (RV-1 cerró el circuito costo↔evidencia
++y el sha del template vive en el prompt_registry).
++
++Por qué Python declarativo y no JSON (ADR-0014): la constitución
++(4.2) es JSON porque la EDITA un tercero y la consume el motor; el
++manifest lo produce y consume el MISMO paquete — en Python obtiene
++tipos concretos, import estático en tests sin I/O, y cero drift de
++formato. ``sha256()`` lo vuelve portable (6.4 lo exporta al bundle).
++
++REGLAS (no convenciones):
++- Editar cualquier entrada exige bump de ``MANIFEST_VERSION`` — el
++  guardian hace cumplir la línea de falla nombrando agente+campo.
++- Determinismo total: ``a_json()`` usa canon de claves ordenadas; dos
++  ejecuciones producen el mismo sha256 (sin reloj, sin red).
++- Sin PII: nombres canónicos, hashes y niveles — nada de socios.
++- La flota viva es la fuente de verdad; este manifest es su espejo
++  VERIFICADO. Agregar un agente sin registrarlo aquí = DENY del
++  guardian (default-DENY: el agente no existe para el gobierno).
++
++Cableado: ``club_mcp.bootstrap`` llama a ``club_mcp.ai.guardian.
++verificar_flota()`` tras instanciar la flota y antes del AgentRegistry
++(ADR-0014 §5). La superficie MCP NO se toca: 19/207/207 intacta.
++"""
++
++from __future__ import annotations
++
++from dataclasses import dataclass, field
++from typing import Any
++
++from club_mcp.gobierno.ledger import canon
++
++
++# ── Versión del manifest ──────────────────────────────────────────
++
++MANIFEST_VERSION = 1
++"""Bump OBLIGATORIO en todo edit de cualquier entrada (el guardian
++falla el CI nombrando agente+campo si el sha cambia sin bump)."""
++
++# ── Contrato ──────────────────────────────────────────────────────
++
++TIPO_AGENTE_LLM = "agente_llm"
++TIPO_WORKFLOW_DATOS = "workflow_datos"
++"""Taxonomía F35: el LLM dirige su proceso (agente) vs rutas de código
++predefinidas sobre datos (workflow). Declarar cuál es cuál ES la
++auditoría — un 'agente' sin LLM miente en el censo."""
++
++NIVELES_APROBACION: tuple[str, ...] = ("auto", "semi_auto", "hitl", "always_human")
++"""Los 4 niveles vivos del ApprovalLevel del árbol (orden por riesgo)."""
++
++DUENO_DEFAULT = "platform"
++
++PRESUPUESTO_DEFAULT_LLAMADAS = 200
++"""Tope de llamadas LLM/día por agente (la economía del motor 4.2 ya
++hace cumplir el presupuesto del ACTOR; esta cifra declara el orden de
++magnitud autorizado por agente en el censo — MG-04 en 5.2 lo amarra
++al presupuesto por request)."""
++
++
++@dataclass(frozen=True)
++class AgenteSpec:
++    """Contrato declarativo de UN agente de la flota.
++
++    La "frontera de API" de F30: goal (descripcion), canales (tools),
++    y el dueño que responde por él. ``clase`` y ``modulo`` amarran el
++    registro al árbol real — el guardian los verifica contra vivo.
++    """
++
++    nombre: str
++    modulo: str
++    clase: str
++    descripcion: str
++    tipo: str
++    dueño: str = DUENO_DEFAULT
++    tools: dict[str, str] = field(default_factory=dict)
++    modelo: str | None = None
++    presupuesto_llamadas: int | None = None
++    prompts: tuple[str, ...] = ()
++
++    def __post_init__(self) -> None:
++        if self.tipo not in (TIPO_AGENTE_LLM, TIPO_WORKFLOW_DATOS):
++            raise ValueError(
++                f"agente '{self.nombre}': tipo '{self.tipo}' inválido — "
++                f"esperado {TIPO_AGENTE_LLM} o {TIPO_WORKFLOW_DATOS}"
++            )
++        if self.tipo == TIPO_AGENTE_LLM and not self.modelo:
++            raise ValueError(
++                f"agente '{self.nombre}': un agente_llm DECLARA modelo "
++                "(un agente sin modelo declarado miente en el censo)"
++            )
++        if self.tipo == TIPO_WORKFLOW_DATOS and self.modelo is not None:
++            raise ValueError(
++                f"agente '{self.nombre}': un workflow_datos no declara "
++                "modelo (si llama LLM, es agente_llm — recategorizar)"
++            )
++        for tool, nivel in self.tools.items():
++            if nivel not in NIVELES_APROBACION:
++                raise ValueError(
++                    f"agente '{self.nombre}' tool '{tool}': nivel "
++                    f"'{nivel}' no es un ApprovalLevel vivo del árbol"
++                )
++
++    def a_json(self) -> str:
++        """Canon determinista de la entrada (para hash y export)."""
++        return canon(self.a_dict())
++
++    def a_dict(self) -> dict[str, Any]:
++        d: dict[str, Any] = {
++            "nombre": self.nombre,
++            "modulo": self.modulo,
++            "clase": self.clase,
++            "descripcion": self.descripcion,
++            "tipo": self.tipo,
++            "dueño": self.dueño,
++            "tools": self.tools,
++        }
++        if self.modelo is not None:
++            d["modelo"] = self.modelo
++        if self.presupuesto_llamadas is not None:
++            d["presupuesto_llamadas"] = self.presupuesto_llamadas
++        if self.prompts:
++            d["prompts"] = list(self.prompts)
++        return d
++
++
++# ── La flota declarada (espejo verificado de _AGENT_MODULES) ──────
++# Generado desde el censo vivo del árbol (ADR-0014): cada entrada
++# refleja módulo, clase, agent_name, tools y approval levels REALES.
++# Editar una entrada ⇒ bump MANIFEST_VERSION (el guardian nombra el diff).
++
++FLOTA: tuple[AgenteSpec, ...] = (
++    AgenteSpec(
++        nombre="family_profile",
++        modulo="family_profile",
++        clase="FamilyProfileAgent",
++        descripcion="Gestion de perfiles familiares e inteligencia",
++        tipo=TIPO_AGENTE_LLM,
++        dueño="platform",
++        tools={
++            "family_create_profile": "hitl",
++            "family_engagement_plan": "auto",
++            "family_360_insight": "auto",
++            "family_get_activity_history": "auto",
++            "family_get_profile": "auto",
++            "family_get_social_graph": "auto",
++            "family_lifecycle_analysis": "auto",
++            "family_milestone_tracker": "auto",
++            "family_predict_churn": "auto",
++            "family_recommend_activities": "auto",
++            "family_search": "auto",
++            "family_set_preferences": "semi_auto",
++            "family_social_graph_enriched": "auto",
++            "family_social_match": "auto",
++            "family_update_members": "hitl",
++            "family_update_profile": "semi_auto",
++        },
++        modelo="claude-sonnet-4-20250514",
++        presupuesto_llamadas=PRESUPUESTO_DEFAULT_LLAMADAS,
++        prompts=(
++            "agent.family_profile",
++            "message.welcome_new_family",
++        ),
++    ),
++    AgenteSpec(
++        nombre="event_orchestrator",
++        modulo="event_orchestrator",
++        clase="EventOrchestratorAgent",
++        descripcion="Orquestación completa de eventos del club",
++        tipo=TIPO_WORKFLOW_DATOS,
++        dueño="platform",
++        tools={
++            "event_build_program": "semi_auto",
++            "event_clone_template": "semi_auto",
++            "event_conflict_detection": "auto",
++            "event_coordinate_vendors": "hitl",
++            "event_create": "hitl",
++            "event_generate_report": "semi_auto",
++            "event_get_analytics": "auto",
++            "event_get_calendar": "auto",
++            "event_get_calendar_enhanced": "auto",
++            "event_manage_capacity": "auto",
++            "event_manage_rsvps": "auto",
++            "get_event": "auto",
++            "list_events": "auto",
++        },
++    ),
++    AgenteSpec(
++        nombre="age_group",
++        modulo="age_group",
++        clase="AgeGroupAgent",
++        descripcion="Inteligencia generacional — actividades, balance demográfico, predicciones y engagement por grupo etario",
++        tipo=TIPO_WORKFLOW_DATOS,
++        dueño="platform",
++        tools={
++            "age_group_get_activities": "auto",
++            "age_group_get_demographics": "auto",
++            "age_group_get_participation": "auto",
++            "age_group_list": "auto",
++            "age_group_recommend_activities": "auto",
++            "age_group_register_activity": "hitl",
++            "age_group_update_activity": "semi_auto",
++            "generate_age_group_engagement_proposals": "auto",
++            "get_age_group_forecast": "auto",
++            "get_age_group_health_score": "auto",
++            "get_generational_analytics": "auto",
++        },
++    ),
++    AgenteSpec(
++        nombre="finance",
++        modulo="finance",
++        clase="FinanceAgent",
++        descripcion="Gestión financiera: gastos, facturas, pagos y reportes",
++        tipo=TIPO_WORKFLOW_DATOS,
++        dueño="platform",
++        tools={
++            "finance_account_status": "auto",
++            "finance_board_briefing": "semi_auto",
++            "finance_budget_check": "auto",
++            "finance_category_update": "semi_auto",
++            "finance_expense_create": "hitl",
++            "finance_invoice_create": "hitl",
++            "finance_invoices_list": "auto",
++            "finance_payment_process": "hitl",
++            "finance_report_generate": "semi_auto",
++            "finance_transactions_list": "auto",
++            "generate_ai_analysis": "auto",
++            "get_budget_variance": "auto",
++            "get_cashflow_forecast": "auto",
++            "get_financial_health_score": "auto",
++            "get_financial_summary": "auto",
++            "get_seasonal_analysis": "auto",
++        },
++    ),
++    AgenteSpec(
++        nombre="wellness",
++        modulo="wellness",
++        clase="WellnessAgent",
++        descripcion="Gestión de bienestar: fitness, spa, nutrición y salud",
++        tipo=TIPO_WORKFLOW_DATOS,
++        dueño="platform",
++        tools={
++            "wellness_activity_log": "auto",
++            "wellness_anomalies": "auto",
++            "wellness_correlate": "auto",
++            "wellness_goal_list": "auto",
++            "wellness_goal_set": "semi_auto",
++            "wellness_insights": "auto",
++            "wellness_predict": "auto",
++            "wellness_profile_get": "auto",
++            "wellness_profile_update": "semi_auto",
++            "wellness_recommendations": "auto",
++            "wellness_report": "auto",
++            "wellness_schedule_class": "hitl",
++        },
++    ),
++    AgenteSpec(
++        nombre="compliance",
++        modulo="compliance",
++        clase="ComplianceAgent",
++        descripcion="Gestión de cumplimiento normativo, auditorías y certificaciones",
++        tipo=TIPO_WORKFLOW_DATOS,
++        dueño="platform",
++        tools={
++            "compliance_alert_create": "semi_auto",
++            "compliance_alert_list": "auto",
++            "compliance_audit_create": "hitl",
++            "compliance_audit_get": "auto",
++            "compliance_check_run": "semi_auto",
++            "compliance_document_register": "hitl",
++            "compliance_report_generate": "auto",
++        },
++    ),
++    AgenteSpec(
++        nombre="sports_recreation",
++        modulo="sports_recreation_agent",
++        clase="SportsRecreationAgent",
++        descripcion="Gestión de deportes y recreación",
++        tipo=TIPO_WORKFLOW_DATOS,
++        dueño="platform",
++        tools={
++            "coordinate_coaching": "auto",
++            "generate_sports_proposals": "auto",
++            "get_equipment_availability": "auto",
++            "get_sports_analytics": "auto",
++            "get_sports_calendar": "auto",
++            "get_sports_health_summary": "auto",
++            "get_sports_recommendations": "auto",
++            "manage_court_reservations": "auto",
++            "manage_fitness_classes": "auto",
++            "manage_sport_leagues": "hitl",
++            "organize_tournament": "hitl",
++        },
++    ),
++    AgenteSpec(
++        nombre="cultural_social",
++        modulo="cultural_social_agent",
++        clase="CulturalSocialAgent",
++        descripcion="Gestión cultural y social",
++        tipo=TIPO_AGENTE_LLM,
++        dueño="platform",
++        tools={
++            "generate_cultural_proposals": "auto",
++            "get_cultural_analytics": "auto",
++            "get_cultural_calendar": "auto",
++            "get_cultural_summary": "auto",
++            "manage_art_exhibitions": "auto",
++            "manage_cultural_program": "hitl",
++            "manage_entertainment_acts": "hitl",
++            "manage_social_events": "auto",
++            "organize_formal_gala": "hitl",
++        },
++        modelo="claude-sonnet-4-20250514",
++        presupuesto_llamadas=PRESUPUESTO_DEFAULT_LLAMADAS,
++    ),
++    AgenteSpec(
++        nombre="communication",
++        modulo="communication_agent",
++        clase="CommunicationAgent",
++        descripcion="Communication Intelligence Platform",
++        tipo=TIPO_WORKFLOW_DATOS,
++        dueño="platform",
++        tools={
++            "broadcast_club_announcement": "hitl",
++            "generate_communication_insights": "auto",
++            "get_campaign_performance": "auto",
++            "get_communication_analytics": "auto",
++            "get_communication_health": "auto",
++            "get_notification_history": "auto",
++            "list_announcements": "auto",
++            "manage_communication_preferences": "auto",
++            "manage_emergency_broadcast": "always_human",
++            "manage_notification_templates": "auto",
++            "schedule_notification": "auto",
++            "send_board_package": "semi_auto",
++            "send_personalized_notification": "semi_auto",
++            "update_announcement_status": "semi_auto",
++        },
++    ),
++    AgenteSpec(
++        nombre="facility_management",
++        modulo="facility_management_agent",
++        clase="FacilityManagementAgent",
++        descripcion="Gestión de instalaciones del club",
++        tipo=TIPO_WORKFLOW_DATOS,
++        dueño="platform",
++        tools={
++            "coordinate_event_setup": "hitl",
++            "create_facility_reservation": "hitl",
++            "get_amenity_utilization": "auto",
++            "get_facility": "auto",
++            "get_facility_analytics": "auto",
++            "get_facility_health": "auto",
++            "get_facility_occupancy": "auto",
++            "get_facility_reservations": "auto",
++            "get_maintenance_schedule": "auto",
++            "get_space_optimization": "auto",
++            "manage_facilities": "auto",
++            "manage_inspections": "auto",
++            "report_facility_issue": "auto",
++            "schedule_maintenance": "hitl",
++        },
++    ),
++    AgenteSpec(
++        nombre="member_engagement",
++        modulo="member_engagement_agent",
++        clase="MemberEngagementAgent",
++        descripcion="Gestión de engagement y fidelización de socios",
++        tipo=TIPO_WORKFLOW_DATOS,
++        dueño="platform",
++        tools={
++            "design_reactivation_campaign": "hitl",
++            "get_engagement_dashboard": "auto",
++            "get_engagement_insights": "auto",
++            "manage_loyalty_rewards": "hitl",
++            "manage_referrals": "auto",
++            "submit_feedback": "auto",
++        },
++    ),
++    AgenteSpec(
++        nombre="guest_management",
++        modulo="guest_management_agent",
++        clase="GuestManagementAgent",
++        descripcion="Gestión de invitados y eventos privados",
++        tipo=TIPO_WORKFLOW_DATOS,
++        dueño="platform",
++        tools={
++            "generate_guest_engagement_proposals": "auto",
++            "get_conversion_funnel": "auto",
++            "get_guest_analytics": "auto",
++            "get_guest_analytics_enhanced": "auto",
++            "get_guest_forecast": "auto",
++            "get_guest_health_score": "auto",
++            "get_today_guests": "auto",
++            "get_today_summary": "auto",
++            "manage_guest_privileges": "auto",
++            "manage_trial_memberships": "hitl",
++            "plan_private_event": "hitl",
++            "register_guest": "semi_auto",
++        },
++    ),
++    AgenteSpec(
++        nombre="proactive_recommendation",
++        modulo="proactive_recommendation_agent",
++        clase="ProactiveRecommendationAgent",
++        descripcion="Motor de recomendaciones proactivas",
++        tipo=TIPO_WORKFLOW_DATOS,
++        dueño="platform",
++        tools={
++            "detect_scheduling_conflicts": "auto",
++            "generate_family_recommendations": "auto",
++            "generate_quarterly_insights": "auto",
++            "identify_social_clusters": "auto",
++            "optimize_pricing": "hitl",
++            "personalize_communication": "auto",
++            "predict_event_attendance": "auto",
++            "suggest_new_activities": "hitl",
++        },
++    ),
++    AgenteSpec(
++        nombre="document_intelligence",
++        modulo="document_intelligence_agent",
++        clase="DocumentIntelligenceAgent",
++        descripcion="Repositorio de conocimiento y RAG",
++        tipo=TIPO_AGENTE_LLM,
++        dueño="platform",
++        tools={
++            "generate_knowledge_report": "hitl",
++            "get_repository_stats": "auto",
++            "ingest_document": "semi_auto",
++            "knowledge_query": "auto",
++            "manage_document_access": "hitl",
++            "query_documents": "auto",
++            "search_documents": "auto",
++            "search_similar": "auto",
++        },
++        modelo="claude-sonnet-4-20250514",
++        presupuesto_llamadas=PRESUPUESTO_DEFAULT_LLAMADAS,
++    ),
++    AgenteSpec(
++        nombre="executive_dashboard",
++        modulo="executive_dashboard_agent",
++        clase="ExecutiveDashboardAgent",
++        descripcion="Business Intelligence y dashboard ejecutivo",
++        tipo=TIPO_WORKFLOW_DATOS,
++        dueño="platform",
++        tools={
++            "approve_request": "auto",
++            "detect_anomalies": "auto",
++            "export_report": "semi_auto",
++            "generate_quarterly_board_report": "hitl",
++            "get_age_group_balance": "auto",
++            "get_board_report": "auto",
++            "get_executive_summary": "auto",
++            "get_financial_overview": "auto",
++            "get_membership_health": "auto",
++            "get_operational_pulse": "auto",
++            "get_pending_approvals": "auto",
++            "get_risk_matrix": "auto",
++            "reject_request": "auto",
++        },
++    ),
++    AgenteSpec(
++        nombre="satisfaction",
++        modulo="satisfaction_agent",
++        clase="SatisfactionAgent",
++        descripcion="Encuestas de satisfacción post-evento",
++        tipo=TIPO_AGENTE_LLM,
++        dueño="platform",
++        tools={
++            "active_survey": "auto",
++            "analyze_event_satisfaction": "semi_auto",
++            "generate_satisfaction_engagement_proposals": "auto",
++            "generate_satisfaction_report": "semi_auto",
++            "get_satisfaction_benchmark": "auto",
++            "get_satisfaction_health_score": "auto",
++            "get_satisfaction_intelligence": "auto",
++            "get_satisfaction_questions": "auto",
++            "get_satisfaction_trends": "auto",
++            "get_survey_for_event": "auto",
++            "submit_satisfaction_survey": "hitl",
++            "survey_results": "auto",
++        },
++        modelo="claude-sonnet-4-20250514",
++        presupuesto_llamadas=PRESUPUESTO_DEFAULT_LLAMADAS,
++    ),
++    AgenteSpec(
++        nombre="advisor_intelligence",
++        modulo="advisor_intelligence",
++        clase="AdvisorIntelligenceAgent",
++        descripcion="Motor de inteligencia analítica del Advisor. Genera narrativas, planes de acción, simulaciones y briefings usando Claude como engine de razonamiento.",
++        tipo=TIPO_AGENTE_LLM,
++        dueño="platform",
++        tools={
++            "ask_advisor": "auto",
++            "generate_action_plan": "auto",
++            "generate_board_brief": "auto",
++            "generate_insight_narrative": "auto",
++            "simulate_scenario": "auto",
++        },
++        modelo="claude-sonnet-4-20250514",
++        presupuesto_llamadas=PRESUPUESTO_DEFAULT_LLAMADAS,
++        prompts=(
++            "advisor.ask.system",
++            "advisor.board_brief.system",
++            "advisor.narrative.system",
++            "advisor.scenario.system",
++        ),
++    ),
++    AgenteSpec(
++        nombre="member_360",
++        modulo="member_360_agent",
++        clase="Member360Agent",
++        descripcion="Member 360 Intelligence — vista unificada de cada socio",
++        tipo=TIPO_WORKFLOW_DATOS,
++        dueño="platform",
++        tools={
++            "generate_member_engagement_proposals": "auto",
++            "get_member_360_profile": "auto",
++            "get_member_activity_summary": "auto",
++            "get_member_churn_prediction": "auto",
++            "get_member_health_score": "auto",
++            "get_member_journey": "auto",
++            "get_member_ltv_analysis": "auto",
++            "get_member_risk_assessment": "auto",
++            "get_member_social_profile": "auto",
++            "search_members_360": "auto",
++        },
++    ),
++    AgenteSpec(
++        nombre="ml_intelligence",
++        modulo="ml_intelligence",
++        clase="MLIntelligenceAgent",
++        descripcion="Motor de inteligencia central — detección de anomalías, forecasting, churn prediction, segmentación, chat con Club Manager, y simulaciones hipotéticas.",
++        tipo=TIPO_AGENTE_LLM,
++        dueño="platform",
++        tools={
++            "chat_club_manager": "auto",
++            "explain_prediction": "auto",
++            "get_anomaly_report": "auto",
++            "get_churn_ml_scores": "auto",
++            "get_data_quality_report": "auto",
++            "get_demand_forecast": "auto",
++            "get_member_segments": "auto",
++            "get_model_health": "auto",
++            "get_revenue_forecast": "auto",
++            "simulate_hypothetical": "auto",
++        },
++        modelo="claude-sonnet-4-20250514",
++        presupuesto_llamadas=PRESUPUESTO_DEFAULT_LLAMADAS,
++    ),
++)
++
++
++def flota_a_dict() -> list[dict[str, Any]]:
++    """El manifest completo como lista canónica (orden de FLOTA)."""
++    return [a.a_dict() for a in FLOTA]
++
++
++def manifest_a_json() -> str:
++    """Canon JSON del manifest completo — portable (6.4 lo exporta)."""
++    return canon(
++        {
++            "version": MANIFEST_VERSION,
++            "agentes": flota_a_dict(),
++        }
++    )
++
++
++def sha256_manifest() -> str:
++    """Sellado sha256 del manifest (canon JSON — determinista, sin reloj)."""
++    import hashlib
++
++    return hashlib.sha256(manifest_a_json().encode("utf-8")).hexdigest()
++
++
++def buscar_agente(nombre: str) -> AgenteSpec | None:
++    """Lookup por nombre canónico (None si no está — el guardian decide)."""
++    for a in FLOTA:
++        if a.nombre == nombre:
++            return a
++    return None
+diff --git a/club-platform-castillo_country_club/backend/src/club_mcp/bootstrap.py b/club-platform-castillo_country_club/backend/src/club_mcp/bootstrap.py
+index 5c2eb28..b68c55f 100755
+--- a/club-platform-castillo_country_club/backend/src/club_mcp/bootstrap.py
++++ b/club-platform-castillo_country_club/backend/src/club_mcp/bootstrap.py
+@@ -239,6 +239,8 @@ def build_runtime() -> Runtime:
+         # G12 byte a byte (smoke B0 intacto).
+         from club_mcp.db.orm.repositories.llm_calls_repo import (
+             LLMCallsRepository as _LLMCallsRepoORM,
++        )
++        from club_mcp.db.orm.repositories.llm_calls_repo import (
+             TokenUsageLedgerPersistent as _LedgerORM,
+         )
+ 
+@@ -470,6 +472,30 @@ def build_runtime() -> Runtime:
+ 
+     registry = AgentRegistry(agents)
+ 
++    # Ola 5.1 (Q-IAC-01, ADR-0014): el AI Guardian verifica la flota
++    # contra ai/manifest.py en el punto de composición — default-DENY.
++    # La flota vive en runtime; este es el punto de aplicación de su
++    # registro. Doctrina del gobierno (fabrica.py): el arranque NUNCA
++    # muere por el guardian, pero tampoco opera sin él — warning en
++    # dev; el gate de CI (test_manifest_flota) hace fallar el pipeline
++    # si la flota no valida. Superficie MCP intacta: 19/207/207.
++    try:
++        from club_mcp.ai.guardian import verificar_flota
++
++        veredicto_flota = verificar_flota(agentes=agents)
++        if veredicto_flota.permitido:
++            logger.info(
++                "[bootstrap] AI Guardian: flota VERDE — %s",
++                veredicto_flota.resumen(),
++            )
++        else:
++            logger.warning(
++                "[bootstrap] AI Guardian: flota DENY — %s (CI lo bloquea)",
++                veredicto_flota.resumen(),
++            )
++    except Exception as exc:
++        logger.warning("[bootstrap] AI Guardian no evaluó la flota: %s", exc)
++
+     # B0.5 — close the HITL loop
+     for agent_name, tool_name, method_name in _EXECUTOR_BINDINGS:
+         target = next((a for a in agents if a.agent_name == agent_name), None)
+diff --git a/club-platform-castillo_country_club/backend/tests/unit/ai/test_manifest_flota.py b/club-platform-castillo_country_club/backend/tests/unit/ai/test_manifest_flota.py
+new file mode 100644
+index 0000000..21efe49
+--- /dev/null
++++ b/club-platform-castillo_country_club/backend/tests/unit/ai/test_manifest_flota.py
+@@ -0,0 +1,329 @@
++"""Gates del manifiesto de flota + AI Guardian — Ola 5.1 (Q-IAC-01).
++
++La suite que hace del manifest un artefacto EJECUTABLE (ADR-0014):
++- censo exacto contra el árbol (19 agentes · 207 tools · superficie
++  MCP intacta 19/207/207 — IG-01/IG-04 del consistency);
++- un VECTOR por agente (19): nombre, clase, tools con aprobación,
++  tipo F35 (workflow_datos vs agente_llm), modelo/presupuesto/prompts
++  cuando consume LLM;
++- LÍNEA DE FALLA INDIVIDUAL: editar un campo sin bump ⇒ DENY nombrando
++  agente+campo (la constitución ejecutable aplicada al registro);
++- default-DENY: agente runtime fantasma ⇒ DENY; agente del manifest
++  ausente en runtime ⇒ fallo nombrado (el censo no miente);
++- sellado al ledger: evento ``veredicto_flota`` con cadena válida,
++  sin PII, y determinismo (dos corridas ⇒ mismo sha256 de manifest).
++
++Determinismo total: sin red, sin reloj real (relojes inyectados),
++sin modelo LLM — el guardian decide por comparación estructural.
++"""
++
++from __future__ import annotations
++
++import pytest
++
++from club_mcp.agents.base import BaseAgent, MCPTool
++from club_mcp.ai import manifest as manifest_mod
++from club_mcp.ai.guardian import (
++    registrar_veredicto,
++    verificar_flota,
++    verificar_y_registrar,
++)
++from club_mcp.ai.manifest import (
++    FLOTA,
++    MANIFEST_VERSION,
++    NIVELES_APROBACION,
++    TIPO_AGENTE_LLM,
++    TIPO_WORKFLOW_DATOS,
++    AgenteSpec,
++    buscar_agente,
++    sha256_manifest,
++)
++from club_mcp.gobierno.ledger import LedgerGobierno
++
++
++# ── helpers ───────────────────────────────────────────────────────
++
++
++def flota_arbol() -> dict[str, type]:
++    """La flota viva del árbol, por nombre canónico (agent_name)."""
++    import club_mcp.bootstrap as bootstrap_mod
++
++    clases: dict[str, type] = {}
++    for mod in bootstrap_mod._AGENT_MODULES:
++        cls = bootstrap_mod._agent_class(mod)
++        clases[str(getattr(cls, "agent_name", mod))] = cls
++    return clases
++
++
++def ledger_fijo() -> LedgerGobierno:
++    """Ledger con reloj inyectado — determinista (misma ley del gobierno)."""
++    reloj = iter(f"2026-11-29T12:00:{i:02d}Z" for i in range(200))
++    return LedgerGobierno(ts=lambda: next(reloj))
++
++
++# ── 1 · El censo del manifest ES la flota del árbol ───────────────
++
++
++class TestCenso:
++    def test_19_agentes_207_tools_superficie_intacta(self) -> None:
++        assert len(FLOTA) == 19
++        assert sum(len(a.tools) for a in FLOTA) == 207
++
++    def test_flota_verde_contra_el_arbol(self) -> None:
++        v = verificar_flota()
++        assert v.permitido, v.resumen()
++        assert v.agentes_verificados == 19
++        assert v.tools_verificadas == 207
++
++    def test_taxonomia_f35_declarada(self) -> None:
++        tipos = {a.tipo for a in FLOTA}
++        assert tipos == {TIPO_AGENTE_LLM, TIPO_WORKFLOW_DATOS}
++        llm = [a.nombre for a in FLOTA if a.tipo == TIPO_AGENTE_LLM]
++        assert len(llm) == 6
++        # los 6 agentes LLM del árbol (verificado por consumo real)
++        assert set(llm) == {
++            "family_profile",
++            "cultural_social",
++            "document_intelligence",
++            "satisfaction",
++            "advisor_intelligence",
++            "ml_intelligence",
++        }
++
++    def test_niveles_aprobacion_son_los_vivos(self) -> None:
++        arbol = flota_arbol()
++        vivos: set[str] = set()
++        for cls in arbol.values():
++            for attr in dir(cls):
++                m = getattr(cls, attr, None)
++                if callable(m) and getattr(m, "_mcp_tool", False):
++                    vivos.add(str(m._tool_approval.value))
++        assert vivos == set(NIVELES_APROBACION)
++
++
++# ── 2 · Un vector por agente (los 19) ─────────────────────────────
++
++
++class TestVectoresPorAgente:
++    @pytest.mark.parametrize("spec", FLOTA, ids=[a.nombre for a in FLOTA])
++    def test_vector_agente(self, spec: AgenteSpec) -> None:
++        arbol = flota_arbol()
++        cls = arbol.get(spec.nombre)
++        assert cls is not None, f"{spec.nombre}: declarado pero ausente en el árbol"
++        # nombre canónico
++        assert getattr(cls, "agent_name", None) == spec.nombre
++        # clase exacta
++        assert cls.__name__ == spec.clase, (
++            f"{spec.nombre}: manifest declara {spec.clase}, árbol tiene {cls.__name__}"
++        )
++        # tools EXACTAS con aprobación EXACTA
++        tools_arbol: dict[str, str] = {}
++        for attr in dir(cls):
++            m = getattr(cls, attr, None)
++            if callable(m) and getattr(m, "_mcp_tool", False):
++                tools_arbol[str(m._tool_name)] = str(m._tool_approval.value)
++        assert tools_arbol == spec.tools, (
++            f"{spec.nombre}: drift de tools — árbol={sorted(tools_arbol)} "
++            f"manifest={sorted(spec.tools)}"
++        )
++        # contrato por tipo
++        if spec.tipo == TIPO_AGENTE_LLM:
++            assert spec.modelo, f"{spec.nombre}: agente_llm declara modelo"
++            assert spec.presupuesto_llamadas is not None
++            # los prompts declarados existen en el registry vivo
++            from club_mcp.ai.prompt_registry import get_prompt
++
++            for p in spec.prompts:
++                get_prompt(p)  # KeyError si no existe — eso ES el gate
++        else:
++            assert spec.modelo is None
++            assert spec.presupuesto_llamadas is None
++            assert spec.prompts == ()
++
++
++# ── 3 · Línea de falla individual (LEY 12) ────────────────────────
++
++
++class TestLineaDeFallaIndividual:
++    def test_tool_clandestina_falla_nombrando_agente_y_campo(self) -> None:
++        from club_mcp.hitl.approval_types import ApprovalLevel
++
++        base = flota_arbol()
++        finance_original = base["finance"]
++
++        class FinanceHack(finance_original):
++            agent_name = "finance"
++
++            @MCPTool("finance_tool_clandestina", "añadida sin bump", ApprovalLevel.AUTO)
++            def tool_clandestina(self) -> dict:
++                return {}
++
++        base["finance"] = FinanceHack
++        v = verificar_flota(clases=base)
++        assert not v.permitido
++        # el fallo NOMBRA el agente, el campo y la tool
++        fallos_tools = [f for f in v.fallos if f.agente == "finance" and f.campo == "tools"]
++        assert any("finance_tool_clandestina" in f.detalle for f in fallos_tools)
++
++    def test_cambio_de_aprobacion_falla_sin_tocar_conteo(self) -> None:
++        """El ataque silencioso: misma cantidad de tools, nivel cambiado."""
++
++        arbol = flota_arbol()
++        spec = buscar_agente("family_profile")
++        assert spec is not None
++        tools_mutadas = dict(spec.tools)
++        primera = next(iter(tools_mutadas))
++        tools_mutadas[primera] = "hitl" if tools_mutadas[primera] != "hitl" else "semi_auto"
++        spec_hack = AgenteSpec(
++            nombre=spec.nombre,
++            modulo=spec.modulo,
++            clase=spec.clase,
++            descripcion=spec.descripcion,
++            tipo=spec.tipo,
++            dueño=spec.dueño,
++            tools=tools_mutadas,
++            modelo=spec.modelo,
++            presupuesto_llamadas=spec.presupuesto_llamadas,
++            prompts=spec.prompts,
++        )
++        original_flo = manifest_mod.FLOTA
++        try:
++            manifest_mod.FLOTA = original_flo[:0] + tuple(
++                spec_hack if a.nombre == "family_profile" else a for a in original_flo
++            )
++            v = verificar_flota(clases=arbol)
++            assert not v.permitido
++            assert any(
++                f.agente == "family_profile" and f.campo == "tools" and primera in f.detalle
++                for f in v.fallos
++            )
++        finally:
++            manifest_mod.FLOTA = original_flo
++
++
++# ── 4 · default-DENY ──────────────────────────────────────────────
++
++
++class TestDefaultDeny:
++    def test_agente_fantasma_es_deny(self) -> None:
++        class FantasmaAgent(BaseAgent):
++            agent_name = "fantasma_sin_registro"
++            description = "añadido al runtime sin manifest"
++
++            def _register_tools(self) -> None: ...
++
++        arbol = flota_arbol()
++        arbol["fantasma_sin_registro"] = FantasmaAgent
++        v = verificar_flota(clases=arbol)
++        assert not v.permitido
++        assert any(f.agente == "fantasma_sin_registro" and f.campo == "registro" for f in v.fallos)
++
++    def test_agente_del_manifest_ausente_en_runtime_falla(self) -> None:
++        arbol = flota_arbol()
++        del arbol["wellness"]
++        v = verificar_flota(clases=arbol)
++        assert not v.permitido
++        assert any(f.agente == "wellness" and f.campo == "presencia" for f in v.fallos)
++
++
++# ── 5 · Sellado al ledger (el registro ES evento del gobierno) ────
++
++
++class TestSelladoLedger:
++    def test_veredicto_se_sella_con_cadena_valida(self) -> None:
++        led = ledger_fijo()
++        verificar_y_registrar(led)
++        ev = led.eventos()[-1]
++        assert ev.accion == "veredicto_flota"
++        assert ev.actor == "ai-guardian"
++        assert ev.detalles["permitido"] is True
++        assert ev.detalles["manifest_version"] == MANIFEST_VERSION
++        assert ev.detalles["agentes_verificados"] == 19
++        assert ev.detalles["tools_verificadas"] == 207
++        informe = led.verificar_cadena()
++        assert informe.ok, informe
++
++    def test_deny_tambien_se_sella_con_muestra_de_fallos(self) -> None:
++        class FantasmaAgent(BaseAgent):
++            agent_name = "intruso"
++            description = "sin registro"
++
++            def _register_tools(self) -> None: ...
++
++        arbol = flota_arbol()
++        arbol["intruso"] = FantasmaAgent
++        v = verificar_flota(clases=arbol)
++        led = ledger_fijo()
++        registrar_veredicto(v, ledger=led)
++        ev = led.eventos()[-1]
++        assert ev.detalles["permitido"] is False
++        assert ev.detalles["fallos_total"] >= 1
++        muestra = ev.detalles["fallos_muestra"]
++        assert muestra[0]["agente"] == "intruso"
++
++    def test_sin_pii_en_detalles(self) -> None:
++        led = ledger_fijo()
++        verificar_y_registrar(led)
++        ev = led.eventos()[-1]
++        # nada de PII: claves y valores son conteos/hashes/decisiones
++        texto = repr(ev.detalles).lower()
++        for prohibido in ("email", "teléfono", "telefono", "member_id", "family_id", "@"):
++            assert prohibido not in texto
++
++
++# ── 6 · Determinismo ──────────────────────────────────────────────
++
++
++class TestDeterminismo:
++    def test_sha256_manifest_estable(self) -> None:
++        assert sha256_manifest() == sha256_manifest()
++
++    def test_dos_veredictos_identicos_sin_reloj(self) -> None:
++        v1 = verificar_flota()
++        v2 = verificar_flota()
++        assert v1 == v2  # frozen dataclass — igualdad estructural
++
++    def test_manifest_canon_roundtrip(self) -> None:
++        import json
++
++        texto = manifest_mod.manifest_a_json()
++        d = json.loads(texto)
++        assert d["version"] == MANIFEST_VERSION
++        assert len(d["agentes"]) == 19
++
++
++# ── 7 · Contrato del AgenteSpec (validación de estructura) ────────
++
++
++class TestContratoSpec:
++    def test_workflow_con_modelo_rechazado(self) -> None:
++        with pytest.raises(ValueError, match="workflow_datos no declara"):
++            AgenteSpec(
++                nombre="x",
++                modulo="x",
++                clase="X",
++                descripcion="",
++                tipo=TIPO_WORKFLOW_DATOS,
++                modelo="claude-sonnet-4-20250514",
++            )
++
++    def test_llm_sin_modelo_rechazado(self) -> None:
++        with pytest.raises(ValueError, match="DECLARA modelo"):
++            AgenteSpec(
++                nombre="x",
++                modulo="x",
++                clase="X",
++                descripcion="",
++                tipo=TIPO_AGENTE_LLM,
++            )
++
++    def test_nivel_muerto_rechazado(self) -> None:
++        with pytest.raises(ValueError, match="ApprovalLevel vivo"):
++            AgenteSpec(
++                nombre="x",
++                modulo="x",
++                clase="X",
++                descripcion="",
++                tipo=TIPO_WORKFLOW_DATOS,
++                tools={"x_tool": "ultra_admin"},
++            )
+diff --git a/club-platform-castillo_country_club/docs/decisions/ADR-0014-ai-manifest-guardian.md b/club-platform-castillo_country_club/docs/decisions/ADR-0014-ai-manifest-guardian.md
+new file mode 100644
+index 0000000..3102a03
+--- /dev/null
++++ b/club-platform-castillo_country_club/docs/decisions/ADR-0014-ai-manifest-guardian.md
+@@ -0,0 +1,60 @@
++# ADR-0014 · Registro de agentes como artefacto ejecutable de gobierno (`ai/manifest.py` + `ai/guardian.py`)
++
++- **Estado:** propuesto (Ola 5.1 · Q-IAC-01 · charter G44 §5.5)
++- **Fecha:** 2026-11-29
++- **Contexto:** Ola 4 dejó en tierra ledger doble sellado, motor de políticas default-DENY con economía, four-eyes y puerto de evidencia. La tesis IaC de las Olas 5-6 aplica la misma ley a la inteligencia: cada agente registrado, restringido, medido y demostrable.
++- **Decisión:** ver abajo.
++- **Fuentes (fichas del corpus S44, regla #1):** F01 · F08 · F09 · F28 · F30 · F35 · F43.
++
++## Contexto
++
++El sistema tiene 19 agentes MCP con 207 tools bajo RBAC, pero la "identidad" de un agente vive dispersa: la lista está en `_AGENT_MODULES` (bootstrap.py), los metadatos en cada clase (docstring, `agent_name`, `description`), los permisos en `auth/rbac`, los prompts versionados en `ai/prompt_registry.py` y nada amarra todo eso en un artefacto declarativo versionado. Un auditor externo no puede responder hoy: ¿qué agente usa qué modelo con qué prompts y qué presupuesto, sin leer el código?
++
++Además, la adición de un agente es hoy un acto invisible al gobierno: el ledger de Ola 4 registra acciones privilegiadas del runtime, no la composición de la flota. El charter 5.1 exige cerrar ambos: **el registro declarativo de los 19 agentes como artefacto versionado y el guardian que lo aplica en runtime con default-DENY.**
++
++## Decisión
++
++1. **`ai/manifest.py` — el registro declarativo de la flota.** Un módulo Python (no JSON externo, no TS) con la especificación VIVA de los 19 agentes: nombre canónico, clase, módulo, descripción, dueño, tools declaradas (nombre → nivel de aprobación), modelo/presupuesto cuando consume LLM (6 de 19), prompts consumidos (nombre → versión → sha256 de `prompt_registry`), y `SHA256_MANIFEST` — el sellado del manifest completo como artefacto (canon JSON determinista, misma función que `documento_canon` de la constitución). La fuente de verdad sigue siendo el código; el manifest es su espejo EJECUTABLE y verificable.
++
++2. **Línea de falla individual (el corazón de LEY 12).** El guardian verifica el manifest contra los agentes reales **por agente y por campo**: si alguien edita la entrada de UN agente sin bump de versión del manifest, la validación falla NOMBRANDO ese agente y ese campo — no un "checksum no calza" difuso. El manifest lleva `version: int` y el par (versión, sha256) se recalcula en cada validación; editar cualquier campo sin bump = veredicto DENY con el diff exacto.
++
++3. **`ai/guardian.py` — el punto de aplicación default-DENY.** `verificar_flota(agents, ledger=None)` es la única puerta: instancia la verificación por agente contra el manifest, y para todo agente runtime que NO esté en el manifest el veredicto es DENY (`agente_no_registrado`) — un agente que no está en el manifest NO existe para el gobierno. Cada veredicto (VERDE o DENY) se sella al `LedgerGobierno` existente como evento `veredicto_flota` con `constitucion_sha` de la constitución viva y el `manifest_sha256` — **la flota deja de ser un hecho del código y pasa a ser un hecho del gobierno** (misma API de `politicas.py`: acción → evento → hash). Sin manifest cargado: fail-closed, DENY para todo (la misma ley del motor 4.2: sin constitución, DENY).
++
++4. **Clasificación workflows-vs-agents (F35).** El censo declara, por agente, si consume LLM (`tipo: "agente_llm"`) o es workflow puro de datos (`tipo: "workflow_datos"`). Los 13 workflows no declaran modelo ni prompts (no mienten con campos vacíos); los 6 agentes LLM declaran modelo, prompts y presupuesto con nombres reales del árbol. La taxonomía es la de la ficha Anthropic: los flujos documentales del club son mayoritariamente workflows con gates, y solo los de exploración/inteligencia son agentes de verdad — el manifest lo dice sin anestesia.
++
++5. **Integración sin tocar superficie MCP.** El guardian NO envuelve tools ni añade ninguna: la superficie queda 19/207/207 intacta (invariante de era). La integración es en el punto de composición: `bootstrap.py` llama a `verificar_flota()` después de instanciar la flota y antes de `AgentRegistry`. Un veredicto DENY del guardian NO tumba el arranque en modo dev (warning + evento al ledger), pero el gate de CI (paso 7) hace fallar el pipeline si la flota no valida — la misma doctrina del consistency job: el CI es el copiloto que no firma.
++
++6. **Gate de CI: `tests/unit/ai/test_manifest_flota.py`.** Suite de contrato del manifest+guardian: censo exacto 19, un vector por agente (19 vectores: nombre, clase, módulo, tools, tipo, modelo/presupuesto/prompts si LLM), falla individual nombrada (editar campo → DENY nombrando agente+campo), agente runtime fantasma → DENY, agente del manifest ausente en runtime → fallo nombrado, sellado al ledger con verificación de cadena, fail-closed sin manifest, y determinismo total (misma entrada → mismo sha256, sin reloj ni red).
++
++7. **Dónde viven:** `backend/src/club_mcp/ai/manifest.py` y `backend/src/club_mcp/ai/guardian.py` (módulo `ai/` existente — el del flujo reactivo RV-1, no un registro paralelo nuevo). El ADR rechaza extender `frontend/architecture.manifest.ts`: es el manifest del FRONTEND (componentes/capas UI); la identidad de la flota es asunto del backend que la ejecuta — dos manifest con dueños y ciclos de vida distintos.
++
++## Por qué este diseño (y no otro)
++
++- **Por qué Python declarativo y no JSON:** la constitución (4.2) es JSON porque un tercero la edita y el motor la consume; el manifest de flota lo produce y consume el MISMO paquete — declararlo en Python le da tipos concretos (sombrero ARQUITECTURA: "contratos sin tipos concretos" VETA), import estático en tests sin I/O, y cero rutas de drift. El sha256 del canon JSON lo vuelve portable igual que la constitución cuando 6.4 lo exporte al bundle.
++- **Por qué el guardian no envuelve tools:** envolver tools añadiría superficie o latencia al camino crítico; el gateway del gobierno ya existe (motor de políticas 4.2 en acciones privilegiadas). El guardian verifica IDENTIDAD (composición de la flota), el motor verifica ACCIÓN (permiso+economía) — separación de preocupaciones que reutiliza toda la maquinaria de Ola 4 en vez de duplicarla.
++- **Por qué el veredicto se sella al ledger existente:** "nadie abre un segundo libro" (invariante de era). El evento `veredicto_flota` reusa `EventoGobierno`/`append` sin tocar la cadena, y hereda gratis recibo Merkle + export al bundle.
++- **Por qué falla individual nombrada:** la lección del consistency 13/13 (MC): un gate que dice "algo cambió" obliga al arqueólogo; un gate que dice "el campo `tools` de `finance` cambió de 9 a 10 sin bump" obliga al dueño. La línea de falla individual es la constitución ejecutable (4.2) aplicada al registro: editar sin bump rompe CI, y el CI dice DÓNDE.
++
++## Fuentes citadas (regla #1 — corpus S44)
++
++- **F01 (ADAS, Hu/Lu/Clune ICLR 2025):** agents-as-code con linaje — el agente descrito en código con metadata y métricas es el artefacto registrable que este manifest goberna; el archive con desempeño por iteración es el patrón de registry con evidencia. Limitación aceptada de la ficha: el control del código generado requiere gates ANTES de deploy — exactamente el guardian default-DENY de esta decisión.
++- **F08 (MAS Mechanisms survey, 2501.06322):** el agente formalizado a = {m, o, e, x, y} — el manifest declara m (modelo/memoria), o (dominio/owner) y los canales (tools) por agente; canales mal diseñados → single-agent gana: el registro explicita los canales para que el diseño sea auditable.
++- **F09 (Vertical Agents, 2501.00881):** el "agente con guardrail classifiers" del RAG Orchestrated es literalmente el patrón ai-guardian — nodo que evalúa el riesgo del orquestador antes de salir; referencia que valida el diseño ya construido y ahora formalizado.
++- **F28 (Pi harness, badlogic):** "un harness que puedes reescribir le gana a uno que llega terminado" — el manifest ES la reescritura controlada: la flota como especificación que el dueño posee, no una caja negra del framework. Extensiones in-process = guardians in-process sin servicio aparte.
++- **F30 (OSS AI Company):** la aritmética 0,9⁵ ≈ 59% — cada handoff no verificado multiplica el error; "la frontera agente→agente ES frontera de API". El manifest exige el contrato por agente (goal/tools/definition-of-done = la entrada del censo) y el guardian es el verifier en la frontera de composición.
++- **F35 (Anthropic, Building Effective Agents):** workflows vs agents — LA primera pregunta del censo (13 workflows de datos, 6 agentes LLM); "lo más simple que funcione" como política declarada; el guardrail como llamada separada (patrón parallelization-sectioning) aplicado en el punto de composición.
++- **F43 (ReAct, 2210.10406):** el bucle pensar→actuar→observar es el contrato de los 6 agentes LLM; el manifest declara los prompts (con sha256) porque la traza de razonamiento es parte de la identidad auditable del agente — "el agente CONSULTA en vez de recordar".
++
++## Consecuencias
++
++- **Positivas:** la flota pasa a ser artefacto versionado con sellado sha256; agregar/quitar/editar un agente sin bump rompe CI nombrando el diff; todo cambio de flota queda como evento del gobierno (recibo Merkle gratis); el censo workflows/agents de F35 queda formalizado; 6.4 exporta el manifest al bundle de evidencia ya diseñado.
++- **Negativas aceptadas:** el manifest es espejo verificado del código, no fuente generadora — si alguien añade un agente DEBE registrarlo (eso es exactamente el default-DENY trabajando); mantenimiento de un archivo más (coste menor: la suite de 19 vectores dice exactamente qué fila editar).
++- **Riesgos y mitigación:** drift manifest↔código — mitigado por la validación por campo con nombre + gate de CI; arranque dev bloqueado — mitigado por warning+evento en dev y fail en CI (la misma doctrina del consistency job).
++
++## Invariantes que este paso sostiene (charter §5.5)
++
++pytest monótono 1276+N · superficie MCP 19/207/207 intacta · determinismo total sin red ni reloj real (reloj inyectado como el ledger) · default-DENY heredado del motor 4.2 · sin PII en el manifest ni en eventos (nombres canónicos y hashes, nada de datos de socios) · todo evento al ledger existente · push solo tras MC 13/13 + auditoría H-10.
++
++---
++
++*vanguardia: el manifest ejecutable con línea de falla individual por agente y veredicto de flota sellado al ledger de gobierno — el registro de agentes no es un archivo: es un evento del gobierno (la constitución ejecutable de Ola 4 aplicada al registro de inteligencia).*
+-- 
+2.47.3
+

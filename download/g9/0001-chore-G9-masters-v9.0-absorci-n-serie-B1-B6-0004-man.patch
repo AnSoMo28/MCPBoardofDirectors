@@ -1,0 +1,646 @@
+From a47405ce2ccfbd2ba4c80df965c9c1a9e596b798 Mon Sep 17 00:00:00 2001
+From: Z User <z@container>
+Date: Wed, 11 Nov 2026 20:13:19 +0000
+Subject: =?UTF-8?q?chore(G9-masters):=20v9.0=20=E2=80=94=20absorci=C3=B3n?=
+ =?UTF-8?q?=20serie=20B1-B6=20+=200004=20manifest=20re-sync?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+3 masters G8 (2026-11-08) no conocían 14 commits de B1-B6 (2026-11-10/11).
+G9 los re-sincroniza contra el árbol real @ 504b53d:
+
+- CHECKPOINT §0.3 Self-Audit G9 (#74-#82): BACKEND_REGISTRY stale
+  (196→207 re-AST), gate verify-build-css INVISIBLE a la capa
+  documental, VERSION_SYNC sin consumidores, smoke 23/23→39/39
+  runtime, VI v3.3.0, guardian v4.1.3, pytest 818/818, P0 cerrado
+- CHECKPOINT §3.7 NUEVO: serie B1-B6 completa (adapters/aliases,
+  raw buttons 635→0, VI-16/17, P0 utilities 118k→207k)
+- §14 re-escrito (gate B0 re-ejecutado VERDE en sandbox);
+  CHECKLIST §16.1 fila verify-build-css + §16.3 regenerada;
+  BASE §2.2/§6.1/§9 actualizados; §10 deprecation G8
+- manifest v3.8.0 (0004): §16 207 tools per-módulo @ 504b53d +
+  VERSION_SYNC {guardian 4.1.3, VI 3.3.0, verifyBuildCss 1.0.0}
+
+Verificación ejecutada: smoke_b0 VERDE 19/207/RBAC/HITL/401 (exit 0) ·
+validator PASS 9.89 · VI ALL CLEAR · tsc --noEmit 0 · tsc post-0004 0
+---
+ .../MASTER_BASE.md                            |  88 ++++++---
+ .../MASTER_CHECKLIST.md                       |  75 +++++---
+ .../MASTER_CHECKPOINT.md                      | 167 +++++++++++++++---
+ .../frontend/architecture.manifest.ts         |  30 ++--
+ 4 files changed, 282 insertions(+), 78 deletions(-)
+
+diff --git a/club-platform-castillo_country_club/MASTER_BASE.md b/club-platform-castillo_country_club/MASTER_BASE.md
+index 5331a64..887cd04 100644
+--- a/club-platform-castillo_country_club/MASTER_BASE.md
++++ b/club-platform-castillo_country_club/MASTER_BASE.md
+@@ -1,9 +1,9 @@
+ # MASTER_BASE.md — Session Startup & Work Protocol
+ ## Castillo Country Club · Intelligence Platform 2027
+ ### Level 6+ Agency · Apple/Xiaomi Production Grade
+-### Version: 8.0 · Generación G8 (sincronizada) · Date: 2026-11-08
+-### Source: G7 + Absorción P2-C3 completa (C1..C3h · gate B0 VERDE ·
+-###          backend MCP 19 agentes/196 tools) + Self-Audit G8 (#61-#73 → CHECKPOINT §0.3)
++### Version: 9.0 · Generación G9 (sincronizada) · Date: 2026-11-11
++### Source: G8 + Serie B1-B6 (504b53d: migración MCP real · 207 tools ·
++###          gate CSS post-build P0) + Self-Audit G9 (#74-#82 → CHECKPOINT §0.3)
+ 
+ ---
+ 
+@@ -81,6 +81,29 @@ CONTENIDO:
+ 
+ ---
+ 
++## CHANGELOG G9 (v8.0 → v9.0)
++
++```
++CONTEXTO: G8 quedó en 2026-11-08 (e15068e); el repo avanzó 14 commits
++hasta 2026-11-11 (504b53d): B1-B4 (migración MCP real + adapters/aliases),
++B5-B6 (frontend: raw buttons→primitives 635→0, VI v3.3.0, gate CSS P0).
++G9 absorbe esa historia y re-sincroniza masters + manifest (0004).
++
++ESTRUCTURA:
++- Sin cambios de protocolo (§4/§5/§9 intactos — regla G8: lo que
++  cambia es ESTADO y DATOS). Versionado sincronizado G9 = v9.0.
++
++CONTENIDO:
++- §6.1 tools/: manifest v3.8.0 (BACKEND_REGISTRY re-AST 207 tools),
++  guardian v4.1.3 (AG-29/30), VI v3.3.0 (VI-16/17), NEW gate
++  verify-build-css.ts v1.0.0 (post-build bundle probe — P0 0002/0003).
++- §2.2 Pilar 10: gate CSS registrado; precommit lo consume.
++- §9 paso 7: gates frontend actualizados (+verify:build-css tras build).
++- §10: masters G8 añadidos a fuentes deprecadas.
++```
++
++---
++
+ ## §0 SENIOR EXPERT IDENTITY & AUTHORITY
+ 
+ ```
+@@ -522,8 +545,13 @@ Implementado en (versiones reales G7):
+   - tools/architecture-guardian.ts v4.1.1 (26 checks X-series)
+   - tools/validate-shared-imports.ts v4.0.0 (AUDITED_REGISTRY
+     via manifest — ya no lista hardcodeada: el manifest es SSOT)
+-  - scripts/verify-integration.ts v3.0.0 (8 checks, --json CI)
+-  - architecture.manifest.ts v3.3.0 (SSOT del registro; BC-02 APPLIED — Lote 4 · REQUEST 1 AUDITED — Lote 5)
++  - scripts/verify-integration.ts v3.3.0 (8 checks · VI-16/VI-17)
++  - architecture.manifest.ts v3.8.0 (SSOT del registro · §16 BACKEND_REGISTRY re-AST 207 tools @ 504b53d)
++  - tools/verify-build-css.ts v1.0.0 (GATE POST-BUILD — sonda del
++    bundle dist/: utilities · familia font · piso · fugas — nació
++    del P0 0002/0003: source('.') perdió la capa de utilities
++    207k→118k sin que NINGÚN gate lo viera; hoy en pnpm
++    verify:build-css + precommit)
+ Pendiente:
+   - Expandir guardian 26 → 45+ checks (CHECKLIST §16)
+   - Pre-commit hook installation (package.json)
+@@ -780,7 +808,8 @@ I DON'T:
+   ✗ Invent values without provenance
+   ✗ Change backend API contracts SIN gate — el backend está bajo
+     auditoría P2-C3 desde 2026-10: todo cambio en src/club_mcp REQUIERE
+-    backend/scripts/smoke_b0.py VERDE (23/23) + pytest tests/unit 785/785
++    backend/scripts/smoke_b0.py VERDE (39/39 runtime · 207 tools) +
++    pytest tests/unit 818/818
+     (protocolo P2-C3: CHECKPOINT §3.6; SSOT backend: manifest §16)
+ ```
+ 
+@@ -961,7 +990,7 @@ backend/                          ← BAJO AUDITORÍA P2-C3 (gate B0 VERDE @
+ │                                   e15068e · G8 absorbe el estado real;
+ │                                   v7.0 decía "~123 files NO SE TOCA" = #65)
+ ├── src/club_mcp/                 ← 104 módulos .py (verificado G8)
+-│   ├── agents/                   ← 19 agentes MCP · 196 tools @MCPTool
++│   ├── agents/                   ← 19 agentes MCP · 207 tools @MCPTool
+ │   │                               (age_group_activity.py muerto → cola
+ │   │                               Q-MSC-01; v7.0 decía "22" = #69)
+ │   ├── ai/                       ← claude_service + prompts (sin retry/
+@@ -975,19 +1004,23 @@ backend/                          ← BAJO AUDITORÍA P2-C3 (gate B0 VERDE @
+ │   ├── models/                   ← 22 módulos de esquemas
+ │   ├── rag/                      ← RAG híbrido RRF + reranker (8 módulos)
+ │   └── server.py                 ← entry point MCP (adaptador delgado)
+-├── tests/unit/                   ← 27 archivos · 785 tests PASSED
+-└── scripts/smoke_b0.py           ← gate ejecutable B0 (23/23)
+-
+-frontend/tools/                   ← Automation (estado real G8)
+-├── architecture.manifest.ts      ← v3.4.0 — SSOT (27 entradas registro +
+-│                                   §16 BACKEND_REGISTRY: 19 agentes ·
+-│                                   196 tools · gate B0 · VERSION_SYNC con
+-│                                   validator 4.0.0 factual — M-04a #63)
+-├── architecture-guardian.ts      ← v4.1.1 — 26 checks X-series
+-│                                   (backend-aware checks → cola Q-GOV-01;
+-│                                   absorción de tool-data → Q-GOV-02)
++├── tests/unit/                   ← 26+3 archivos · 818 tests PASSED
++│                                   (808 def + 10 parametrizados —
++│                                   B2/B3/B4 agregaron 33)
++└── scripts/smoke_b0.py           ← gate ejecutable B0 (39/39 runtime · 207)
++
++frontend/tools/                   ← Automation (estado real G9)
++├── architecture.manifest.ts      ← v3.8.0 — SSOT (§16 BACKEND_REGISTRY
++│                                   re-AST: 19 agentes · 207 tools @
++│                                   504b53d · VERSION_SYNC con guardian
++│                                   4.1.3 / VI 3.3.0 / verifyBuildCss 1.0.0)
++├── architecture-guardian.ts      ← v4.1.3 — 26 checks X-series
++│                                   (AG-29 X-16 α/β/γ · AG-30 X-28
++│                                   token-boundary −109 FP)
+ ├── validate-shared-imports.ts    ← v4.0.0 — registry-driven (audit del
+ │                                   tool pendiente — #63 documentado)
++├── verify-build-css.ts           ← v1.0.0 — GATE POST-BUILD (B6-QA;
++│                                   P0 0002/0003 — ver Pilar 10)
+ └── (pendientes: css-audit, component-audit,
+     feature-integration-audit, pre-commit-pipeline)
+ 
+@@ -1135,9 +1168,14 @@ EN CADA NUEVA SESIÓN:
+ 
+ 6. REPETIR para cada archivo hasta completar la FASE
+ 
+-7. SI LA SESIÓN TOCA BACKEND (src/club_mcp o tests/unit):
++7. GATES FRONTEND POR SESIÓN CON BUILD: build (tsc -b && vite build)
++   → verify:build-css (sonda del bundle) → VI → vitest → guardian.
++   El precommit corre guardian + lint + type-check + verify:build-css.
++
++7b. SI LA SESIÓN TOCA BACKEND (src/club_mcp o tests/unit):
+    a) El gate es EJECUTABLE, no documental:
+-      backend/scripts/smoke_b0.py (23/23) · pytest tests/unit (785/785)
++      backend/scripts/smoke_b0.py (39/39 runtime · 207 tools) ·
++      pytest tests/unit (818/818)
+    b) La SSOT del estado backend es manifest §16 BACKEND_REGISTRY (v3.4.0)
+       + CHECKPOINT §15 (cola) — NO reportes .txt sueltos (#71)
+    c) El protocolo de auditoría §4 (checklists A-J) es FRONTEND; el
+@@ -1229,6 +1267,12 @@ Estado P2-C3 / gate B0          CHECKPOINT        §3.6 + §14 (G8)
+ ║  DEPRECATED SOURCES — Do NOT use these as reference                  ║
+ ╠══════════════════════════════════════════════════════════════════════╣
+ ║                                                                      ║
++║  ❌ Masters G8 (v8.0 · 2026-11-08):
++║     REASON (G9): congelados 3 días — no conocen la serie B1-B6
++║     (migración MCP real, 196→207 tools, VI v3.3.0, guardian v4.1.3,
++║     gate verify-build-css v1.0.0 ni el P0 0002/0003). VALID
++║     CONCEPTS: TODOS preservados en G9 (protocolos §4/§5/§9 intactos).
++║
+ ║  ❌ Masters G7 (v7.0 · 2026-08-12):                                  ║
+ ║     REASON (G8): congelados 3 meses — no conocen P2-C1..C3h, el      ║
+ ║     backend MCP (19 agentes · 196 tools), el gate B0 VERDE ni los    ║
+@@ -1268,7 +1312,7 @@ Estado P2-C3 / gate B0          CHECKPOINT        §3.6 + §14 (G8)
+ 
+ ---
+ 
+-END OF MASTER_BASE.md v8.0 · Generación G8 (sincronizada con
+-MASTER_CHECKPOINT.md v8.0 y MASTER_CHECKLIST.md v8.0)
++END OF MASTER_BASE.md v9.0 · Generación G9 (sincronizada con
++MASTER_CHECKPOINT.md v9.0 y MASTER_CHECKLIST.md v9.0)
+ 
+ 
+diff --git a/club-platform-castillo_country_club/MASTER_CHECKLIST.md b/club-platform-castillo_country_club/MASTER_CHECKLIST.md
+index 5cbd63e..88c7952 100644
+--- a/club-platform-castillo_country_club/MASTER_CHECKLIST.md
++++ b/club-platform-castillo_country_club/MASTER_CHECKLIST.md
+@@ -1,11 +1,12 @@
+ # MASTER_CHECKLIST.md — Validation Gates & Standards
+ ## Castillo Country Club · Intelligence Platform 2027
+ ### Level 6+ Agency · Apple/Xiaomi Production Grade
+-### Version: 8.0 · Generación G8 (sincronizada) · 180 checks · ZERO tolerance
+-### Updates: G8 — §16.1/§16.3 regenerados al estado real del repo
+-###          (manifest v3.4.0 · VI v3.2.0 restaurado · gates backend
+-###          agregados); checks A-J intactos (180 — el estándar no
+-###          cambia, cambia la evidencia)
++### Version: 9.0 · Generación G9 (sincronizada) · 180 checks · ZERO tolerance
++### Updates: G9 — §16.1/§16.3 regenerados al estado real del repo
++###          (504b53d: manifest v3.8.0 · VI v3.3.0 · guardian 4.1.3 ·
++###          NEW verify-build-css v1.0.0 · smoke 207 · pytest 818);
++###          checks A-J intactos (180 — el estándar no cambia,
++###          cambia la evidencia)
+ 
+ ---
+ 
+@@ -70,6 +71,21 @@ CONTENIDO:
+ 
+ ---
+ 
++## CHANGELOG G9 (v8.0 → v9.0)
++
++```
++- Los 180 checks A-J NO cambian (estándar estable). §16 cambia:
++  manifest v3.8.0 (0004) · VI v3.3.0 · guardian v4.1.3 · NEW
++  verify-build-css.ts v1.0.0 (gate post-build — B6-QA; P0 0002→0003:
++  utilities 118k→207k; cableado a pnpm run verify:build-css +
++  precommit) · smoke 39/39 runtime (19 agentes · 207 tools · B2/B3/B4
++  compat) · pytest 818/818.
++- §16.1: fila nueva verify-build-css.ts; smoke actualizado; §16.3
++  regenerada (matemática verificada).
++```
++
++---
++
+ ## §1 — Checklist A — TypeScript Quality (18 checks)
+ 
+ ```
+@@ -838,7 +854,7 @@ Action Timeline            AdvisorReactionCard             ✅ Exists
+ ```
+ SCRIPT                          COBERTURA               ESTADO REAL
+ ──────────────────────────────  ──────────────────────  ──────────────────
+-architecture-guardian.ts        A,B,C,F,H,I subsets     ✅ v4.1.1 · 26 checks
++architecture-guardian.ts        A,B,C,F,H,I subsets     ✅ v4.1.3 · 26 checks
+                                 (X-01..X-28,            (expandir → 45+;
+                                  sin X-11/X-24)          digest producción:
+                                                         1.151 files,
+@@ -850,13 +866,24 @@ validate-shared-imports.ts      J + I (registry)        ✅ v4.0.0 (versión
+                                                         audit del tool
+                                                         pendiente, #63; no
+                                                         es claim de audit)
+-verify-integration.ts           F (integración)         ✅ v3.2.0 · 8 checks
++verify-integration.ts           F (integración)         ✅ v3.3.0 · 8 checks
+                                                         (router/mcp/tokens/
+                                                         buttons/gates/tools/
+                                                         routes/mocks) + --json
+-                                                        · VI-12 restaurado
+-                                                        G8 (#62: 290afa4
+-                                                        borró f11d8e7)
++                                                        · VI-16 comment masker
++                                                        · VI-17 definition
++                                                        sites (B6)
++verify-build-css.ts             B (output)              ✅ v1.0.0 — GATE
++                                                        POST-BUILD (B6-QA):
++                                                        sonda del bundle dist/
++                                                        (utilities · familia
++                                                        font · piso · fugas);
++                                                        nació del P0 0002/0003
++                                                        (utilities 207k→118k
++                                                        invisible a gates de
++                                                        INPUT); cableado:
++                                                        pnpm verify:build-css
++                                                        + precommit
+ css-audit.ts                    B (35)                  ⬜ TO CREATE — harness
+                                                         Python probado en
+                                                         scripts/css-audit/
+@@ -866,11 +893,14 @@ feature-integration-audit.ts    D (4) + E (5) + G (3)   ⬜ TO CREATE
+ pre-commit-pipeline.ts          orchestrator            ⬜ TO CREATE
+ 
+ ═══ GATES BACKEND (P2-C3 · track separada del estándar A-J) ═══
+-backend/scripts/smoke_b0.py     composición+registro+   ✅ 23/23 VERDE
+-                                resolve+RBAC+HITL+      (e15068e; gate
+-                                FastAPI+HTTP            ejecutable B0)
+-backend pytest tests/unit       unit backend            ✅ 785/785
+-                                                        (py3.12 + 3.14.4)
++backend/scripts/smoke_b0.py     composición+registro+   ✅ 39/39 runtime VERDE
++                                resolve+RBAC+HITL+      (504b53d; re-ejecutado
++                                FastAPI+HTTP            G9 sandbox: 19 agentes
++                                                        · 207 tools · RBAC
++                                                        207/207)
++backend pytest tests/unit       unit backend            ✅ 818/818
++                                                        (py3.12 + 3.14.4;
++                                                        808 def + 10 param)
+ backend ruff + mypy strict      estilo/tipos backend    ✅ config en
+                                                         pyproject (manual —
+                                                         sin CI → Q-CI-01)
+@@ -944,12 +974,13 @@ OVERALL completados            9.33           (1×9.7+23×9.3+7×9.31+11×9.37)/
+ Archivos feature/shared compl. 65             1+46+7+11 = 65 ✓
+ Pending review                 14 físicos     2 (EventCalendar) + 12 (7 shared/) ✓
+ AUDITED_REGISTRY               27 entradas    15+4+7+1 = 27 ✓ (manifest §8)
+-Checks guardian                26             X-01..X-28 sin X-11/X-24 ✓
+-Checks verify-integration      8              8 ids verificados ✓ (VI v3.2.0 G8)
+-Manifest version               3.4.0          §16 BACKEND_REGISTRY G8 (BACKEND_REGISTRY.agents.length = 19) ✓
++Checks guardian                26             X-01..X-28 sin X-11/X-24 ✓ (v4.1.3)
++Checks verify-integration      8              8 ids verificados ✓ (VI v3.3.0 G9 · VI-16/17)
++Manifest version               3.8.0          §16 re-AST 207 tools @ 504b53d (G9-0004) ✓
+ Backend agentes                19              bootstrap._AGENT_MODULES por AST (G8) = smoke_b0 ✓
+-Backend tools                  196              @MCPTool AST por archivo (G8) = registry.total_tools ✓
+-Backend tests unit             785            pytest tests/unit PASSED (py3.12+3.14.4) ✓
++Backend tools                  207              @MCPTool AST per-módulo (G9) = registry.total_tools = smoke ✓
++Backend tests unit             818            pytest tests/unit PASSED (py3.12+3.14.4) ✓ (+12 B4)
++Gate post-build CSS            1              verify-build-css v1.0.0 (B6-QA · P0) — en precommit ✓
+ Frontend files                 1163          find G8 (digest G7 = 1.151 — delta post-C3g) ✓
+ ```
+ 
+@@ -994,6 +1025,6 @@ Frontend files                 1163          find G8 (digest G7 = 1.151 — delt
+ 
+ ---
+ 
+-END OF MASTER_CHECKLIST.md v8.0 · Generación G8 (sincronizada con
+-MASTER_BASE.md v8.0 y MASTER_CHECKPOINT.md v8.0)
++END OF MASTER_CHECKLIST.md v9.0 · Generación G9 (sincronizada con
++MASTER_BASE.md v9.0 y MASTER_CHECKPOINT.md v9.0)
+ 
+diff --git a/club-platform-castillo_country_club/MASTER_CHECKPOINT.md b/club-platform-castillo_country_club/MASTER_CHECKPOINT.md
+index 262c0d8..7115248 100644
+--- a/club-platform-castillo_country_club/MASTER_CHECKPOINT.md
++++ b/club-platform-castillo_country_club/MASTER_CHECKPOINT.md
+@@ -1,11 +1,10 @@
+ # MASTER_CHECKPOINT.md — Project State & Execution Plan
+ ## Castillo Country Club · Intelligence Platform 2027
+ ### Level 6+ Agency · Apple/Xiaomi Production Grade
+-### Version: 8.0 · Generación G8 (sincronizada) · Date: 2026-11-08
+-### Updates: G8 — absorción completa de P2-C1..C3h (gate B0 VERDE @
+-###          e15068e · backend 19 agentes/196 tools/785 tests), Self-Audit
+-###          G8 (#61-#73), cola de arquitectura §15 (NUEVO), §13/§14
+-###          regenerados al estado real, restauración VI (#62)
++### Version: 9.0 · Generación G9 (sincronizada) · Date: 2026-11-11
++### Updates: G9 — absorción serie B1-B6 (504b53d · 207 tools · 818
++###          tests), P0 utilities + gate verify-build-css v1.0.0,
++###          manifest v3.8.0 (0004), §3.7 NUEVO, §14/§15 re-escritos
+ 
+ ---
+ 
+@@ -114,6 +113,26 @@ CONTENIDO:
+ 
+ ---
+ 
++## CHANGELOG G9 (v8.0 → v9.0)
++
++```
++- §0.3: Self-Audit REGENERADO (hallazgos #74-#82: la serie B1-B6
++  corrió 3 días SIN capa documental — el gate más nuevo del sistema
++  (verify-build-css) era invisible a los masters; BACKEND_REGISTRY
++  stale en 196; 196→207 re-AST).
++- §3.7 NUEVO: SERIE B1-B6 (14 commits) — migración MCP real completa,
++  adapters/aliases B3/B4, raw buttons 635→0, VI v3.3.0, P0 utilities.
++- §5: plan re-escrito: cola §15 P0 (secrets) primero; CI (Q-CI-01)
++  ahora PRÓXIMO PASO inmediato (0 workflows sigue).
++- §14: REESCRITO — estado 2026-11-11 @ 504b53d; smoke re-ejecutado
++  VERDE en sandbox (19 agentes · 207 tools · 39/39 runtime checks);
++  pytest 818/818 (808 def + 10 param).
++- §15: cola P0-P3 con estado actualizado (Q-GOV-04 sigue abierto).
++- End marker v9.0 G9.
++```
++
++---
++
+ ## §0.1 — THE BRUTAL DIAGNOSIS (registro completo: 60 problemas)
+ 
+ ```
+@@ -271,9 +290,73 @@ BOOKKEEPING G7 (verificable):
+ 
+ ---
+ 
+-## §0.3 — MASTER SELF-AUDIT G8 (regenerado — regla de cada generación)
++## §0.3 — MASTER SELF-AUDIT G9 (regenerado — regla de cada generación)
+ 
+ ```
++METODOLOGÍA: idéntica a G7/G8 (escala BASE §0.2, umbral ≥ 9.3). La
++auditoría G9 verificó los masters contra el ÁRBOL REAL en 504b53d
++(AST, grep, git log, smoke EJECUTADO) — no contra claims internos.
++
++SCORES G8 → G9:
++  MASTER_BASE.md        v8.0: 9.5 → v9.0: 9.5 ✅ (protocolo intacto,
++                          sólo estado/datos actualizados)
++  MASTER_CHECKPOINT.md  v8.0: 9.4 → v9.0: 9.4 ✅ (absorbe §3.7;
++                          §15 cola actualizada; §14 re-escrito)
++  MASTER_CHECKLIST.md   v8.0: 9.5 → v9.0: 9.5 ✅ (§16.3 regenerada)
++
++HALLAZGOS G9 (#74-#82 — la deriva que G8 no podía ver):
++  🔴 #74  masters congelados: G8 = 2026-11-08; repo = 2026-11-11
++          (14 commits: B1-B4 migración MCP + adapters/aliases,
++          B5-B6 frontend QA/P0)
++  🔴 #75  BACKEND_REGISTRY stale: manifest decía 196 tools @ e15068e;
++          el árbol tiene 207 (B2 +1 · B4 +2 · ML +8) — AST re-contado
++          por módulo en 0004 → manifest v3.8.0
++  🟠 #76  GATE INVISIBLE: verify-build-css.ts v1.0.0 (el gate más
++          nuevo del sistema, el que cazó el P0) NO existía para la
++          capa documental: ni BASE §2.2 Pilar 10, ni CHECKLIST §16.1,
++          ni manifest VERSION_SYNC lo registraban → G9 lo registra
++          en los tres + precommit
++  🟠 #77  VERSION_SYNC sin consumidores: 7 campos declarados, 0 tools
++          los leen — ley sin enforcement (patrón BACKEND_REGISTRY pre
++          Q-GOV-01) → cola Q-GOV-05 (nuevo: CI debe fallar si los
++          TOOL_VERSION divergen del manifest)
++  🟠 #78  smoke_b0 '23/23' citado en docs vs 39/39 runtime real
++          (16 statements estáticos + loops: 2 F-8 + 9 B3 + 4 B4 +
++          1 B2/B4 estático… = 39 checks ejecutados)
++  🟠 #79  VI v3.3.0 (VI-16 comment masker + VI-17 definition sites)
++          y guardian v4.1.3 (AG-29/30) sin reflejo en masters
++  🟠 #80  pytest 785→818 sin reflejo (B4: +12 def + param)
++  🟡 #81  VI info 31 (6F/470-class residual + 12 orphan mocks) —
++          pre-existente, no bloqueante, registrado
++  ✅ #82  P0 utilities CERRADO: 0002 detectó (118k) · 0003 fix
++          (source('..')) · E2E sandbox + usuario cross-check
++          (index-V9UQbTlo.css 206.90kB idéntico Windows/Linux);
++          build 17.49s → 9.97s en el usuario
++
++QUÉ SE VERIFICÓ CONTRA ARTEFACTOS REALES (método G9):
++  - smoke_b0.py EJECUTADO en sandbox: VERDE 19 agentes · 207 tools
++    · RBAC 207/207 · HITL · 401 sin token (exit 0) ✓
++  - @MCPTool AST per-módulo: 207 total (16+13+11+16+12+7+11+9+14+14
++    +6+12+8+8+13+12+5+10+10 = 207) = smoke registry.total_tools ✓
++  - pytest collect ≈ 818 (808 def test_ + 10 param) = commit B4 ✓
++  - VI --quiet exit 0 · validator PASS 9.89 (consumió manifest
++    v3.8.0 post-0004) · tsc --noEmit exit 0 post-0004 ✓
++  - git log e15068e..504b53d = 14 commits serie B ✓
++
++MECANISMO ANTI-REGRESIÓN (heredado G8):
++  1. Tabla de consistencia CHECKLIST §16.3 — regenerada G9
++  2. Q-GOV-04: crear verify-master-consistency.py — SIGUE ABIERTO
++     (la regla existe desde G7 #73; G9 lo re-confirma abierto)
++  3. Versionado sincronizado G9 (BASE §0.3) ✓
++  4. SSOT: audit → manifest §8; backend → manifest §16; deuda →
++     CHECKPOINT §15 ✓
++  5. LECCIÓN P0 (nueva, estructural): un gate de INPUT no protege
++     el OUTPUT — todo gate debe mirar el ARTEFACTO (dist/), no
++     sólo las fuentes. verify-build-css es el primer gate de
++     OUTPUT del sistema.
++
++(Bloque G8 histórico preservado abajo para trazabilidad.)
++
+ METODOLOGÍA: idéntica a G7 (escala BASE §0.2, umbral ≥ 9.3). La auditoría
+ G8 verificó los masters contra el ÁRBOL REAL en e15068e (AST, grep, git
+ log) — no contra claims internos.
+@@ -803,6 +886,46 @@ toda la cola P0-P3 de §15.
+ 
+ ---
+ 
++### §3.7 SERIE B1-B6 · MIGRACIÓN MCP REAL + QA/P0 (✅ CERRADA 2026-11-11)
++
++```
++LÍNEA DE TIEMPO (e15068e → 504b53d, 14 commits — evidencia: git log
+++ worklog sandbox + outputs de gates re-ejecutados):
++
++  B1   4 llamadas restantes migrables (backlog p2c3h §A)
++  B2   reports.get_board_report registrado (tool AUTO + create-on-demand,
++       lectura sin HITL) + mock dev del server en el registry frontend
++  B3   ADAPTER LAYER: 8 tools reales + compat aliases — resolve por
++       agente legacy (reports/families/engagement/finance/facilities/
++       guests) · VI parsea registry.py (§6: 0 warnings)
++  B4   event reads (get_event + list_events AUTO) + aliases
++       audit-driven (events→event_orchestrator, finance.decision_simulate
++       → advisor simulate_scenario, renames ×3) · VI alias-aware
++       (§6 40→19) · dev-mocks legacy · ERR_PNPN_IGNORED_BUILDS (core-js)
++  B5   raw <button> 635→0 vía codemod (<Button variant=unstyled>) ·
++       D11 dark media query · pnpm field muerto
++  B6   VI v3.3.0 (VI-16 comment masker + VI-17 definition sites — check 3
++       phantom tokens honesto; check 8 refs no-hook) · QA defects (0001) ·
++       P0 UTILITIES: @import "tailwindcss" source(".") relativo al
++       STYLESHEET → scan colapsado a .css → capa utilities PERDIDA
++       207k→118k (build verde, tsc verde, 0 gates miraban OUTPUT) →
++       fix source('..') (0003) → E2E: bundle 206.90kB · utilities ✓ ·
++       familia font ✓ · piso ✓ · sin fugas ✓ · hash idéntico
++       Windows/Linux (determinístico cross-OS)
++
++GATES AL CIERRE (re-ejecutados G9 en sandbox):
++  smoke_b0 VERDE (19 · 207 · RBAC 207/207 · HITL · 401) exit 0
++  VI ALL CLEAR (0 err · 0 warn · 31 info) exit 0
++  validator PASS 9.89 (422 files scored) exit 0
++  vitest 9/9 (verify-integration.check3) exit 0
++  tsc --noEmit exit 0 · build 9.97s (usuario) 0 warnings
++
++QUEDÓ FUERA (by design): B2-full cross-agent (15 llamadas) · cola §15
++P0-P3 completa · FASE 2 frontend congelada (sigue) · CI inexistente.
++```
++
++---
++
+ ## §4 — QUALITY SCORECARD (fórmula explícita — hallazgo #45)
+ 
+ ```
+@@ -908,7 +1031,7 @@ CHECKS PER FILE: 140-180 según combinación aplicable (CHECKLIST §16)
+ BACKEND (P2-C3 · absorbido G8 — fuente: gates ejecutables):
+   Tests unit: 775 funciones test_ · 785 PASSED / 0 FAILED
+     (py3.12 sandbox · 3.14.4 Windows usuario · 32.7s)
+-  Smoke B0: 23/23 · agentes 19 · tools 196 ·
++  Smoke B0: 39/39 runtime · agentes 19 · tools 207 ·
+     RBAC 196/196 · HITL cierra (2 executores)
+   Fixes producción b0v: 7 src + 4 tests (commit e15068e)
+   Tooling declarado: ruff · mypy strict · coverage branch fail_under 70
+@@ -1198,28 +1321,29 @@ EXTENDED AUDIT REGISTRY (config, wiring, stores — para esquema):
+ 
+ ```
+ ╔══════════════════════════════════════════════════════════════════════════╗
+-║  WHERE WE ARE EXACTLY — 2026-11-08 (G8)                                 ║
++║  WHERE WE ARE EXACTLY — 2026-11-11 (G9 @ 504b53d)                                 ║
+ ╠══════════════════════════════════════════════════════════════════════════╣
+ ║                                                                          ║
+-║  TRACK ACTIVA: P2-C3h — AUDITORÍA DE INTEGRACIÓN MCP                    ║
+-║  GATE B0: ✅ CERRADO (2026-11-07 · commit e15068e · origin/audit/p2c3)  ║
+-║    · smoke_b0.py 23/23 · pytest 785/785 (3.12 + 3.14.4)                ║
+-║    · backend: 19 agentes · 196 tools · RBAC 196/196 · HITL     ║
++║  TRACK ACTIVA: post-B6 — mantenimiento de integridad continua          ║
++║  GATE B0: ✅ CERRADO y RE-VERIFICADO G9 (504b53d · sandbox)        ║
++║    · smoke_b0.py 39/39 runtime · pytest 818/818 (3.12+3.14.4)         ║
++║    · backend: 19 agentes · 207 tools · RBAC 207/207 · HITL              ║
+ ║      ejecuta (2 executores) · FastAPI self-wired · 401 sin token        ║
+-║    · masters G8 absorben todo el estado (esta generación)               ║
++║    · masters G9 absorben todo el estado (esta generación)              ║
+ ║                                                                          ║
+-║  TRACK FRENTE (frontend): FASE 2 Events — congelada desde G7; la       ║
+-║    migración a tools MCP reales (C3g) SÍ avanzó multi-dominio sin      ║
+-║    pasar por las FASEs de rewrite — dual-track documentado (§3.6).      ║
++║  TRACK FRENTE (frontend): FASE 2 Events sigue congelada; PERO la      ║
++║    integridad frontend dio un salto: B5 (635 raw buttons → 0 vía      ║
++║    codemod) · B6 (VI v3.3.0 honesto) · P0 utilities cazado y fixeado   ║
++║    (gate NUEVO verify-build-css v1.0.0 en precommit) — ver §3.7.     ║
+ ║                                                                          ║
+ ║  BLOCKED: nada activo. reports.get_board_report se rechaza POR DISEÑO  ║
+ ║    hasta B2 (no es defecto).                                            ║
+ ║                                                                          ║
+ ║  WHAT I NEED TO CONTINUE (in order):                                    ║
+ ║                                                                          ║
+-║  REQUEST 1 (decisión de producto — B1/B2):                              ║
+-║  ├── B1: 4 llamadas migrables (backlog §A) — ¿go/no-go?                ║
+-║  └── B2: 15 cross-agent + board_report (write-path con HITL)            ║
++║  REQUEST 1 (decisión de producto — B2-full):                          ║
++║  └── B2: 15 cross-agent restantes (write-path HITL; board_report      ║
++║      read ya registrado B2) — ¿go/no-go?                            ║
+ ║                                                                          ║
+ ║  REQUEST 2 (P0 de la cola §15 — bloqueante para desplegar):            ║
+ ║  ├── Q-SEC-01 secreto JWT hardcodeado (jwt_service.py:12) →             ║
+@@ -1233,6 +1357,9 @@ EXTENDED AUDIT REGISTRY (config, wiring, stores — para esquema):
+ ║  │   smoke_b0/pytest — sólo falta el workflow)                          ║
+ ║  └── Q-GOV-04 crear verify-master-consistency.py (citado, inexistente)  ║
+ ║                                                                          ║
++║  NEXT (orden §15): Q-CI-01 GitHub Actions (gates TODOS existen ya:    ║
++║      frontend guardian/vitest/tsc/verify-build-css · backend          ║
++║      ruff/mypy/pytest/smoke — sólo falta el workflow YAML)            ║
+ ║  AFTER: FASE 2 frontend (EventCalendar → 13 comp) · P1 persistencia     ║
+ ║  (SQLAlchemy+Alembic ya en deps, fantasma) · P2 LLM ops (retry/fallback ║
+ ║  Ollama) · ver §15 para el mapa completo                                ║
+@@ -1335,6 +1462,6 @@ CONTEO: P0=4 · P1=6 · P2=8 · P3=9 → 27 ítems (matemática explícita).
+ 
+ ---
+ 
+-END OF MASTER_CHECKPOINT.md v8.0 · Generación G8 (sincronizada con
++END OF MASTER_CHECKPOINT.md v9.0 · Generación G9 (sincronizada con
+ MASTER_BASE.md v8.0 y MASTER_CHECKLIST.md v8.0)
+ 
+diff --git a/club-platform-castillo_country_club/frontend/architecture.manifest.ts b/club-platform-castillo_country_club/frontend/architecture.manifest.ts
+index f5278bf..8a2d0f4 100644
+--- a/club-platform-castillo_country_club/frontend/architecture.manifest.ts
++++ b/club-platform-castillo_country_club/frontend/architecture.manifest.ts
+@@ -14,6 +14,7 @@
+  *          → v3.3.0 PAQUETE 1 AUDITED (REQUEST 1 §13 · EventCalendar unlock)
+  *          → v3.4.0 G8 BACKEND REGISTRY (absorción P2-C3 · gate B0 VERDE)
+  *          → v3.5.0 M-01-T1 REGISTRY (G10 · 7 módulos alto uso · J-09 507→180)
++ *          → v3.8.0 G9 BACKEND RE-SYNC (207 tools @ 504b53d · verifyBuildCss)
+  *          (see §14-§15 AUDIT LEDGERS).
+  *
+  * v3.1.0 reconciles this file against the tool that enforces it:
+@@ -1383,10 +1384,11 @@ export const ROLLOUT = {
+ /* ═══════════════════ §12  VERSION SYNC ═══════════════════ */
+ 
+ export const VERSION_SYNC = {
+-  manifest: "3.7.0", // G14/M-01-T3: 25 promociones con evidencia sandbox (21 T2 + FASE1) — J-07 490→187
++  manifest: "3.8.0", // G9-0004: §16 BACKEND_REGISTRY re-sincronizado (207 tools @ 504b53d) + verifyBuildCss
+   guardian: "4.1.3",   // 4.1.2 = AG-29 (X-16 α/β/γ); 4.1.3 = AG-30 (X-28 token-boundary, 109 FP eliminados)
+   validator: "4.0.0",  // FILE version (TOOL_VERSION) — its own AUDIT is still pending (M-04a G8: a factual version is not an audit claim)
+-  verifyIntegration: "3.2.0", // G8 restore: VI-12 (f11d8e7) re-applied over VI-14 v2 — regression 290afa4 = VI-15
++  verifyIntegration: "3.3.0", // B6: VI-16 (comment masker) + VI-17 (definition sites) — check 3 phantom tokens; check 8 no-hook refs
++  verifyBuildCss: "1.0.0", // B6-QA post-build bundle probe (0002→0003 P0: utilities layer 118k→207k) — wired: pnpm run verify:build-css + precommit
+   mcpRouter: "2.1.0",
+   advisorEngine: "2.1.0",
+ } as const;
+@@ -1745,7 +1747,7 @@ export function getMigrationProgress(): {
+ 
+ /* ═══════════════════ §16  BACKEND REGISTRY (G8 — v3.4.0) ═══════════════════
+  *
+- * Estado REAL del backend MCP (club_mcp) en el commit e15068e — la misma
++ * Estado REAL del backend MCP (club_mcp) en el commit 504b53d (G9 re-sincroniza: B2 +1, B4 +2, ML +8 → 207 tools; AST per-módulo) — la misma
+  * clase de SSOT que §8 AUDITED_REGISTRY, para el lado backend. Generado
+  * desde el árbol real (bootstrap._AGENT_MODULES + AST de decoradores
+  * @MCPTool — NUNCA hand-counted, fix clase RM-3). Verificado contra
+@@ -1771,38 +1773,38 @@ export interface BackendAgentEntry {
+ 
+ export const BACKEND_REGISTRY = {
+   /** Commit auditado (rama audit/p2c3). */
+-  commit: "e15068e",
+-  date: "2026-11-07",
++  commit: "504b53d",
++  date: "2026-11-11",
+   /** Gates ejecutables del backend (los que CI debería correr — Q-CI-01). */
+   smokeGate: "backend/scripts/smoke_b0.py",
+   unitGate: "uv run python -m pytest tests/unit -q",
+   python: ">=>=3.12 (dev verificado: 3.12 sandbox · 3.14.4 Windows)",
+   agents: [
+     { module: "family_profile", tools: 16 },
+-    { module: "event_orchestrator", tools: 11 },
++    { module: "event_orchestrator", tools: 13 },
+     { module: "age_group", tools: 11 },
+-    { module: "finance", tools: 14 },
++    { module: "finance", tools: 16 },
+     { module: "wellness", tools: 12 },
+     { module: "compliance", tools: 7 },
+     { module: "sports_recreation_agent", tools: 11 },
+     { module: "cultural_social_agent", tools: 9 },
+     { module: "communication_agent", tools: 14 },
+-    { module: "facility_management_agent", tools: 13 },
++    { module: "facility_management_agent", tools: 14 },
+     { module: "member_engagement_agent", tools: 6 },
+-    { module: "guest_management_agent", tools: 10 },
++    { module: "guest_management_agent", tools: 12 },
+     { module: "proactive_recommendation_agent", tools: 8 },
+     { module: "document_intelligence_agent", tools: 8 },
+-    { module: "executive_dashboard_agent", tools: 11 },
+-    { module: "satisfaction_agent", tools: 10 },
++    { module: "executive_dashboard_agent", tools: 13 },
++    { module: "satisfaction_agent", tools: 12 },
+     { module: "advisor_intelligence", tools: 5 },
+     { module: "member_360_agent", tools: 10 },
+     { module: "ml_intelligence", tools: 10 },
+   ] as const,
+-  totalTools: 196,
++  totalTools: 207,
+   /** Invariantes verificadas por smoke_b0 (registry introspection runtime). */
+-  rbacCoverage: "196/196 (permission_for nunca None — smoke §4)",
++  rbacCoverage: "207/207 (permission_for nunca None — smoke §4)",
+   hitlExecutorsRegistered: 2, // de ~38 execute_* — bootstrap._EXECUTOR_BINDINGS (cola Q-HITL-03)
+-  gateB0: "VERDE 2026-11-07 (smoke 23/23 · pytest 785/785 · FastAPI self-wired)",
++  gateB0: "VERDE 2026-11-11 @ 504b53d (smoke 39/39 runtime · pytest 818/818 · FastAPI self-wired · HTTP 200/401 — re-ejecutado en sandbox post-B6)",
+   /** Cola de deuda arquitectónica backend — SSOT: CHECKPOINT §15. */
+   queueRef: "MASTER_CHECKPOINT.md §15",
+ } as const;
+-- 
+2.47.3
+

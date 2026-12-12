@@ -1,0 +1,100 @@
+════════════════════════════════════════════════════════════════════
+ OUT-VALIDACION-0096 · feat(Fase2.2): Q-FE-02 — la pantalla de PRUEBAS
+ Validación por EJECUCIÓN en sandbox contra el árbol real del repo
+ público @ db3e69b (BASE = tip del 0095 · run #112 verde)
+════════════════════════════════════════════════════════════════════
+
+EL PARCHE: 28 archivos · +2182/−10 · md5 4cafc69a3abb37687d7b9f8afff4da6b
+
+  backend/src/club_mcp/api/routes/gobierno.py      +163 (endpoint /pruebas)
+  backend/tests/unit/api/test_gobierno_pruebas.py  +211 (11 tests contrato)
+  docs/decisions/ADR-0025-pantalla-de-pruebas.md   +104 (nuevo)
+  frontend/src/features/trust/pruebas/             14 archivos (feature nueva)
+    PruebasPage.tsx/.css · components/PruebasBadge · TablaAsr ·
+    ReciboMerkle · TarjetaVeredicto · VerificacionTerceroPruebas
+    (6 pares TSX+CSS con import) · hooks/usePanelPruebas · lib/pruebas
+    · lib/__tests__/pruebas.test (12) · types
+  frontend/src/app/router.tsx                       +20 (ruta admin/pruebas)
+  frontend/src/shared/lib/api.ts                    +36 (fetchPruebas)
+  frontend/src/features/trust/TrustPage.tsx/.css    +25 (link cruzado)
+  MASTER_BASE/CHECKLIST/CHECKPOINT.md               v9.45 → v9.46
+  .github/workflows/ci.yml                          job-name pytest 1599→1610
+  backend/docs/evidence/ci-baseline.json            vitest floor 470→490
+
+GATES DEL JOB FRONTEND (en orden de CI — todos medidos):
+
+  1. build (tsc -b && vite build) ............. ✓ VERDE · 19.8s
+  2. verify-build-css (sonda post-build) ...... ✓ PASS index-9OccPb-b.css
+       220075B · utilities ✓ · familia font ✓ · piso 115188B ✓ ·
+       sin fugas ✓ (los 7 css nuevos llegan al bundle: +490B)
+  3. verify-integration (8 checks) ............ ✓ ALL CLEAR
+       Errors: 0 · Warnings: 0 · exit 0 (check 3 phantom tokens
+       limpio — solo tokens var(--color-*) definidos; check 5: el
+       PermissionGate INLINE en la ruta admin/pruebas)
+  4. vitest (ratchet fails=0 · floor 470→490) . ✓ 490/490 passed
+       (+12 de trust/pruebas: título honesto · sello época · ASR
+       Fraction→% · filas OWASP · pisos 85/70/70 · recibo canónico
+       sin prev_hash · evento CLI-ready · etiquetas mecánicas)
+  5. guardian (ratchet ≤15146) ................ ✓ 15146 EXACTO
+       (la feature suma 0 — nace guardian-clean)
+  6. lint (ratchet ≤1583 baseline · 1542 real)  ✓ 1542 EXACTO
+       (la feature es lint-limpia: 0 errores propios — los 4
+       detectados en el primer pase se corrigieron ANTES del
+       commit: void-handlers · assertion · unused destructure)
+
+GATES DEL JOB BACKEND:
+
+  pytest 1610 passed · 8 skipped (1599 + 11 contrato nueva) · exit 0
+    La suite nueva blinda las 4 promesas del puerto:
+    · familia en orden [red_team, orquestado, evals] seq 0,1,2
+    · ASR del EVENTO sellado (9 vectores 0/1 · 10 probes · 0 hits)
+    · pisos con reflexión F46 · genealogía 3/3
+    · época cerrada por los TRES (raíz 64 hex en la respuesta)
+    · recibo pina SU evento (event_hash == hash del veredicto)
+    · VERIFICACIÓN OFFLINE END-TO-END: recibo+evento a archivos →
+      CLI standalone verificar_recibo.py → rc 0 por cada veredicto
+      («válido: evento incluido en época 0» + «evento íntegro»)
+    · recibo MUTADO no verifica (la cripto afirma, no la pantalla)
+    · factura sellada (tokens_totales > 0 · línea base F19 1/200)
+    · read-only (POST/DELETE → 405) · contrato versionado v1
+  ruff (código nuevo) ......................... ✓ All checks passed
+  mypy src/club_mcp (ratchet) ................. ✓ Success (gobierno.py)
+
+CONSISTENCY (job 1):
+  MC 13/13 v9.46 · IG 4/4 (superficie MCP INTACTA 19/207/207)
+
+APLICACIÓN DEL PARCHE (probada en clon fresco):
+  git clone @ wt96 → checkout db3e69b → git am → ✓ APLICA LIMPIO
+  (28 archivos · MC 13/13 v9.46 sobre el resultado)
+
+SMOKE DEL ENDPOINT (TestClient contra create_api_app):
+  GET /api/gobierno/pruebas → 200
+    pruebas_version 1 · epoca {eventos: 3, raiz: 776dee32…f9f2}
+    familia: [red_team (recibo✓) · orquestado (recibo✓) · evals (recibo✓)]
+    asr 9 vectores 0/1 · orquestado 3 cadenas · 238 tokens · permitido
+    evals: faithfulness 100% · context_precision 94.44% · ndcg 98.65%
+           (pisos 85/70/70 — todos cumplen)
+
+INVARIANTES DE FASE 2 (charter G48 §5.6):
+  ✓ superficie MCP 19/207/207 INTACTA (bridge BFF, no tool)
+  ✓ pytest monótono 1599→1610
+  ✓ vitest por feature nueva (478→490)
+  ✓ token-first CSS (cero ad-hoc — X-13=0 verificado por archivo)
+  ✓ WCAG 2.2 AA (details/summary nativo · aria-live · scope en
+    tablas · focus-visible · reduced-motion)
+  ✓ cada pantalla consume un artefacto VERIFICABLE (el sombrero
+    FRONTEND: el recibo Merkle + evento JSON viajan en la respuesta)
+  ✓ job-name == colección real (pytest 1610)
+  ✓ ADR cita sus fichas Y su búsqueda dirigida (BD-6 con URLs)
+
+DEUDA DECLARADA (no oculta):
+  · SSE/streaming (BD-6 original · DV-004): rechazado para 2.2 con
+    justificación en ADR-0025 — las campañas deterministas (~4s)
+    harían del stream un teatro; se retoma en 2.3 (costos en vivo).
+  · El mypy de los TESTS (3 errores en el archivo nuevo) está fuera
+    del ratchet del CI (que corre mypy SOLO sobre src/club_mcp) —
+    mismo estándar que el test_gobierno_confianza.py aprobado (8).
+
+════════════════════════════════════════════════════════════════════
+ FIN — run #113 esperado. Siguiente: Fase 2.3 (Q-FE-03) costos.
+════════════════════════════════════════════════════════════════════

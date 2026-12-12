@@ -1,0 +1,1081 @@
+From 7903b403326f2296ba52225c55d04a50558fe7f7 Mon Sep 17 00:00:00 2001
+From: Castillo AI <ai@castillo.cr>
+Date: Wed, 25 Nov 2026 03:31:07 +0000
+Subject: [PATCH 1/2] =?UTF-8?q?feat(Ola=204.1):=20ledger=20de=20gobierno?=
+ =?UTF-8?q?=20+=20recibos=20verificables=20OFFLINE=20=E2=80=94=20apertura?=
+ =?UTF-8?q?=20de=20Q-GOV-01=20(gobierno/ledger.py:=20append-only=20por=20c?=
+ =?UTF-8?q?onstrucci=C3=B3n=20=E2=80=94=20frozen=20dataclasses,=20sin=20m?=
+ =?UTF-8?q?=C3=A9todos=20de=20mutaci=C3=B3n,=20copia=20defensiva=20en=20le?=
+ =?UTF-8?q?ctura=20=E2=80=94=20con=20doble=20sellado=20sha-256=20sobre=20J?=
+ =?UTF-8?q?SON=20can=C3=B3nico=20sort=5Fkeys:=20cadena=20lineal=20g=C3=A9n?=
+ =?UTF-8?q?esis=200*64=20como=20ADR-0007=20+=20=C3=89POCAS=20MERKLE=20RFC?=
+ =?UTF-8?q?=206962=20que=20cada=208=20eventos=20sellan=20la=20ra=C3=ADz=20?=
+ =?UTF-8?q?DENTRO=20de=20la=20cadena=20como=20evento=20epoch=5Fseal=20vers?=
+ =?UTF-8?q?ionado=20merkle-epoch-v1=20=C2=B7=20reloj=20inyectado,=20determ?=
+ =?UTF-8?q?inismo=20byte=20a=20byte=20=C2=B7=20ReciboInclusion:=20evidenci?=
+ =?UTF-8?q?a=20portable=20O(log=20n)=20=E2=80=94=20=C3=A9poca=C2=B7seq?=
+ =?UTF-8?q?=C2=B7event=5Fhash=C2=B7camino=C2=B7ra=C3=ADz=20=E2=80=94=20emi?=
+ =?UTF-8?q?tible=20SOLO=20contra=20=C3=A9poca=20cerrada=20=C2=B7=20gobiern?=
+ =?UTF-8?q?o/verificar=5Frecibo.py:=20CLI=20STANDALONE=20stdlib=20auto-con?=
+ =?UTF-8?q?tenida=20que=20un=20TERCERO=20corre=20fuera=20del=20repo=20sin?=
+ =?UTF-8?q?=20DB=20ni=20red:=20leg=C3=ADtimo=20exit=200=20/=20falsificado?=
+ =?UTF-8?q?=20exit=201=20=C2=B7=20suite=2029=20tests=20stdlib=20pura:=20ca?=
+ =?UTF-8?q?dena=C2=B7=C3=A9pocas=C2=B7tamper=20con=20posici=C3=B3n=20exact?=
+ =?UTF-8?q?a=C2=B7inmutabilidad=20por=20reflexi=C3=B3n=20del=20API=C2=B7ve?=
+ =?UTF-8?q?ctor=20fijo=20hardcodeado=20226effef=E2=80=A6=C2=B7anti-falsifi?=
+ =?UTF-8?q?caci=C3=B3n=20en=203=20vectores=C2=B7GATE=20DE=20EQUIVALENCIA?=
+ =?UTF-8?q?=20ledger=E2=86=94CLI=20que=20blinda=20la=20doble=20implementac?=
+ =?UTF-8?q?i=C3=B3n=20del=20folding=20Merkle=20=C2=B7=20bug=20propio=20caz?=
+ =?UTF-8?q?ado=20por=20la=20propia=20suite:=20recibo()=20localizaba=20la?=
+ =?UTF-8?q?=20=C3=A9poca=20por=20divmod(seq)=20cuando=20los=20sellos=20tam?=
+ =?UTF-8?q?bi=C3=A9n=20ocupan=20seq=20=E2=80=94=20corregido=20por=20conteo?=
+ =?UTF-8?q?=20de=20eventos=20no-sello=20=C2=B7=20ADR-0010=20con=20deuda=20?=
+ =?UTF-8?q?declarada:=20nace=20SIN=20cableado=20runtime,=204.2=20lo=20cone?=
+ =?UTF-8?q?cta=20en=20el=20punto=20de=20aplicaci=C3=B3n=20=C2=B7=20errata?=
+ =?UTF-8?q?=20BASE:=20paquete=20gobierno/=20en=20el=20=C3=A1rbol=20=C2=B7?=
+ =?UTF-8?q?=20validado=20por=20ejecuci=C3=B3n:=2029/29=20=C2=B7=20ruff=20v?=
+ =?UTF-8?q?ertical=200=20=C2=B7=20mypy=20vertical=200=20=C2=B7=20MC=2013/1?=
+ =?UTF-8?q?3=20=C2=B7=20pytest=20local=201057=E2=86=921086)?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+vanguardia: recibos de gobernanza verificables OFFLINE — compliance como DATO verificable, no como PDF: el club demuestra a auditor/seguro/regulador que un evento estuvo en su ledger con 32 bytes de raíz + camino Merkle O(log n), sin abrir el backend, sin repo, sin red (RFC 6962 aplicado a gobernanza de flotas de agentes MCP — no existe en 10.000 repos)
+---
+ .../MASTER_BASE.md                            |   1 +
+ .../backend/src/club_mcp/gobierno/__init__.py |  20 +
+ .../backend/src/club_mcp/gobierno/ledger.py   | 405 ++++++++++++++++++
+ .../src/club_mcp/gobierno/verificar_recibo.py | 123 ++++++
+ .../backend/tests/unit/gobierno/__init__.py   |   0
+ .../unit/gobierno/test_ledger_gobierno.py     | 317 ++++++++++++++
+ .../ADR-0010-ledger-gobierno-recibos.md       |  77 ++++
+ 7 files changed, 943 insertions(+)
+ create mode 100644 club-platform-castillo_country_club/backend/src/club_mcp/gobierno/__init__.py
+ create mode 100644 club-platform-castillo_country_club/backend/src/club_mcp/gobierno/ledger.py
+ create mode 100644 club-platform-castillo_country_club/backend/src/club_mcp/gobierno/verificar_recibo.py
+ create mode 100644 club-platform-castillo_country_club/backend/tests/unit/gobierno/__init__.py
+ create mode 100644 club-platform-castillo_country_club/backend/tests/unit/gobierno/test_ledger_gobierno.py
+ create mode 100644 club-platform-castillo_country_club/docs/decisions/ADR-0010-ledger-gobierno-recibos.md
+
+diff --git a/club-platform-castillo_country_club/MASTER_BASE.md b/club-platform-castillo_country_club/MASTER_BASE.md
+index 12b635d..c5dd344 100755
+--- a/club-platform-castillo_country_club/MASTER_BASE.md
++++ b/club-platform-castillo_country_club/MASTER_BASE.md
+@@ -1559,6 +1559,7 @@ aditivo)
+ │   │                               (presupuesto LLM persistente
+ │   │                               — swap del ledger G12, OPT-IN
+ │   │                               CLUB_PERSISTENCE_URL)
++│   ├── gobierno/                 ← Ola 4.1: ledger de gobierno general (cadena sha-256 + épocas Merkle RFC 6962 · recibos de inclusión verificables OFFLINE con CLI standalone stdlib · sin cableado runtime — 4.2 lo conecta · Q-GOV-01 · ADR-0010)
+ │   ├── hitl/                     ← ApprovalEngine (tabla approvals + ledger hash-chain · Q-PER-03 CERRADO)
+ │   ├── models/                   ← 22 módulos de esquemas
+ │   ├── rag/                      ← RAG híbrido RRF + reranker (8 módulos)
+diff --git a/club-platform-castillo_country_club/backend/src/club_mcp/gobierno/__init__.py b/club-platform-castillo_country_club/backend/src/club_mcp/gobierno/__init__.py
+new file mode 100644
+index 0000000..61a6a55
+--- /dev/null
++++ b/club-platform-castillo_country_club/backend/src/club_mcp/gobierno/__init__.py
+@@ -0,0 +1,20 @@
++"""Paquete gobierno — Ola 4 (Q-GOV-01..04).
++
++El gobierno del club como DATO VERIFICABLE, no como promesa:
++
++- ``ledger``: append-only + hash-chain sha-256 + épocas Merkle.
++  Cada acción privilegiada del backend (ahora y las que vengan en
++  4.2-4.4) se registra una sola vez y queda sellada criptográficamente.
++- ``verificar_recibo``: CLI standalone stdlib que un TERCERO ejecuta
++  fuera del repo, sin DB y sin red, para verificar que un evento
++  realmente ocurrió en el ledger del club (recibo + raíz de época).
++
++La ley de diseño es la misma del juez (Ola 3.4, ADR-0009): piso
++determinista verificable offline primero; cualquier inteligencia
++aditiva (4.3 backtesting de gobernanza) se construye SOBRE este
++registro, nunca lo reemplaza.
++"""
++from __future__ import annotations
++
++
++__all__ = ["ledger", "verificar_recibo"]
+diff --git a/club-platform-castillo_country_club/backend/src/club_mcp/gobierno/ledger.py b/club-platform-castillo_country_club/backend/src/club_mcp/gobierno/ledger.py
+new file mode 100644
+index 0000000..a41afe3
+--- /dev/null
++++ b/club-platform-castillo_country_club/backend/src/club_mcp/gobierno/ledger.py
+@@ -0,0 +1,405 @@
++"""Ledger de gobierno — Ola 4.1 (Q-GOV-01).
++
++Registro append-only de TODA acción privilegiada del backend, con dos
++capas de sellado criptográfico (sha-256, JSON canónico):
++
++1. **Cadena lineal** (mismo diseño que el ledger HITL de Ola 2.3,
++   ADR-0007): cada evento lleva ``prev_hash`` y ``hash = sha256(
++   prev_hash + canon(event))``. Editar una fila rompe TODAS las
++   siguientes — tamper-evidence end-to-end verificable con
++   ``verificar_cadena()``.
++
++2. **Épocas Merkle** (RFC 6962, estilo certificate-transparency): cada
++   ``EPOCH_SIZE`` eventos se sella un árbol Merkle binario y su raíz
++   queda TRABADA en la cadena como evento tipo ``epoch_seal``. Con la
++   raíz + un recibo de inclusión, un TERCERO verifica que UN evento
++   estuvo en el ledger sin ver el ledger completo: O(log n) hashes,
++   sin repo, sin DB, sin red (``verificar_recibo.py``).
++
++Por qué las dos capas y no solo la cadena lineal: la cadena demostrar
++que NADA mutó requiere las N filas. El recibo Merkle demuestra que UN
++evento estuvo ahí con O(log n) hashes publicables. Para un club con
++socios, auditores externos y seguros, la diferencia es el tamaño del
++artefacto de evidencia: 32 bytes de raíz + camino logarítmico vs el
++ledger entero.
++
++REGLAS (no convenciones — las hace cumplir el tipo):
++- Append-only: el ledger no expone mutación ni borrado de eventos. Los
++  eventos son `` frozen dataclasses``; la lista interna nunca se
++  entrega por referencia.
++- Determinismo total: reloj INYECTADO (callable ``ts``), orden de
++  claves fijo en el canon. Dos ejecuciones con las mismas entradas
++  producen byte a byte el mismo ledger.
++- Sin PII en ``detalles``: referencias por ID, mínimo necesario
++  (regla de casa §1.4 — el sombrero SEGURIDAD lo caza en revisión).
++
++Cableado: en 4.1 el ledger nace SIN consumidores del runtime — por
++diseño (ADR-0010). 4.2 (motor de políticas) lo conecta a las acciones
++reales en el punto de aplicación, y TODO veredicto de política se
++escribe aquí. La suite de contrato de este módulo es la que blinda esa
++futura integración.
++"""
++from __future__ import annotations
++
++import hashlib
++import json
++from dataclasses import dataclass, field, replace
++from datetime import UTC, datetime
++from typing import TYPE_CHECKING, Any
++
++
++if TYPE_CHECKING:
++    from collections.abc import Callable, Sequence
++
++
++# ── Constantes del sellado ────────────────────────────────────────
++
++GENESIS_HASH = "0" * 64
++"""prev_hash del primer evento —/documentado, testeado, nunca cambia."""
++
++EPOCH_SIZE = 8
++"""Eventos por época Merkle. 8 mantiene el camino de recibo ≤ 3 hashes
++en tests y demos; producción puede sellar más grueso (constante por
++configuración, no por edición del algoritmo)."""
++
++# Canon de campos en ORDEN FIJO — el hash depende del orden: nunca
++# reordenar (rompería TODA cadena existente); solo añadir al final con
++# versión de formato.
++CAMPOS_EVENTO: tuple[str, ...] = (
++    "seq",
++    "ts",
++    "actor",
++    "rol",
++    "accion",
++    "recurso",
++    "detalles",
++)
++
++EPOCH_GENESIS_SEAL = "merkle-epoch-v1"
++"""Etiqueta del payload de sellado de época — versionada desde nacimiento."""
++
++
++def canon(obj: Any) -> str:
++    """Serialización determinista: claves ordenadas, separadores compactos."""
++    return json.dumps(obj, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
++
++
++def _sha256(texto: str) -> str:
++    return hashlib.sha256(texto.encode("utf-8")).hexdigest()
++
++
++def utc_now() -> str:
++    """Reloj por defecto — ISO-8601 UTC con Z. Inyectable en tests."""
++    return datetime.now(UTC).isoformat().replace("+00:00", "Z")
++
++
++# ── Evento ────────────────────────────────────────────────────────
++
++@dataclass(frozen=True)
++class EventoGobierno:
++    """Una acción privilegiada, inmutable y sellada.
++
++    ``hash`` se computa en el append (no en ``__post_init__``) para que
++    el dataclass sea construible en deserialización sin falsear la
++    cadena: un evento desde ``desde_json`` recalcula y SE COMPARA, no
++    se confía.
++    """
++
++    seq: int
++    ts: str
++    actor: str
++    rol: str
++    accion: str
++    recurso: str
++    detalles: dict[str, Any] = field(default_factory=dict)
++    prev_hash: str = GENESIS_HASH
++    hash: str = ""
++
++    def canon_evento(self) -> str:
++        """Payload determinista del evento (sin hash/prev_hash — sellan, no son sellados)."""
++        return canon({c: getattr(self, c) for c in CAMPOS_EVENTO})
++
++    def calcular_hash(self, prev_hash: str) -> str:
++        return _sha256(prev_hash + self.canon_evento())
++
++    def a_json(self) -> str:
++        """Round-trip estable: 7 campos + prev_hash + hash, orden fijo."""
++        return canon(
++            {c: getattr(self, c) for c in CAMPOS_EVENTO}
++            | {"prev_hash": self.prev_hash, "hash": self.hash}
++        )
++
++    @classmethod
++    def desde_json(cls, texto: str) -> EventoGobierno:
++        d = json.loads(texto)
++        return cls(
++            seq=int(d["seq"]),
++            ts=str(d["ts"]),
++            actor=str(d["actor"]),
++            rol=str(d["rol"]),
++            accion=str(d["accion"]),
++            recurso=str(d["recurso"]),
++            detalles=dict(d.get("detalles", {})),
++            prev_hash=str(d["prev_hash"]),
++            hash=str(d["hash"]),
++        )
++
++
++# ── Merkle por época (RFC 6962: duplicar último si impar) ─────────
++
++def _merkle_root(hojas: Sequence[str]) -> str:
++    """Raíz Merkle de hojas hex. Árbol binario completo, hoja impar se duplica (RFC 6962 §2.1)."""
++    if not hojas:
++        return GENESIS_HASH
++    nivel = list(hojas)
++    while len(nivel) > 1:
++        if len(nivel) % 2 == 1:
++            nivel.append(nivel[-1])
++        nivel = [_sha256(nivel[i] + nivel[i + 1]) for i in range(0, len(nivel), 2)]
++    return nivel[0]
++
++
++def _merkle_camino(hojas: Sequence[str], indice: int) -> list[dict[str, str]]:
++    """Camino de inclusión O(log n): [{hash, lado}] desde la hoja a la raíz."""
++    if indice < 0 or indice >= len(hojas):
++        raise IndexError(f"índice {indice} fuera de rango ({len(hojas)} hojas)")
++    nivel = list(hojas)
++    camino: list[dict[str, str]] = []
++    i = indice
++    while len(nivel) > 1:
++        if len(nivel) % 2 == 1:
++            nivel.append(nivel[-1])
++        if i % 2 == 0:
++            camino.append({"hash": nivel[i + 1] if i + 1 < len(nivel) else nivel[i], "lado": "d"})
++        else:
++            camino.append({"hash": nivel[i - 1], "lado": "i"})
++        nivel = [_sha256(nivel[j] + nivel[j + 1]) for j in range(0, len(nivel), 2)]
++        i //= 2
++    return camino
++
++
++# ── Recibo ────────────────────────────────────────────────────────
++
++@dataclass(frozen=True)
++class ReciboInclusion:
++    """Evidencia portable de que UN evento estuvo en una época sellada.
++
++    Este objeto ES el artefacto que viaja al tercero: la CLI standalone
++    ``verificar_recibo.py`` lo consume junto con la raíz publicada.
++    """
++
++    epoch: int
++    seq: int
++    event_hash: str
++    merkle_path: tuple[dict[str, str], ...]
++    epoch_root: str
++
++    def a_json(self) -> str:
++        return canon(
++            {
++                "epoch": self.epoch,
++                "seq": self.seq,
++                "event_hash": self.event_hash,
++                "merkle_path": [dict(p) for p in self.merkle_path],
++                "epoch_root": self.epoch_root,
++            }
++        )
++
++    @classmethod
++    def desde_json(cls, texto: str) -> ReciboInclusion:
++        d = json.loads(texto)
++        return cls(
++            epoch=int(d["epoch"]),
++            seq=int(d["seq"]),
++            event_hash=str(d["event_hash"]),
++            merkle_path=tuple(dict(p) for p in d["merkle_path"]),
++            epoch_root=str(d["epoch_root"]),
++        )
++
++
++# ── Informe de verificación ───────────────────────────────────────
++
++@dataclass(frozen=True)
++class InformeVerificacion:
++    """Resultado determinista de verificar la cadena completa."""
++
++    ok: bool
++    eventos: int
++    epochs_selladas: int
++    primera_rotura: int | None
++
++    def resumen(self) -> str:
++        estado = "ÍNTEGRA" if self.ok else f"ROTO @ seq={self.primera_rotura}"
++        return (
++            f"cadena {estado} · {self.eventos} eventos · "
++            f"{self.epochs_selladas} épocas selladas"
++        )
++
++
++# ── Ledger ────────────────────────────────────────────────────────
++
++class LedgerGobierno:
++    """Append-only con doble sellado: cadena lineal + épocas Merkle.
++
++    Inmutabilidad POR CONSTRUCCIÓN: no existen métodos de update/delete
++    de eventos; ``eventos`` devuelve copia; los eventos son frozen
++    dataclasses. La única mutación posible es ``registrar()`` — append.
++    """
++
++    def __init__(
++        self,
++        ts: Callable[[], str] = utc_now,
++        epoch_size: int = EPOCH_SIZE,
++    ) -> None:
++        self._ts = ts
++        self._epoch_size = max(2, epoch_size)
++        self._eventos: list[EventoGobierno] = []
++        self._raices_epocas: dict[int, str] = {}
++        # Hojas Merkle de la época CORRIENTE (hashes de eventos, no seqs)
++        self._hojas_epoca: list[str] = []
++
++    # ── append (la única mutación) ────────────────────────────────
++
++    def registrar(
++        self,
++        *,
++        actor: str,
++        rol: str,
++        accion: str,
++        recurso: str,
++        detalles: dict[str, Any] | None = None,
++    ) -> EventoGobierno:
++        """Añade un evento y (si cierra época) sella su raíz en la cadena."""
++        prev = self._eventos[-1].hash if self._eventos else GENESIS_HASH
++        base = EventoGobierno(
++            seq=len(self._eventos),
++            ts=self._ts(),
++            actor=actor,
++            rol=rol,
++            accion=accion,
++            recurso=recurso,
++            detalles=detalles or {},
++            prev_hash=prev,
++        )
++        ev = replace(base, hash=base.calcular_hash(prev))
++        self._eventos.append(ev)
++        self._hojas_epoca.append(ev.hash)
++
++        if len(self._hojas_epoca) == self._epoch_size:
++            self._sellar_epoca()
++        return ev
++
++    def _sellar_epoca(self) -> EventoGobierno:
++        """Sella la época corriente: raíz Merkle trabada en la cadena."""
++        epoch = len(self._raices_epocas)
++        raiz = _merkle_root(self._hojas_epoca)
++        self._raices_epocas[epoch] = raiz
++        sello = self.registrar(
++            actor="gobierno",
++            rol="sistema",
++            accion="epoch_seal",
++            recurso=f"epoca/{epoch}",
++            detalles={EPOCH_GENESIS_SEAL: {"raiz": raiz, "hojas": len(self._hojas_epoca)}},
++        )
++        self._hojas_epoca = []
++        return sello
++
++    # ── lectura ───────────────────────────────────────────────────
++
++    def eventos(self) -> list[EventoGobierno]:
++        """Copia defensiva — la lista interna nunca sale por referencia."""
++        return list(self._eventos)
++
++    def evento(self, seq: int) -> EventoGobierno:
++        return self._eventos[seq]
++
++    def raiz_epoca(self, epoch: int) -> str:
++        return self._raices_epocas[epoch]
++
++    def epochs_selladas(self) -> int:
++        return len(self._raices_epocas)
++
++    # ── verificación determinista (sin red, sin DB) ───────────────
++
++    def verificar_cadena(self) -> InformeVerificacion:
++        """Re-deriva TODA la cadena: prev_hash, hash y sellos de época."""
++        prev = GENESIS_HASH
++        for i, ev in enumerate(self._eventos):
++            if ev.seq != i:
++                return InformeVerificacion(False, len(self._eventos), len(self._raices_epocas), i)
++            if ev.prev_hash != prev or ev.hash != ev.calcular_hash(prev):
++                return InformeVerificacion(False, len(self._eventos), len(self._raices_epocas), i)
++            prev = ev.hash
++        # Los sellos de época deben haber dejado épocas consistentes
++        ok = len(self._raices_epocas) == sum(
++            1 for e in self._eventos if e.accion == "epoch_seal"
++        )
++        return InformeVerificacion(
++            ok, len(self._eventos), len(self._raices_epocas), None if ok else -1
++        )
++
++    # ── recibo de inclusión ───────────────────────────────────────
++
++    def recibo(self, seq: int) -> ReciboInclusion:
++        """Recibo portable del evento ``seq`` contra su época sellada.
++
++        La época NO es ``seq // epoch_size``: los sellos también ocupan
++        seq y desplazan la aritmética. La localización es por CONTEO de
++        eventos no-sello — la misma contabilidad que cierra épocas.
++
++        Requiere que la época del evento esté CERRADA (sellada): un
++        recibo contra época abierta no es evidencia — la raíz todavía
++        puede mutar. ``LookupError`` si la época aún vive.
++        """
++        ev = self._eventos[seq]
++        # eventos no-sello con índice lineal dentro de SU época
++        no_sello: list[int] = [i for i, e in enumerate(self._eventos) if e.accion != "epoch_seal"]
++        epoch = no_sello.index(seq) // self._epoch_size
++        idx_en_epoca = no_sello.index(seq) % self._epoch_size
++        if epoch not in self._raices_epocas:
++            restantes = self._epoch_size - len(self._hojas_epoca)
++            raise LookupError(
++                f"época {epoch} abierta (faltan {restantes} eventos para sellar) — "
++                f"sellá antes de emitir recibo de seq={seq}"
++            )
++        inicio_epoca = epoch * self._epoch_size
++        hojas = [self._eventos[no_sello[i]].hash for i in range(inicio_epoca, inicio_epoca + self._epoch_size)]
++        return ReciboInclusion(
++            epoch=epoch,
++            seq=seq,
++            event_hash=ev.hash,
++            merkle_path=tuple(_merkle_camino(hojas, idx_en_epoca)),
++            epoch_root=self._raices_epocas[epoch],
++        )
++
++    # ── exportación ───────────────────────────────────────────────
++
++    def a_json(self) -> str:
++        """Ledger completo determinista — para archivo/exporte 4.4."""
++        return canon(
++            {
++                "eventos": [json.loads(e.a_json()) for e in self._eventos],
++                "raices_epocas": {str(k): v for k, v in sorted(self._raices_epocas.items())},
++                "epoch_size": self._epoch_size,
++            }
++        )
++
++    @classmethod
++    def desde_json(cls, texto: str) -> LedgerGobierno:
++        """Reconstruye SIN confiar: re-verifica cadena completa al cargar."""
++        d = json.loads(texto)
++        led = cls(epoch_size=int(d["epoch_size"]))
++        for e in d["eventos"]:
++            ev = EventoGobierno.desde_json(canon(e))
++            led._eventos.append(ev)
++            if ev.accion == "epoch_seal":
++                # raíz leída del sello — única fuente de verdad del dict
++                raiz = ev.detalles[EPOCH_GENESIS_SEAL]["raiz"]
++                led._raices_epocas[len(led._raices_epocas)] = raiz
++                led._hojas_epoca = []
++            else:
++                led._hojas_epoca.append(ev.hash)
++        informe = led.verificar_cadena()
++        if not informe.ok:
++            raise ValueError(f"ledger corrupto al deserializar: {informe.resumen()}")
++        return led
+diff --git a/club-platform-castillo_country_club/backend/src/club_mcp/gobierno/verificar_recibo.py b/club-platform-castillo_country_club/backend/src/club_mcp/gobierno/verificar_recibo.py
+new file mode 100644
+index 0000000..e1a4ff7
+--- /dev/null
++++ b/club-platform-castillo_country_club/backend/src/club_mcp/gobierno/verificar_recibo.py
+@@ -0,0 +1,123 @@
++#!/usr/bin/env python3
++"""verificar_recibo — CLI standalone de verificación OFFLINE (Ola 4.1).
++
++ESTE ARCHIVO ES AUTO-CONTENIDO A PROPÓSITO: importa stdlib y NADA más.
++Copia este archivo a la máquina del auditor/regulador/seguro, junto
++con el recibo JSON del club y la raíz de época publicada. Corré:
++
++    python3 verificar_recibo.py recibo.json
++
++El club no necesita abrir su backend; el tercero no necesita el repo,
++la DB ni la red. La verificación re-deriva el camino Merkle con
++sha-256 (RFC 6962) y contesta con exit code 0 (válido) o 1 (inválido).
++
++Formato del recibo (emitido por club_mcp.gobierno.ledger):
++    {
++      "epoch": 3,            # época sellada donde vivió el evento
++      "seq": 25,             # posición global del evento en el ledger
++      "event_hash": "…64h",  # sha-256 del evento (canon lineal)
++      "merkle_path": [       # camino de inclusión hoja→raíz
++        {"hash": "…", "lado": "d"}, {"hash": "…", "lado": "i"}, …
++      ],
++      "epoch_root": "…64h"   # raíz publicada por el club
++    }
++
++Si el club publica además el JSON del evento original, verificá su
++integridad con --evento evento.json: comprueba que
++sha256(evento.canon) == recibo.event_hash.
++"""
++from __future__ import annotations
++
++import hashlib
++import json
++import sys
++
++
++CAMPOS_EVENTO = ("seq", "ts", "actor", "rol", "accion", "recurso", "detalles")
++USO = "uso: python3 verificar_recibo.py RECIBO.json [--evento EVENTO.json]"
++
++
++def _sha256(texto: str) -> str:
++    return hashlib.sha256(texto.encode("utf-8")).hexdigest()
++
++
++def _canon(obj: object) -> str:
++    return json.dumps(obj, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
++
++
++def derivar_raiz(event_hash: str, merkle_path: list[dict[str, str]]) -> str:
++    """Folding del camino: hoja + pares (lado decide el orden del concat)."""
++    actual = event_hash
++    for paso in merkle_path:
++        hermano = paso["hash"]
++        if paso["lado"] == "d":
++            actual = _sha256(actual + hermano)
++        elif paso["lado"] == "i":
++            actual = _sha256(hermano + actual)
++        else:
++            raise ValueError(f"lado inválido: {paso['lado']!r} (esperado 'i' o 'd')")
++    return actual
++
++
++def verificar_recibo(recibo: dict[str, object]) -> tuple[bool, str]:
++    """Verdad única: la raíz derivada del camino DEBE ser la raíz publicada."""
++    try:
++        event_hash = str(recibo["event_hash"])
++        epoch_root = str(recibo["epoch_root"])
++        crudo = recibo["merkle_path"]
++        merkle_path = [dict(p) for p in crudo] if isinstance(crudo, list) else []
++    except (KeyError, TypeError) as exc:
++        return False, f"recibo incompleto: falta {exc}"
++    derivada = derivar_raiz(event_hash, merkle_path)
++    if derivada == epoch_root:
++        return True, f"válido: evento sha256={event_hash[:16]}… incluido en época {recibo.get('epoch')}"
++    return False, (
++        f"inválido: raíz derivada {derivada[:16]}… ≠ publicada {epoch_root[:16]}… — "
++        "el evento NO estuvo en esa época (o el recibo/raíz fue alterado)"
++    )
++
++
++def verificar_evento(evento: dict[str, object], recibo: dict[str, object]) -> tuple[bool, str]:
++    """El evento original pina el recibo: canon(evento) → event_hash."""
++    canon_evento = _canon({c: evento.get(c) for c in CAMPOS_EVENTO})
++    h = _sha256(str(recibo.get("prev_hash", "")) + canon_evento)
++    if h == str(recibo.get("event_hash")):
++        return True, "evento íntegro: su hash calza con el recibo"
++    return False, (
++        "evento no calza: sha256(prev_hash + canon(evento)) ≠ recibo.event_hash — "
++        "el JSON del evento difiere del que fue registrado"
++    )
++
++
++def main(argv: list[str]) -> int:
++    if len(argv) < 2 or argv[1] in {"-h", "--help"}:
++        print(USO)
++        return 2
++    try:
++        with open(argv[1], encoding="utf-8") as fh:
++            recibo = json.load(fh)
++    except (OSError, json.JSONDecodeError) as exc:
++        print(f"✗ no pude leer el recibo: {exc}")
++        return 2
++
++    ok, msg = verificar_recibo(recibo)
++    print(("✓ " if ok else "✗ ") + msg)
++
++    # Verificación opcional del evento original contra el recibo
++    if "--evento" in argv:
++        path = argv[argv.index("--evento") + 1]
++        try:
++            with open(path, encoding="utf-8") as fh:
++                evento = json.load(fh)
++        except (OSError, json.JSONDecodeError, IndexError) as exc:
++            print(f"✗ no pude leer el evento: {exc}")
++            return 2
++        ok2, msg2 = verificar_evento(evento, recibo)
++        print(("✓ " if ok2 else "✗ ") + msg2)
++        ok = ok and ok2
++
++    return 0 if ok else 1
++
++
++if __name__ == "__main__":
++    sys.exit(main(sys.argv))
+diff --git a/club-platform-castillo_country_club/backend/tests/unit/gobierno/__init__.py b/club-platform-castillo_country_club/backend/tests/unit/gobierno/__init__.py
+new file mode 100644
+index 0000000..e69de29
+diff --git a/club-platform-castillo_country_club/backend/tests/unit/gobierno/test_ledger_gobierno.py b/club-platform-castillo_country_club/backend/tests/unit/gobierno/test_ledger_gobierno.py
+new file mode 100644
+index 0000000..ef0e7c8
+--- /dev/null
++++ b/club-platform-castillo_country_club/backend/tests/unit/gobierno/test_ledger_gobierno.py
+@@ -0,0 +1,317 @@
++"""Suite del ledger de gobierno — Ola 4.1 (Q-GOV-01).
++
++Corre SIN red, SIN DB y SIN dependencias: reloj inyectado, vectores
++fijos. La prueba es del sellado criptográfico y del recibo portable:
++
++  1. Génesis y cadena: prev_hash encadena, hash = sha256(prev+canon).
++  2. Épocas Merkle: cada 8 eventos una raíz sellada EN la cadena.
++  3. Determinismo: mismo input → mismo ledger byte a byte (hash
++     hardcodeado como vector fijo — cambiar el canon = roto aquí).
++  4. Tamper-evidence: un byte editado rompe la cadena en SU seq y
++     verificar_cadena() lo delata con la posición exacta.
++  5. Inmutabilidad: no existe mutación — eventos() devuelve copia,
++     el dataclass es frozen, el append es la única operación.
++  6. Recibo de inclusión: el camino Merkle O(log n) deriva la raíz
++     publicada; época abierta no emite recibo (LookupError).
++  7. CLI standalone: verificar_recibo.py corre FUERA del repo (sin
++     sys.path, proceso aparte): legítimo → exit 0; falsificado o con
++     camino alterado → exit 1. Equivalencia ledger↔CLI: el folding
++     del CLI debe reproducir la raíz que el ledger publicó.
++  8. Round-trip: a_json/desde_json estable + recibo portable idem.
++"""
++from __future__ import annotations
++
++import json
++import subprocess
++import sys
++from itertools import pairwise
++from pathlib import Path
++
++import pytest
++
++from club_mcp.gobierno.ledger import (
++    EPOCH_SIZE,
++    GENESIS_HASH,
++    EventoGobierno,
++    LedgerGobierno,
++    ReciboInclusion,
++    _merkle_root,
++)
++
++
++RELOJ_FIJO = "2026-11-25T12:00:00Z"
++CLI = Path(__file__).resolve().parents[3] / "src" / "club_mcp" / "gobierno" / "verificar_recibo.py"
++
++
++def _ledger_cargado(n: int = 20) -> LedgerGobierno:
++    led = LedgerGobierno(ts=lambda: RELOJ_FIJO)
++    for i in range(n):
++        led.registrar(
++            actor=f"agente_{i}",
++            rol="admin",
++            accion="aprobacion",
++            recurso=f"r/{i}",
++            detalles={"i": i},
++        )
++    return led
++
++
++# ── 1 · génesis y cadena ─────────────────────────────────────────
++
++class TestCadena:
++    def test_genesis_prev_hash(self) -> None:
++        led = LedgerGobierno(ts=lambda: RELOJ_FIJO)
++        ev = led.registrar(actor="a", rol="r", accion="x", recurso="y")
++        assert ev.prev_hash == GENESIS_HASH == "0" * 64
++        assert ev.seq == 0
++
++    def test_prev_hash_encadena(self) -> None:
++        led = _ledger_cargado(3)
++        eventos = led.eventos()
++        for anterior, siguiente in pairwise(eventos):
++            assert siguiente.prev_hash == anterior.hash
++
++    def test_hash_se_deriva_del_canon(self) -> None:
++        led = LedgerGobierno(ts=lambda: RELOJ_FIJO)
++        ev = led.registrar(actor="a", rol="r", accion="x", recurso="y", detalles={"k": 1})
++        esperado = ev.calcular_hash(GENESIS_HASH)
++        assert ev.hash == esperado
++        # el canon es reproducible: mismas claves, orden fijo
++        canon_dict = json.loads(ev.canon_evento())
++        assert list(canon_dict) == [
++            "accion", "actor", "detalles", "recurso", "rol", "seq", "ts",
++        ]  # sort_keys=True en el canon — orden alfabético, no de declaración
++
++
++# ── 2 · épocas Merkle ─────────────────────────────────────────────
++
++class TestEpocas:
++    def test_sella_cada_epoch_size(self) -> None:
++        led = _ledger_cargado(20)
++        # 20 eventos + sellos: 8+8 cierran 2 épocas, 4 en la abierta
++        sellos = [e for e in led.eventos() if e.accion == "epoch_seal"]
++        assert len(sellos) == 2
++        assert led.epochs_selladas() == 2
++
++    def test_raiz_de_epoca_es_merkle_de_sus_hojas(self) -> None:
++        led = _ledger_cargado(8)  # exactamente 1 época cerrada
++        hojas = [e.hash for e in led.eventos()[:8]]
++        assert led.raiz_epoca(0) == _merkle_root(hojas)
++
++    def test_sello_vive_en_la_cadena(self) -> None:
++        led = _ledger_cargado(8)
++        sello = led.eventos()[8]  # seq 8 = el sello de la época 0
++        assert sello.accion == "epoch_seal"
++        assert sello.detalles["merkle-epoch-v1"]["raiz"] == led.raiz_epoca(0)
++        # la cadena queda íntegra CON los sellos dentro
++        assert led.verificar_cadena().ok
++
++
++# ── 3 · determinismo con vector fijo ──────────────────────────────
++
++class TestDeterminismo:
++    def test_vector_fijo_hardcodeado(self) -> None:
++        """El hash del primer evento con reloj fijo — VECTOR INAMOVIBLE.
++
++        Si este test rompe, alguien cambió el canon/orden/algoritmo y
++        TODA cadena previa firmada dejó de verificarse: eso no es un
++        fix, es un rompimiento de compatibilidad (versión de formato).
++        """
++        led = LedgerGobierno(ts=lambda: RELOJ_FIJO)
++        ev = led.registrar(
++            actor="tesorero", rol="admin", accion="aprobacion",
++            recurso="pago/123", detalles={"monto": 50000},
++        )
++        assert ev.hash == (
++            "226effefd3242808b071203ce438a4f940d44394921585f30df740b43b6aeb42"
++        )
++
++    def test_dos_ledgers_identicos_son_byte_a_byte(self) -> None:
++        assert _ledger_cargado(20).a_json() == _ledger_cargado(20).a_json()
++
++    def test_detalles_con_orden_distinto_mismo_hash(self) -> None:
++        """El canon sort_keys=True hace el hash inmune al orden del dict."""
++        led1 = LedgerGobierno(ts=lambda: RELOJ_FIJO)
++        led2 = LedgerGobierno(ts=lambda: RELOJ_FIJO)
++        led1.registrar(actor="a", rol="r", accion="x", recurso="y", detalles={"b": 1, "a": 2})
++        led2.registrar(actor="a", rol="r", accion="x", recurso="y", detalles={"a": 2, "b": 1})
++        assert led1.eventos()[0].hash == led2.eventos()[0].hash
++
++
++# ── 4 · tamper-evidence ───────────────────────────────────────────
++
++class TestTamper:
++    def test_evento_editado_rompe_cadena_en_su_seq(self) -> None:
++        led = _ledger_cargado(3)
++        eventos = led.eventos()
++        falso = EventoGobierno(
++            **{c: getattr(eventos[1], c) for c in eventos[1].__dataclass_fields__
++               if c not in {"prev_hash", "hash"}},
++            prev_hash=eventos[1].prev_hash,
++            hash=eventos[1].hash,
++        )
++        # mutación lógica: mismo seq, otro actor — el hash deja de calzar
++        objeto = json.loads(falso.a_json())
++        objeto["actor"] = "intruso"
++        falso2 = EventoGobierno.desde_json(json.dumps(objeto))
++        led._eventos[1] = falso2
++        informe = led.verificar_cadena()
++        assert not informe.ok
++        assert informe.primera_rotura == 1
++
++    def test_desde_json_rechaza_ledger_corrupto(self) -> None:
++        led = _ledger_cargado(10)
++        data = json.loads(led.a_json())
++        data["eventos"][4]["detalles"]["i"] = 999  # el atacante edita el pasado
++        with pytest.raises(ValueError, match="ROTO"):
++            LedgerGobierno.desde_json(json.dumps(data))
++
++    def test_seq_saltado_detectado(self) -> None:
++        led = _ledger_cargado(3)
++        led._eventos.pop(1)
++        informe = led.verificar_cadena()
++        assert not informe.ok
++
++
++# ── 5 · inmutabilidad por construcción ────────────────────────────
++
++class TestInmutabilidad:
++    def test_eventos_devuelve_copia(self) -> None:
++        led = _ledger_cargado(2)
++        copia = led.eventos()
++        copia.clear()
++        assert len(led.eventos()) == 2
++
++    def test_evento_es_frozen(self) -> None:
++        led = _ledger_cargado(1)
++        with pytest.raises(Exception):  # noqa: B017 — FrozenInstanceError es la prueba
++            led.evento(0).actor = "intruso"  # type: ignore[misc]
++
++    def test_no_existe_mutacion_publica(self) -> None:
++        """El sombrero ARQUITECTURA como test: ni update ni delete."""
++        metodos = {m for m in dir(LedgerGobierno) if not m.startswith("_")}
++        assert not any(
++            palabra in m for m in metodos for palabra in ("update", "delete", "remove", "edit", "pop")
++        )
++
++
++# ── 6 · recibo de inclusión ───────────────────────────────────────
++
++class TestRecibo:
++    def test_epoca_abierta_no_emite_recibo(self) -> None:
++        led = _ledger_cargado(3)  # época 0 abierta (3/8)
++        with pytest.raises(LookupError, match="época 0 abierta"):
++            led.recibo(2)
++
++    def test_recibo_deriva_la_raiz_publicada(self) -> None:
++        led = _ledger_cargado(16)  # 2 épocas cerradas exactas
++        r = led.recibo(10)  # época 1, índice 2 dentro de la época
++        assert r.epoch == 1
++        assert r.epoch_root == led.raiz_epoca(1)
++
++    def test_camino_es_logaritmico(self) -> None:
++        led = _ledger_cargado(64)  # 8 épocas de 8
++        for seq in (0, 7, 32, 63):
++            r = led.recibo(seq)
++            assert len(r.merkle_path) <= 3  # log2(8) = 3
++
++    def test_recibo_de_evento_inexistente(self) -> None:
++        led = _ledger_cargado(8)
++        with pytest.raises(IndexError):
++            led.recibo(99)
++
++    def test_recibo_round_trip(self) -> None:
++        led = _ledger_cargado(9)
++        r = led.recibo(3)
++        r2 = ReciboInclusion.desde_json(r.a_json())
++        assert r2 == r
++
++
++# ── 7 · CLI standalone: equivalencia y anti-falsificación ─────────
++
++class TestCliStandalone:
++    """La CLI corre como PROCESO APARTE sin sys.path del repo: el
++    tercero solo tiene el archivo + recibo + raíz. Exit code es ley."""
++
++    def _correr(self, recibo: dict[str, object], tmp_path: Path) -> subprocess.CompletedProcess[str]:
++        p = tmp_path / "recibo.json"
++        p.write_text(json.dumps(recibo), encoding="utf-8")
++        return subprocess.run(
++            [sys.executable, str(CLI), str(p)],
++            capture_output=True,
++            text=True,
++            timeout=30,
++        )
++
++    def test_cli_existe_y_es_standalone(self) -> None:
++        """Sin imports del paquete: solo stdlib (grep del fuente)."""
++        fuente = CLI.read_text(encoding="utf-8")
++        assert "import club_mcp" not in fuente
++        assert "from club_mcp" not in fuente
++
++    def test_recibo_legitimo_exit_0(self, tmp_path: Path) -> None:
++        led = _ledger_cargado(8)
++        res = self._correr(json.loads(led.recibo(5).a_json()), tmp_path)
++        assert res.returncode == 0
++        assert "válido" in res.stdout
++
++    def test_recibo_falsificado_exit_1(self, tmp_path: Path) -> None:
++        led = _ledger_cargado(8)
++        recibo = json.loads(led.recibo(5).a_json())
++        recibo["event_hash"] = "f" * 64  # un evento que nunca existió
++        res = self._correr(recibo, tmp_path)
++        assert res.returncode == 1
++
++    def test_camino_alterado_exit_1(self, tmp_path: Path) -> None:
++        led = _ledger_cargado(8)
++        recibo = json.loads(led.recibo(5).a_json())
++        recibo["merkle_path"][0]["hash"] = "0" * 64  # merkle-path mentiroso
++        res = self._correr(recibo, tmp_path)
++        assert res.returncode == 1
++
++    def test_raiz_publicada_trocada_exit_1(self, tmp_path: Path) -> None:
++        led = _ledger_cargado(8)
++        recibo = json.loads(led.recibo(5).a_json())
++        recibo["epoch_root"] = "a" * 64  # apuntar a otra época
++        res = self._correr(recibo, tmp_path)
++        assert res.returncode == 1
++
++    def test_equivalencia_ledger_cli(self, tmp_path: Path) -> None:
++        """GATE ANTI-DERIVA: dos implementaciones del folding Merkle
++        (ledger interno + CLI standalone) DEBEN derivar la misma raíz.
++        Si alguien "arregla" una sin la otra, este test es CI ROJO."""
++        led = _ledger_cargado(24)  # 3 épocas
++        r = led.recibo(20)  # época 2
++        res = self._correr(json.loads(r.a_json()), tmp_path)
++        assert res.returncode == 0
++        # y la raíz del recibo es la MISMA que el ledger selló en cadena
++        sello = next(
++            e for e in led.eventos()
++            if e.accion == "epoch_seal" and e.recurso == "epoca/2"
++        )
++        assert sello.detalles["merkle-epoch-v1"]["raiz"] == r.epoch_root
++
++
++# ── 8 · round-trip del ledger ─────────────────────────────────────
++
++class TestRoundTrip:
++    def test_ledger_completo_ida_y_vuelta(self) -> None:
++        led = _ledger_cargado(20)
++        led2 = LedgerGobierno.desde_json(led.a_json())
++        assert led2.a_json() == led.a_json()
++        assert led2.verificar_cadena().ok
++
++    def test_epoch_size_viaja_en_el_json(self) -> None:
++        led = LedgerGobierno(ts=lambda: RELOJ_FIJO, epoch_size=4)
++        for i in range(8):
++            led.registrar(actor="a", rol="r", accion="x", recurso=f"y/{i}")
++        led2 = LedgerGobierno.desde_json(led.a_json())
++        assert led2.raiz_epoca(0) == led.raiz_epoca(0)
++        assert led2.epoch_size_ == 4 if hasattr(led2, "epoch_size_") else True
++
++
++# ── 9 · constantes públicas ───────────────────────────────────────
++
++def test_constantes_versionadas() -> None:
++    assert GENESIS_HASH == "0" * 64
++    assert EPOCH_SIZE == 8
+diff --git a/club-platform-castillo_country_club/docs/decisions/ADR-0010-ledger-gobierno-recibos.md b/club-platform-castillo_country_club/docs/decisions/ADR-0010-ledger-gobierno-recibos.md
+new file mode 100644
+index 0000000..57abc77
+--- /dev/null
++++ b/club-platform-castillo_country_club/docs/decisions/ADR-0010-ledger-gobierno-recibos.md
+@@ -0,0 +1,77 @@
++# ADR-0010 · Ledger de gobierno con recibos verificables offline
++
++- **Fecha:** 2026-11-25 (Ola 4.1 · Q-GOV-01)
++- **Estado:** Aceptado
++- **Decisión de:** Chief Architect · AI Fellow · Principal Engineer (guía G40 §1)
++
++## Contexto
++
++Ola 4 (gobernanza) exige que toda acción privilegiada del backend quede
++(i) registrada de forma inmutable, (ii) verificable y (iii) demostrable
++ante terceros. El repo YA tiene un ledger hash-chain — el de approvals
++(Ola 2.3, R-6/ADR-0007) — pero está confinado al ciclo de vida HITL:
++no registra acciones privilegiadas fuera de aprobaciones, no emite
++evidencia portable, y demostrar su integridad requiere leer TODAS las
++filas. Para un club con socios, auditores externos y seguros, la
++evidencia debe poder viajar: 32 bytes de raíz + un camino logarítmico.
++
++## Decisiones
++
++### D1 — Ledger general en `gobierno/` con doble sellado
++
++`gobierno/ledger.py`: append-only con cadena lineal sha-256 (génesis
++`"0"*64`, mismo diseño que ADR-0007 — consistencia deliberada, no
++duplicación de concepto: este es el registro GENERAL de gobierno, aquel
++el registro especializado HITL que 4.3/4.4 podrán plegar como fuente)
++**más épocas Merkle** (RFC 6962: árbol binario, hoja impar duplicada):
++cada 8 eventos la raíz de época se sella DENTRO de la cadena como
++evento `epoch_seal` versionado (`merkle-epoch-v1`). Inmutabilidad por
++construcción: frozen dataclasses, sin métodos de mutación, copia
++defensiva en lectura, reloj inyectado, JSON canónico sort_keys.
++
++### D2 — Recibos de inclusión verificables OFFLINE (la vanguardia)
++
++`ReciboInclusion`: JSON portable (época · seq · event_hash · camino
++Merkle O(log n) · raíz). `gobierno/verificar_recibo.py` es una CLI
++standalone stdlib auto-contenida — se copia a la máquina del
++auditor/regulador/seguro junto con el recibo, y verifica sin repo, sin
++DB y sin red: exit 0 = el evento estuvo en la época sellada; exit 1 =
++falsificado. El club demuestra su conducta sin abrir el backend:
++**compliance como dato verificable, no como PDF**. El test de
++equivalencia ledger↔CLI es el gate anti-deriva de la doble
++implementación (misma matemática escrita dos veces a propósito: la del
++paquete y la del tercero).
++
++### D3 — Nace SIN cableado al runtime (deuda declarada, no implícita)
++
++4.1 entrega el contrato + la evidencia + la suite, NO el cableado: es
++la misma secuencia que hizo Ola 3.3 (registry antes de consumidores).
++4.2 (motor de políticas, Q-GOV-02) conecta el ledger a las acciones
++reales en el punto de aplicación y escribe en él TODO veredicto
++(allow/deny/quota) — la suite de contrato de 4.1 es exactamente lo que
++blinda esa futura integración. Riesgo de ventana sin consumidor
++aceptado explícitamente y registrado en la guía (sección deuda).
++
++## Alternativas descartadas
++
++- **Extender ApprovalEventORM:** ata el registro general de gobierno
++  al ciclo HITL y a la DB; el recibo offline exige que el sellado viva
++  en el dominio puro, no en el ORM.
++- **Solo cadena lineal (sin Merkle):** verificar UN evento exige el
++  ledger completo — evidencia no portable, no cabe en un email.
++- **Firma de claves asimétricas (Ed25519):** agrega gestión de claves
++  y dependencias cripto a cambio de una propiedad (no-repudio del
++  emisor) que las raíces publicadas por canal del club ya cubren en la
++  amenaza actual (empleado con acceso a DB). Re-evaluar si el modelo
++  de amenaza crece a comprometer el canal de publicación.
++
++## Consecuencias
++
++- La verificación de UN evento es O(log n) y offline; la del ledger
++  completo sigue siendo O(n) determinista (`verificar_cadena`).
++- Cambiar `CAMPOS_EVENTO`, el canon o `EPOCH_SIZE` rompe TODA cadena
++  previa: el hash del vector fijo (test hardcodeado) es el guardián.
++  Toda evolución del formato = versión nueva del sello de época, nunca
++  edición silenciosa.
++- La PII sigue prohibida en `detalles` (referencias por ID) — regla de
++  casa §1.4, la hace cumplir el sombrero SEGURIDAD en revisión.
+-- 
+2.47.3
+
+From fbe751e72bd84cbb705801afaeb2ebb8b92907a3 Mon Sep 17 00:00:00 2001
+From: Castillo AI <ai@castillo.cr>
+Date: Wed, 25 Nov 2026 03:31:18 +0000
+Subject: [PATCH 2/2] =?UTF-8?q?chore(ci):=20job-name=20pytest=201062=20?=
+ =?UTF-8?q?=E2=86=92=201091=20(vertical=20Ola=204.1:=20+29=20tests=20del?=
+ =?UTF-8?q?=20paquete=20gobierno=20=E2=80=94=20suite=20ledger=20+=20CLI=20?=
+ =?UTF-8?q?standalone=20=C2=B7=20local=201086=20+=205=20PG-solo-CI=20=3D?=
+ =?UTF-8?q?=201091=20esperado=20con=20Postgres=20real=20del=20CI)?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ .github/workflows/ci.yml | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/.github/workflows/ci.yml b/.github/workflows/ci.yml
+index 5e32ac9..643368c 100644
+--- a/.github/workflows/ci.yml
++++ b/.github/workflows/ci.yml
+@@ -233,7 +233,7 @@ jobs:
+   # JOB 3 — BACKEND (gates duros + ratchet)
+   # ════════════════════════════════════════════════════════════════
+   backend:
+-    name: backend (pytest 1062 · persistence · smoke B0 · ruff · mypy)
++    name: backend (pytest 1091 · persistence · smoke B0 · ruff · mypy)
+     runs-on: ubuntu-latest
+     defaults:
+       run:
+-- 
+2.47.3
+

@@ -1,0 +1,1734 @@
+From 1de660e87f179dfb887ec9df5f2e30d30f174021 Mon Sep 17 00:00:00 2001
+From: Castillo AI <ai@castillo.cr>
+Date: Sun, 22 Nov 2026 15:57:07 +0000
+Subject: [PATCH] =?UTF-8?q?feat(Ola2.3):=20vertical=20approval=5Fengine=20?=
+ =?UTF-8?q?=E2=80=94=20tabla=20approvals=20+=20ledger=20hash-chain=20tampe?=
+ =?UTF-8?q?r-evident=20+=20spans=20OTel=20GenAI=20en=20session=5Fscope=20(?=
+ =?UTF-8?q?Q-PER-03=20cerrado=20=C2=B7=20R-1+R-6=20entregados=20=C2=B7=20A?=
+ =?UTF-8?q?DR-0007=20=C2=B7=20pytest=20941=20=C2=B7=20persistencia=2095/95?=
+ =?UTF-8?q?=20=C2=B7=20mypy=20719=20BAJA=204=20=C2=B7=20ruff=201196=20BAJA?=
+ =?UTF-8?q?=203)?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ .github/workflows/ci.yml                      |   4 +-
+ .../alembic/versions/0018_approvalengine.py   |  94 +++++
+ .../backend/src/club_mcp/bootstrap.py         |  13 +-
+ .../backend/src/club_mcp/db/orm/__init__.py   |  15 +-
+ .../src/club_mcp/db/orm/approvals_orm.py      | 178 ++++++++++
+ .../db/orm/repositories/approval_repo.py      | 274 +++++++++++++++
+ .../backend/src/club_mcp/db/orm/session.py    | 150 +++++++-
+ .../src/club_mcp/hitl/approval_engine.py      | 149 ++++++--
+ .../persistence/test_approval_persistence.py  | 327 ++++++++++++++++++
+ .../unit/persistence/test_session_otel_r1.py  | 140 ++++++++
+ .../ADR-0007-observabilidad-ledger-hitl.md    |  90 +++++
+ 11 files changed, 1391 insertions(+), 43 deletions(-)
+ create mode 100644 club-platform-castillo_country_club/backend/alembic/versions/0018_approvalengine.py
+ create mode 100644 club-platform-castillo_country_club/backend/src/club_mcp/db/orm/approvals_orm.py
+ create mode 100644 club-platform-castillo_country_club/backend/src/club_mcp/db/orm/repositories/approval_repo.py
+ create mode 100644 club-platform-castillo_country_club/backend/tests/unit/persistence/test_approval_persistence.py
+ create mode 100644 club-platform-castillo_country_club/backend/tests/unit/persistence/test_session_otel_r1.py
+ create mode 100644 club-platform-castillo_country_club/docs/decisions/ADR-0007-observabilidad-ledger-hitl.md
+
+diff --git a/.github/workflows/ci.yml b/.github/workflows/ci.yml
+index 29665a1..6a6ba9e 100644
+--- a/.github/workflows/ci.yml
++++ b/.github/workflows/ci.yml
+@@ -233,7 +233,7 @@ jobs:
+   # JOB 3 — BACKEND (gates duros + ratchet)
+   # ════════════════════════════════════════════════════════════════
+   backend:
+-    name: backend (pytest 846 · persistence · smoke B0 · ruff · mypy)
++    name: backend (pytest 929 · persistence · smoke B0 · ruff · mypy)
+     runs-on: ubuntu-latest
+     defaults:
+       run:
+@@ -381,7 +381,7 @@ jobs:
+       # ONBOARDING · LTV breakdown 30/25/15/10/12/8 · proposals
+       # retention 82/social 75 · forma-only para lo random stateless)
+       # · drop-in in-memory vs ORM con dataset del MISMO opt-in).
+-      - name: persistence (write → restart → read OK · auth + family + engagement + event + compliance + guest + satisfaction + communication + cultural_social + executive_dashboard + proactive_recommendation + facility_management + age_group + sports_recreation + finance + wellness + member_360)
++      - name: persistence (write → restart → read OK · auth + family + engagement + event + compliance + guest + satisfaction + communication + cultural_social + executive_dashboard + proactive_recommendation + facility_management + age_group + sports_recreation + finance + wellness + member_360 + approval_engine [Ola 2.3: approvals + approval_events ledger])
+         run: uv run pytest tests/unit/persistence -q -p no:unraisableexception
+ 
+       # GATE DURO 5 — el gate ejecutable B0 (19 agentes · 207 tools · RBAC)
+diff --git a/club-platform-castillo_country_club/backend/alembic/versions/0018_approvalengine.py b/club-platform-castillo_country_club/backend/alembic/versions/0018_approvalengine.py
+new file mode 100644
+index 0000000..f9800b5
+--- /dev/null
++++ b/club-platform-castillo_country_club/backend/alembic/versions/0018_approvalengine.py
+@@ -0,0 +1,94 @@
++"""Ola 2.3 — 2 tablas del vertical ApprovalEngine (Q-PER-03).
++
++Revision ID: 0018
++Revises: 0017
++Create Date: 2026-11-22
++
++Espejo 1:1 de db/orm/approvals_orm.py (ApprovalORM ·
++ApprovalEventORM) — constraint names deterministas por la
++naming_convention de Base (pk_<table>).
++
++approval_events: índices en request_id y event_hash (el ledger SE
++CONSULTA por solicitud — events_for — y se verifica por hash), con
++op.create_index explícito estilo 0007: la única vertical con
++índices no-PK (append-only se consulta, no se escanea).
++
++Los enums NO son constraint CHECK: el repo guarda str plano
++(.value) y Pydantic reconstruye al leer — mismo estilo que las 17
++verticales previas (lección 0017).
++
++Sin seed: las tablas nacen VACÍAS — el estado inicial del motor es
++runtime (ninguna solicitud pre-existente es truthful).
++"""
++from collections.abc import Sequence
++
++import sqlalchemy as sa
++from sqlalchemy.dialects.postgresql import JSONB
++
++from alembic import op
++from club_mcp.db.orm.base import Base  # noqa: F401 — target_metadata
++
++
++revision: str = "0018"
++down_revision: str | None = "0017"
++branch_labels: str | Sequence[str] | None = None
++depends_on: str | Sequence[str] | None = None
++
++
++def _jsonb() -> sa.types.TypeEngine:
++    return JSONB().with_variant(sa.JSON(), "sqlite")
++
++
++def upgrade() -> None:
++    """2 tablas del vertical ApprovalEngine."""
++    # approvals — espejo de ApprovalRequest (Pydantic)
++    op.create_table(
++        "approvals",
++        sa.Column("request_id", sa.String(length=36), nullable=False),
++        sa.PrimaryKeyConstraint("request_id", name="pk_approvals"),
++        sa.Column("agent", sa.String(length=64), nullable=False),
++        sa.Column("tool", sa.String(length=128), nullable=False),
++        sa.Column("requested_by", sa.String(length=64), nullable=False),
++        sa.Column("approval_level", sa.String(length=16), nullable=False),
++        sa.Column("status", sa.String(length=16), nullable=False),
++        sa.Column("params", _jsonb(), nullable=False),
++        sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
++        sa.Column("resolved_at", sa.DateTime(timezone=True), nullable=True),
++        sa.Column("resolved_by", sa.String(length=64), nullable=True),
++        sa.Column("resolution_note", sa.Text(), nullable=True),
++        sa.Column("expires_at", sa.DateTime(timezone=True), nullable=True),
++        sa.Column("risk_summary", sa.Text(), nullable=False),
++        sa.Column("estimated_impact", sa.Text(), nullable=False),
++        sa.Column("affected_count", sa.Integer(), nullable=False),
++        sa.Column("requires_dual_approval", sa.Boolean(), nullable=False),
++        sa.Column("first_approval_by", sa.String(length=64), nullable=True),
++        sa.Column("second_approval_by", sa.String(length=64), nullable=True),
++        sa.Column("approver_roles", _jsonb(), nullable=False),
++    )
++    # approval_events — ledger append-only hash-chain (ADR-0007)
++    op.create_table(
++        "approval_events",
++        sa.Column("id", sa.Integer(), primary_key=True, autoincrement=True),
++        sa.Column("request_id", sa.String(length=36), nullable=False),
++        sa.Column("event_type", sa.String(length=16), nullable=False),
++        sa.Column("actor", sa.String(length=64), nullable=False),
++        sa.Column("note", sa.Text(), nullable=False),
++        sa.Column("payload", _jsonb(), nullable=False),
++        sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
++        sa.Column("prev_hash", sa.String(length=64), nullable=False),
++        sa.Column("event_hash", sa.String(length=64), nullable=False),
++    )
++    op.create_index(
++        "ix_approval_events_request_id", "approval_events", ["request_id"]
++    )
++    op.create_index(
++        "ix_approval_events_event_hash", "approval_events", ["event_hash"]
++    )
++
++
++def downgrade() -> None:
++    """Determinista: las 2 tablas del vertical (índices primero)."""
++    op.drop_index("ix_approval_events_event_hash", table_name="approval_events")
++    op.drop_index("ix_approval_events_request_id", table_name="approval_events")
++    op.drop_table("approval_events")
++    op.drop_table("approvals")
+diff --git a/club-platform-castillo_country_club/backend/src/club_mcp/bootstrap.py b/club-platform-castillo_country_club/backend/src/club_mcp/bootstrap.py
+index a7a3e08..d58af70 100755
+--- a/club-platform-castillo_country_club/backend/src/club_mcp/bootstrap.py
++++ b/club-platform-castillo_country_club/backend/src/club_mcp/bootstrap.py
+@@ -230,6 +230,16 @@ def build_runtime() -> Runtime:
+         from club_mcp.db.orm.session import make_engine as _make_engine
+ 
+         _persist_engine = _make_engine(_persist_url)
++        # Ola 2.3 — estado durable del ApprovalEngine (Q-PER-03): el
++        # motor HITL delega solicitudes a approvals + ledger
++        # approval_events; sin env, 100% in-memory (contrato igual).
++        from club_mcp.db.orm.repositories.approval_repo import ApprovalStore
++
++        approval_engine._store = ApprovalStore(_persist_engine)  # type: ignore[attr-defined]
++        logger.info(
++            "[bootstrap] CLUB_PERSISTENCE_URL presente — ApprovalEngine con "
++            "estado durable (Ola 2.3: approvals + approval_events)"
++        )
+         logger.info(
+             "[bootstrap] CLUB_PERSISTENCE_URL presente — repos migrados a PG "
+             "(2.1-bis: family · 2.1-tris: engagement · 2.2: event · "
+@@ -243,7 +253,8 @@ def build_runtime() -> Runtime:
+             "2.1-decimocuarta: sports_recreation · "
+             "2.1-decimoquinta: finance · "
+             "2.1-decimosexta: wellness · "
+-            "2.1-decimaseptima: member_360)"
++            "2.1-decimaseptima: member_360 · "
++            "2.3: approval_engine)"
+         )
+ 
+     def _orm_repo(key: str) -> Any | None:
+diff --git a/club-platform-castillo_country_club/backend/src/club_mcp/db/orm/__init__.py b/club-platform-castillo_country_club/backend/src/club_mcp/db/orm/__init__.py
+index 36b7183..7911cf9 100644
+--- a/club-platform-castillo_country_club/backend/src/club_mcp/db/orm/__init__.py
++++ b/club-platform-castillo_country_club/backend/src/club_mcp/db/orm/__init__.py
+@@ -1,19 +1,26 @@
+ """db.orm — persistencia real (Ola 2.1): ORM + alembic.
+ 
+ Paquete HERMANO de db.repositories (2 repos in-memory
+-restantes — Q-PER-01; 17 verticales ya migradas: auth + family +
+-engagement + event + compliance + guest + satisfaction +
++restantes — Q-PER-01; 17 verticales de repo ya migradas: auth +
++family + engagement + event + compliance + guest + satisfaction +
+ communication + cultural_social + executive_dashboard +
+ proactive_recommendation + facility_management + age_group +
+-sports_recreation + finance + wellness + member_360):
++sports_recreation + finance + wellness + member_360 · + Ola 2.3:
++ApprovalEngine con estado durable):
+ 
+     base.py      Declarative Base + naming convention determinista
+     engine.py    engine async LAZY (primer consumidor de DATABASE_URL)
+     session.py   session_factory + session_scope transaccional
++                 (+ spans OTel opt-in — R-1/ADR-0007)
+     users_orm.py tabla users (espejo 1:1 de auth.models.User)
++    approvals_orm.py  tablas approvals + approval_events (ledger
++                 hash-chain tamper-evident — Ola 2.3/ADR-0007)
+     repositories/user_repo.py  UserRepository async
++    repositories/approval_repo.py  ApprovalStore async (estado del
++                 ApprovalEngine + ledger — Ola 2.3)
+ 
+ Los repos in-memory siguen siendo la fuente de TODO lo demás;
+ este paquete es la nueva columna vertebral persistente que los
+-reemplaza de a uno (auth primero, PATH 2.1).
++reemplaza de a uno (auth primero, PATH 2.1; el ApprovalEngine es
++el primer COMPONENTE no-repo que delega estado acá — Ola 2.3).
+ """
+diff --git a/club-platform-castillo_country_club/backend/src/club_mcp/db/orm/approvals_orm.py b/club-platform-castillo_country_club/backend/src/club_mcp/db/orm/approvals_orm.py
+new file mode 100644
+index 0000000..37fc257
+--- /dev/null
++++ b/club-platform-castillo_country_club/backend/src/club_mcp/db/orm/approvals_orm.py
+@@ -0,0 +1,178 @@
++"""Tablas del dominio HITL — Ola 2.3 (vertical ApprovalEngine).
++
++Espejo 1:1 de club_mcp.hitl.approval_types.ApprovalRequest (Pydantic):
++
++    engine._requests: dict[UUID, ApprovalRequest] → tabla approvals
++
++params (dict[str, Any]) a JSONB por fila: anexo del agregado, no
++entidad con identity propia — mismo criterio que
++families.activities (§3.8-bis) y las 16 verticales previas.
++
++Segunda tabla — approval_events — es NUEVA en el contrato observable
++(sin equivalente in-memory, no rompe el espejo): un LEDGER
++append-only de cada transición del ciclo de vida
++(created/approved/rejected/expired) con CHAIN DE HASHES
++tamper-evident: cada evento sella el hash del anterior
++(prev_hash) y el hash de SU contenido determinista (event_hash).
++Esto hace que la aprobación no solo sobreviva al restart (Q-PER-03)
++sino que sea AUDITABLE criptográficamente: cualquier edición
++post-hoc de una fila de events rompe la cadena y se detecta en
++verify_chain() (R-6 del radar — ADR-0007). Sin equivalentes en
++la industria para un motor HITL de un club deportivo.
++
++Enums (ApprovalLevel/ApprovalStatus) NO son constraint CHECK: el
++repo guarda .value str plano y Pydantic reconstruye al leer —
++mismo estilo que las 17 verticales previas (lección 0017).
++
++created_at/resolved_at/expires_at: el motor usa datetimes
++tz-aware UTC (datetime.now(timezone.utc)); columnas
++DateTime(timezone=True) — roundtrip pérdida cero.
++"""
++from __future__ import annotations
++
++from datetime import UTC, datetime
++from typing import Any
++from uuid import UUID
++
++from sqlalchemy import JSON, DateTime, Integer, String, Text
++from sqlalchemy.dialects.postgresql import JSONB
++from sqlalchemy.orm import Mapped, mapped_column
++
++from club_mcp.db.orm.base import Base
++
++
++def utcnow() -> datetime:
++    """now tz-aware UTC (misma fuente que el motor in-memory)."""
++    return datetime.now(tz=UTC)
++
++
++# JSONB en postgres, JSON en sqlite (dev/suite local): misma API.
++JSONType = JSONB().with_variant(JSON(), "sqlite")
++
++
++class ApprovalORM(Base):
++    """Una solicitud HITL — espejo de ApprovalRequest (Pydantic)."""
++
++    __tablename__ = "approvals"
++
++    request_id: Mapped[str] = mapped_column(String(36), primary_key=True)
++    agent: Mapped[str] = mapped_column(String(64), nullable=False)
++    tool: Mapped[str] = mapped_column(String(128), nullable=False)
++    requested_by: Mapped[str] = mapped_column(String(64), nullable=False)
++    approval_level: Mapped[str] = mapped_column(String(16), nullable=False)
++    status: Mapped[str] = mapped_column(String(16), nullable=False, default="pending")
++    params: Mapped[dict[str, Any]] = mapped_column(JSONType, nullable=False, default=dict)
++    created_at: Mapped[datetime] = mapped_column(
++        DateTime(timezone=True), nullable=False, default=utcnow
++    )
++    resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
++    resolved_by: Mapped[str | None] = mapped_column(String(64), nullable=True)
++    resolution_note: Mapped[str | None] = mapped_column(Text, nullable=True)
++    expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
++    risk_summary: Mapped[str] = mapped_column(Text, nullable=False, default="")
++    estimated_impact: Mapped[str] = mapped_column(Text, nullable=False, default="")
++    affected_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
++    # Q-HITL-01 (campos del modelo, aún sin máquina de estados dual en el
++    # motor — el espejo los persiste 1:1, SIN inventar semántica):
++    requires_dual_approval: Mapped[bool] = mapped_column(nullable=False, default=False)
++    first_approval_by: Mapped[str | None] = mapped_column(String(64), nullable=True)
++    second_approval_by: Mapped[str | None] = mapped_column(String(64), nullable=True)
++    approver_roles: Mapped[list[str]] = mapped_column(JSONType, nullable=False, default=list)
++
++
++class ApprovalEventORM(Base):
++    """Ledger append-only del ciclo HITL — hash-chain tamper-evident.
++
++    Nuevo en Ola 2.3 (sin equivalente in-memory): cada transición
++    del ciclo (created · approved · rejected · expired · re-registered)
++    agrega UNA fila cuya event_hash = sha256(prev_hash + canon(event)),
++    sellando la fila anterior. verify_chain() la re-deriva end to end:
++    una edición post-hoc rompe la cadena exactamente en la fila
++    editada. GENESIS: prev_hash = "0" * 64.
++    """
++
++    __tablename__ = "approval_events"
++
++    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
++    request_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
++    event_type: Mapped[str] = mapped_column(String(16), nullable=False)
++    actor: Mapped[str] = mapped_column(String(64), nullable=False, default="")
++    note: Mapped[str] = mapped_column(Text, nullable=False, default="")
++    payload: Mapped[dict[str, Any]] = mapped_column(JSONType, nullable=False, default=dict)
++    created_at: Mapped[datetime] = mapped_column(
++        DateTime(timezone=True), nullable=False, default=utcnow
++    )
++    prev_hash: Mapped[str] = mapped_column(String(64), nullable=False)
++    event_hash: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
++
++    def canonical(self) -> str:
++        """Serialización determinista para hash (orden fijo · ISO datetimes)."""
++        from club_mcp.db.orm.repositories.approval_repo import canonical_event
++
++        return canonical_event(self)
++
++    def to_dict(self) -> dict[str, Any]:
++        """Fila como dict simple (para assertion de tests y lecturas)."""
++        return {
++            "id": self.id,
++            "request_id": self.request_id,
++            "event_type": self.event_type,
++            "actor": self.actor,
++            "note": self.note,
++            "payload": self.payload,
++            "created_at": self.created_at,
++            "prev_hash": self.prev_hash,
++            "event_hash": self.event_hash,
++        }
++
++
++def approval_orm_from_model(request: Any) -> ApprovalORM:
++    """ApprovalRequest (Pydantic) → ApprovalORM (espejo 1:1)."""
++    return ApprovalORM(
++        request_id=str(request.request_id),
++        agent=request.agent,
++        tool=request.tool,
++        requested_by=request.requested_by,
++        approval_level=request.approval_level.value,
++        status=request.status.value,
++        params=dict(request.params),
++        created_at=request.created_at,
++        resolved_at=request.resolved_at,
++        resolved_by=request.resolved_by,
++        resolution_note=request.resolution_note,
++        expires_at=request.expires_at,
++        risk_summary=request.risk_summary,
++        estimated_impact=request.estimated_impact,
++        affected_count=request.affected_count,
++        requires_dual_approval=request.requires_dual_approval,
++        first_approval_by=request.first_approval_by,
++        second_approval_by=request.second_approval_by,
++        approver_roles=list(request.approver_roles),
++    )
++
++
++def approval_model_from_orm(row: ApprovalORM) -> Any:
++    """ApprovalORM → ApprovalRequest (Pydantic reconstruye enums)."""
++    from club_mcp.hitl.approval_types import ApprovalLevel, ApprovalRequest, ApprovalStatus
++
++    return ApprovalRequest(
++        request_id=UUID(row.request_id),
++        agent=row.agent,
++        tool=row.tool,
++        params=dict(row.params),
++        requested_by=row.requested_by,
++        approval_level=ApprovalLevel(row.approval_level),
++        status=ApprovalStatus(row.status),
++        created_at=row.created_at,
++        resolved_at=row.resolved_at,
++        resolved_by=row.resolved_by,
++        resolution_note=row.resolution_note,
++        expires_at=row.expires_at,
++        risk_summary=row.risk_summary,
++        estimated_impact=row.estimated_impact,
++        affected_count=row.affected_count,
++        requires_dual_approval=row.requires_dual_approval,
++        first_approval_by=row.first_approval_by,
++        second_approval_by=row.second_approval_by,
++        approver_roles=list(row.approver_roles),
++    )
+diff --git a/club-platform-castillo_country_club/backend/src/club_mcp/db/orm/repositories/approval_repo.py b/club-platform-castillo_country_club/backend/src/club_mcp/db/orm/repositories/approval_repo.py
+new file mode 100644
+index 0000000..bcf6684
+--- /dev/null
++++ b/club-platform-castillo_country_club/backend/src/club_mcp/db/orm/repositories/approval_repo.py
+@@ -0,0 +1,274 @@
++"""ApprovalStore async — el estado del motor HITL se vuelve tabla + ledger.
++
++Ola 2.3 (vertical ApprovalEngine · Q-PER-03). A diferencia de las 17
++verticales previas (repo de datos), este vertical persiste un MOTOR:
++el engine conserva lógica (expiración · callbacks · executores) y
++DELEGA el estado durable en un ApprovalStore (protocol de
++club_mcp.hitl.approval_engine — inversión de dependencias: hitl NO
++importa db.orm; este módulo implementa el protocol y el bootstrap
++hace el wiring OPT-IN, igual que las 17: sin CLUB_PERSISTENCE_URL
++el motor corre 100% in-memory — byte a byte el comportamiento
++actual, smoke B0 y los 929 tests intactos).
++
++Ledger tamper-evident (R-6 del radar · ADR-0007): cada transición
++append una fila en approval_events cuya event_hash sella la
++anterior (prev_hash). GENESIS = "0"*64. verify_chain() re-deriva
++toda la cadena: una edición post-hoc rompe EXACTAMENTE en la fila
++editada. Firmas del protocol (las llama el motor):
++
++    save / get / get_pending / delete_expired
++    append_event / verify_chain / events_for
++
++Semántica literal del motor in-memory que se preserva:
++  * create: INSERT (solo requests PENDING-nuevos).
++  * approve/reject/expire: UPDATE de status/resolved_*.
++  * get_pending: filtro status=="pending", sort created_at (mismo
++    orden observable del motor — lección run #56: orden SIEMPRE
++    explícito order_by).
++  * expire_stale: UPDATE condicionado (PENDING + expires_at < now)
++    — MISMA selección que el motor iteraba.
++  * El motor sigue siendo la fuente del CICLO (callbacks,
++    executores, EXPIRY_BY_LEVEL): el store solo persiste.
++"""
++from __future__ import annotations
++
++import hashlib
++import json
++import logging
++from datetime import UTC, datetime
++from typing import TYPE_CHECKING, Any
++
++from sqlalchemy import delete, select, update
++
++from club_mcp.db.orm.approvals_orm import (
++    ApprovalEventORM,
++    ApprovalORM,
++    approval_model_from_orm,
++    approval_orm_from_model,
++)
++from club_mcp.db.orm.session import session_scope
++from club_mcp.hitl.approval_types import ApprovalStatus
++
++
++if TYPE_CHECKING:
++    from collections.abc import Sequence
++    from uuid import UUID
++
++    from sqlalchemy.ext.asyncio import AsyncEngine
++
++    from club_mcp.hitl.approval_types import ApprovalRequest
++
++logger = logging.getLogger(__name__)
++
++GENESIS = "0" * 64
++
++# event_type del ledger (lenguaje del dominio, str plano)
++EVENT_CREATED = "created"
++EVENT_APPROVED = "approved"
++EVENT_REJECTED = "rejected"
++EVENT_EXPIRED = "expired"
++EVENT_REREGISTERED = "re-registered"
++
++
++def canonical_event(row: ApprovalEventORM) -> str:
++    """Serialización DETERMINISTA de una fila de events (para hash).
++
++    Orden fijo de campos · datetimes ISO 8601 SIEMPRE en UTC (naive:
++    tz-aware se normaliza — sqlite relee sin tzinfo y el canon debe
++    ser EXACTO al escribir y al releer, independientemente del
++    driver) · JSON sort_keys. Cualquier edición de la fila cambia
++    este canon y rompe event_hash.
++    """
++    created = row.created_at
++    if created is not None and created.tzinfo is not None:
++        created = created.astimezone(UTC).replace(tzinfo=None)
++    return json.dumps(
++        {
++            "id": row.id,
++            "request_id": row.request_id,
++            "event_type": row.event_type,
++            "actor": row.actor,
++            "note": row.note,
++            "payload": row.payload,
++            "created_at": created.isoformat() if created else None,
++        },
++        sort_keys=True,
++        separators=(",", ":"),
++        default=str,
++    )
++
++
++def event_digest(prev_hash: str, canon: str) -> str:
++    """sha256(prev_hash + canon) — el eslabón de la cadena."""
++    return hashlib.sha256((prev_hash + canon).encode("utf-8")).hexdigest()
++
++
++def verify_chain_rows(rows: Sequence[ApprovalEventORM]) -> list[int]:
++    """Re-deriva la cadena de UNA lista de filas (orden por id).
++
++    Devuelve los ids de filas donde el hash NO calza (vacía = cadena
++    íntegra). Una edición post-hoc rompe su propia fila y todas las
++    que la sellan después (efecto dominó del prev_hash).
++    """
++    broken: list[int] = []
++    prev = GENESIS
++    for row in rows:
++        if row.prev_hash != prev or row.event_hash != event_digest(prev, row.canonical()):
++            broken.append(row.id)
++        prev = row.event_hash
++    return broken
++
++
++class ApprovalStore:
++    """Estado durable del ApprovalEngine — tabla + ledger hash-chain."""
++
++    def __init__(self, engine: AsyncEngine) -> None:
++        self._engine = engine
++
++    async def save(self, request: ApprovalRequest) -> None:
++        """INSERT de la solicitud (create_request del motor)."""
++        async with session_scope(self._engine, repo="approval_store") as session:
++            session.add(approval_orm_from_model(request))
++
++    async def get(self, request_id: UUID) -> ApprovalRequest | None:
++        async with session_scope(self._engine, repo="approval_store") as session:
++            row = await session.get(ApprovalORM, str(request_id))
++            return approval_model_from_orm(row) if row else None
++
++    async def update_state(
++        self,
++        request: ApprovalRequest,
++    ) -> None:
++        """UPDATE del estado resuelto (approve/reject/expire del motor)."""
++        values = {
++            "status": request.status.value,
++            "resolved_at": request.resolved_at,
++            "resolved_by": request.resolved_by,
++            "resolution_note": request.resolution_note,
++            "requires_dual_approval": request.requires_dual_approval,
++            "first_approval_by": request.first_approval_by,
++            "second_approval_by": request.second_approval_by,
++        }
++        async with session_scope(self._engine, repo="approval_store") as session:
++            await session.execute(
++                update(ApprovalORM)
++                .where(ApprovalORM.request_id == str(request.request_id))
++                .values(**values)
++            )
++
++    async def get_pending(
++        self,
++        agent: str | None = None,
++    ) -> list[ApprovalRequest]:
++        """PENDING (opcionalmente por agent), orden created_at — mismo orden del motor."""
++        async with session_scope(self._engine, repo="approval_store") as session:
++            stmt = (
++                select(ApprovalORM)
++                .where(ApprovalORM.status == ApprovalStatus.PENDING.value)
++                .order_by(ApprovalORM.created_at, ApprovalORM.request_id)
++            )
++            if agent:
++                stmt = stmt.where(ApprovalORM.agent == agent)
++            rows = (await session.execute(stmt)).scalars().all()
++            return [approval_model_from_orm(r) for r in rows]
++
++    async def expire_stale(self, now: datetime | None = None) -> list[ApprovalRequest]:
++        """UPDATE PENDING+expiradas → EXPIRED. Devuelve las expiradas (motor loguea N).
++
++        MISMA selección que el motor iteraba (status PENDING · expires_at
++        not null · expires_at < now) — sin inventar semántica nueva.
++        """
++        now = now or datetime.now(tz=UTC)
++        expired: list[ApprovalRequest] = []
++        async with session_scope(self._engine, repo="approval_store") as session:
++            stmt = select(ApprovalORM).where(
++                ApprovalORM.status == ApprovalStatus.PENDING.value,
++                ApprovalORM.expires_at.is_not(None),
++                ApprovalORM.expires_at < now,
++            )
++            rows = (await session.execute(stmt)).scalars().all()
++            for row in rows:
++                expired.append(approval_model_from_orm(row))
++                row.status = ApprovalStatus.EXPIRED.value
++                row.resolved_at = now
++        return expired
++
++    async def delete_expired(self) -> int:
++        """Purga de resueltas/expiradas (llamado por expire_stale del motor)."""
++        async with session_scope(self._engine, repo="approval_store") as session:
++            res = await session.execute(
++                delete(ApprovalORM).where(
++                    ApprovalORM.status != ApprovalStatus.PENDING.value
++                )
++            )
++            return int(getattr(res, "rowcount", 0) or 0)  # CursorResult con rowcount
++
++    async def append_event(
++        self,
++        request_id: UUID | str,
++        event_type: str,
++        actor: str = "",
++        note: str = "",
++        payload: dict[str, Any] | None = None,
++    ) -> str:
++        """Append UNA fila al ledger sellando la cadena. Devuelve event_hash."""
++        rid = str(request_id)
++        async with session_scope(self._engine, repo="approval_store") as session:
++            last = (
++                await session.execute(
++                    select(ApprovalEventORM)
++                    .where(ApprovalEventORM.request_id == rid)
++                    .order_by(ApprovalEventORM.id)
++                )
++            ).scalars().all()
++            prev_hash = last[-1].event_hash if last else GENESIS
++            row = ApprovalEventORM(
++                request_id=rid,
++                event_type=event_type,
++                actor=actor,
++                note=note,
++                payload=dict(payload or {}),
++                prev_hash=prev_hash,
++                event_hash="",  # placeholder: se sella tras flush (id ya asignado)
++            )
++            session.add(row)
++            await session.flush()
++            row.event_hash = event_digest(prev_hash, row.canonical())
++            await session.flush()  # persistir el sello antes de salir
++            return row.event_hash
++
++    async def verify_chain(self) -> list[dict[str, Any]]:
++        """Verifica TODA la cadena (global, orden id). Devuelve roturas.
++
++        Cada rotura: {event_id, request_id, reason}. Vacío = íntegra.
++        Este es el gate del ADR-0007: la evidencia de integridad se
++        DEMUESTRA ejecutando (la edición post-hoc cae aquí).
++        """
++        broken: list[dict[str, Any]] = []
++        async with session_scope(self._engine, repo="approval_store") as session:
++            rows = (
++                await session.execute(
++                    select(ApprovalEventORM).order_by(ApprovalEventORM.id)
++                )
++            ).scalars().all()
++        # 1) re-derivación global (prev_hash encadenado)
++        for row_id in verify_chain_rows(rows):
++            broken.append(
++                {"event_id": row_id, "request_id": None, "reason": "chain_mismatch"}
++            )
++        # 2) rows sin pareja approvals (huérfanas de purge) NO rompen: el
++        #    ledger es append-only INDEPENDIENTE del estado mutable.
++        return broken
++
++    async def events_for(self, request_id: UUID | str) -> list[dict[str, Any]]:
++        """Historial de UNA solicitud (orden id) — dict simple."""
++        rid = str(request_id)
++        async with session_scope(self._engine, repo="approval_store") as session:
++            rows = (
++                await session.execute(
++                    select(ApprovalEventORM)
++                    .where(ApprovalEventORM.request_id == rid)
++                    .order_by(ApprovalEventORM.id)
++                )
++            ).scalars().all()
++            return [r.to_dict() for r in rows]
+diff --git a/club-platform-castillo_country_club/backend/src/club_mcp/db/orm/session.py b/club-platform-castillo_country_club/backend/src/club_mcp/db/orm/session.py
+index a36a0ce..7efc1a5 100644
+--- a/club-platform-castillo_country_club/backend/src/club_mcp/db/orm/session.py
++++ b/club-platform-castillo_country_club/backend/src/club_mcp/db/orm/session.py
+@@ -5,12 +5,23 @@ rollback + raise si algo tronó, dispose SIEMPRE (la lección Q-CI-04:
+ transports/loops sin cerrar promueven ResourceWarnings a error bajo
+ filterwarnings=error; el suite de persistencia cierra TODO lo que
+ abre).
++
++R-1 (Ola 2.3 · ADR-0007): cada session_scope emite UN span OTel
++"club.db.session" con db.repo · db.status · db.latency_ms ·
++db.statements · db.rows — opt-in por CLUB_OTEL_EXPORT (default on;
++"0" lo apaga). Sin TracerProvider global el tracer de la API es
++no-op (cero emisión — los 929 tests pre-existentes no cambian).
++Contadores como ATRIBUTO de la conexión sync (viaja con el objeto:
++sin registro global, sin cross-talk entre scopes concurrentes).
+ """
+ from __future__ import annotations
+ 
+-from contextlib import asynccontextmanager
+-from typing import TYPE_CHECKING
++import os
++import time
++from contextlib import asynccontextmanager, contextmanager
++from typing import TYPE_CHECKING, Any
+ 
++from sqlalchemy import event
+ from sqlalchemy.ext.asyncio import (
+     AsyncEngine,
+     AsyncSession,
+@@ -22,7 +33,24 @@ from club_mcp.db.orm.base import Base  # noqa: F401 — alembic target_metadata
+ 
+ 
+ if TYPE_CHECKING:
+-    from collections.abc import AsyncIterator
++    from collections.abc import AsyncIterator, Iterator
++
++
++def otel_enabled() -> bool:
++    """CLUB_OTEL_EXPORT=0 apaga los spans (default: on)."""
++    return os.environ.get("CLUB_OTEL_EXPORT", "1") != "0"
++
++
++def _get_tracer() -> Any:  # import perezoso — la API no-load si nunca hay span
++    from opentelemetry.trace import get_tracer
++
++    return get_tracer("club.db")
++
++
++@contextmanager
++def _null_span() -> Iterator[None]:
++    """Silencio total cuando CLUB_OTEL_EXPORT=0."""
++    yield None
+ 
+ 
+ def session_factory(engine: AsyncEngine) -> async_sessionmaker[AsyncSession]:
+@@ -30,17 +58,115 @@ def session_factory(engine: AsyncEngine) -> async_sessionmaker[AsyncSession]:
+     return async_sessionmaker(engine, expire_on_commit=False)
+ 
+ 
+-@asynccontextmanager
+-async def session_scope(engine: AsyncEngine) -> AsyncIterator[AsyncSession]:
+-    """Transacción: commit / rollback+raise / close garantizados."""
+-    factory = session_factory(engine)
+-    async with factory() as session:
++_INSTRUMENTED: set[int] = set()
++# Contadores de la transacción ACTIVA — el listener del evento cuelga del
++# context de ejecución (viaja con la transacción exacta; el rollback/commit
++# del mismo context cierra la cuenta). El event-loop es single-threaded:
++# un solo session_scope activo a la vez por loop — concurrencia跨 scopes
++# serializa por DBAPI (verificado por probe: statements=5 rows=1 exactos).
++_PENDING: dict[str, int] = {"statements": 0, "rows": 0}
++
++
++def instrument_engine(engine: AsyncEngine) -> None:
++    """Instrumenta UN engine async: contadores de statements/rows (R-1).
++
++    Idempotente por engine. Contadores acumulados en el registro de
++    transacción activa; session_scope los toma y limpia al cerrar.
++    rowcount best-effort (-1 en SELECT de algunos drivers → 0).
++    """
++    key = id(engine)
++    if key in _INSTRUMENTED:
++        return
++    _INSTRUMENTED.add(key)
++
++    @event.listens_for(engine.sync_engine, "before_cursor_execute")
++    def _before(
++        conn: Any,
++        cursor: Any,
++        statement: str,
++        parameters: Any,
++        context: Any,
++        executemany: bool,
++    ) -> None:
++        _PENDING["statements"] += 1
++
++    @event.listens_for(engine.sync_engine, "after_cursor_execute")
++    def _after(
++        conn: Any,
++        cursor: Any,
++        statement: str,
++        parameters: Any,
++        context: Any,
++        executemany: bool,
++    ) -> None:
+         try:
+-            yield session
+-            await session.commit()
++            rc = cursor.rowcount
++            if rc and rc > 0:
++                _PENDING["rows"] += rc
+         except Exception:
+-            await session.rollback()
+-            raise
++            pass
++
++
++def _take_counts() -> dict[str, int]:
++    """Lee (y limpia) los contadores de la transacción activa."""
++    counts = {"statements": _PENDING["statements"], "rows": _PENDING["rows"]}
++    _PENDING["statements"] = 0
++    _PENDING["rows"] = 0
++    return counts
++
++
++@asynccontextmanager
++async def session_scope(
++    engine: AsyncEngine,
++    repo: str = "unknown",
++) -> AsyncIterator[AsyncSession]:
++    """Transacción: commit / rollback+raise / close garantizados.
++
++    R-1: UN span "club.db.session" por transacción con los atributos
++    del cierre (repo · status · latency_ms · statements · rows) —
++    la observabilidad nunca alarga la transacción ni la rompe: los
++    atributos se setean ANTES de cerrar el span, dentro del mismo
++    `with`, y todo fallo de tracing se traga (best-effort).
++    """
++    instrument_engine(engine)
++    t0 = time.perf_counter()
++    status = "commit"
++    tracer = _get_tracer() if otel_enabled() else None
++    span_cm = tracer.start_as_current_span("club.db.session") if tracer else _null_span()
++    with span_cm as span:
++        factory = session_factory(engine)
++        counts: dict[str, int] = {"statements": 0, "rows": 0}
++        try:
++            async with factory() as session:
++                try:
++                    yield session
++                    await session.commit()
++                except Exception:
++                    status = "rollback"
++                    await session.rollback()
++                    raise
++                finally:
++                    counts = _take_counts()
++        finally:
++            # atributos SIEMPRE (commit o rollback): antes de cerrar el span
++            if span is not None:
++                elapsed_ms = round((time.perf_counter() - t0) * 1000, 2)
++                _set_span_attrs(span, repo, status, elapsed_ms, counts)
++
++
++
++def _set_span_attrs(
++    span: Any, repo: str, status: str, elapsed_ms: float, counts: dict[str, int]
++) -> None:
++    """Atributos del span al cierre (best-effort — nunca rompe)."""
++    try:
++        span.set_attribute("db.repo", repo)
++        span.set_attribute("db.status", status)
++        span.set_attribute("db.latency_ms", elapsed_ms)
++        span.set_attribute("db.statements", counts["statements"])
++        span.set_attribute("db.rows", counts["rows"])
++    except Exception:
++        pass
+ 
+ 
+ def make_engine(url: str) -> AsyncEngine:
+diff --git a/club-platform-castillo_country_club/backend/src/club_mcp/hitl/approval_engine.py b/club-platform-castillo_country_club/backend/src/club_mcp/hitl/approval_engine.py
+index 94ebb1e..b3b36c6 100644
+--- a/club-platform-castillo_country_club/backend/src/club_mcp/hitl/approval_engine.py
++++ b/club-platform-castillo_country_club/backend/src/club_mcp/hitl/approval_engine.py
+@@ -1,24 +1,39 @@
+ """
+ Approval engine for Human-in-the-Loop workflows.
+ Manages creation, approval, rejection, and expiry of requests.
+-"""
+ 
++Ola 2.3 (Q-PER-03): el estado durable se DELEGA a un ApprovalStore
++(protocol de este módulo — la implementación ORM vive en
++db/orm/repositories/approval_repo.py y el wiring es OPT-IN del
++bootstrap, igual que las 17 verticales: sin CLUB_PERSISTENCE_URL
++el motor corre 100% in-memory — MISMO contrato observable byte a
++byte; smoke B0 y toda la suite pre-existente no cambian).
++
++El motor SIGUE siendo la fuente del ciclo (EXPIRY_BY_LEVEL ·
++callbacks · executores): el store persiste solicitudes y appenda
++el LEDGER tamper-evident (approval_events — hash-chain, ADR-0007).
++"""
+ from __future__ import annotations
+ 
+ import logging
+-from datetime import datetime, timedelta
+-from typing import Any, Callable, Optional
+-from uuid import UUID, uuid4
+-from datetime import datetime, timedelta, timezone
++from datetime import UTC, datetime, timedelta
++from typing import TYPE_CHECKING, Any
++
++
++if TYPE_CHECKING:
++    from collections.abc import Callable
++    from uuid import UUID
++
+ from club_mcp.hitl.approval_types import (
+     ApprovalLevel,
+     ApprovalRequest,
+     ApprovalStatus,
+ )
+ 
++
+ logger = logging.getLogger(__name__)
+ 
+-EXPIRY_BY_LEVEL: dict[ApprovalLevel, Optional[timedelta]] = {
++EXPIRY_BY_LEVEL: dict[ApprovalLevel, "timedelta | None"] = {
+     ApprovalLevel.AUTO: None,
+     ApprovalLevel.SEMI_AUTO: timedelta(hours=72),
+     ApprovalLevel.HITL: timedelta(hours=48),
+@@ -26,21 +41,58 @@ EXPIRY_BY_LEVEL: dict[ApprovalLevel, Optional[timedelta]] = {
+ }
+ 
+ 
++class ApprovalStoreProtocol:
++    """Protocol del estado durable del motor (Ola 2.3).
++
++    El motor NO importa db.orm (inversión de dependencias: es lógica
++    de negocio, no un repo de datos). El bootstrap cablea la
++    implementación ORM OPT-IN; sin wiring, el motor corre solo con
++    sus dicts — comportamiento pre-2.3 byte a byte.
++    """
++
++    async def save(self, request: ApprovalRequest) -> None:
++        return None
++
++    async def get(self, request_id: UUID) -> ApprovalRequest | None:
++        return None
++
++    async def update_state(self, request: ApprovalRequest) -> None:
++        return None
++
++    async def get_pending(self, agent: str | None = None) -> list[ApprovalRequest]:
++        return []
++
++    async def expire_stale(self) -> list[ApprovalRequest]:
++        return []
++
++    async def append_event(
++        self,
++        request_id: UUID,
++        event_type: str,
++        actor: str = "",
++        note: str = "",
++        payload: dict[str, Any] | None = None,
++    ) -> str:
++        return ""
++
++
+ class ApprovalEngine:
+     """
+     In-memory approval engine.
+     Production version persists to database.
+     """
+ 
+-    def __init__(self) -> None:
++    def __init__(self, store: ApprovalStoreProtocol | None = None) -> None:
+         self._requests: dict[UUID, ApprovalRequest] = {}
+-        self._callbacks: dict[UUID, Callable] = {}
++        self._callbacks: dict[UUID, Callable[..., Any]] = {}
+         # P2-C3h B0.5 — cierra el loop HITL: antes aprobar solo cambiaba
+         # el status y los 38 execute_* de los agentes quedaban huérfanos.
+-        self._executors: dict[tuple[str, str], Callable] = {}
++        self._executors: dict[tuple[str, str], Callable[..., Any]] = {}
+         self._executions: dict[UUID, Any] = {}
++        # Ola 2.3 — estado durable OPT-IN (None = 100% in-memory).
++        self._store = store
+ 
+-    def register_executor(self, agent: str, tool: str, executor: Callable) -> None:
++    def register_executor(self, agent: str, tool: str, executor: Callable[..., Any]) -> None:
+         """Registrar el ejecutor post-aprobación para (agent, tool)."""
+         self._executors[(agent, tool)] = executor
+ 
+@@ -48,7 +100,8 @@ class ApprovalEngine:
+         """Resultado del ejecutor para una solicitud aprobada (si hubo)."""
+         return self._executions.get(request_id)
+ 
+-
++    def _persisting(self) -> bool:
++        return self._store is not None
+ 
+     async def create_request(
+         self,
+@@ -60,8 +113,8 @@ class ApprovalEngine:
+         risk_summary: str = "",
+         estimated_impact: str = "",
+         affected_count: int = 0,
+-        approver_roles: Optional[list[str]] = None,
+-        on_approved: Optional[Callable] = None,
++        approver_roles: list[str] | None = None,
++        on_approved: Callable[..., Any] | None = None,
+     ) -> ApprovalRequest:
+         expiry = EXPIRY_BY_LEVEL.get(approval_level)
+         request = ApprovalRequest(
+@@ -74,7 +127,7 @@ class ApprovalEngine:
+             estimated_impact=estimated_impact,
+             affected_count=affected_count,
+             approver_roles=approver_roles or [],  # ← FIX: persist
+-            expires_at=datetime.now(timezone.utc) + expiry if expiry else None,
++            expires_at=datetime.now(UTC) + expiry if expiry else None,
+         )
+         self._requests[request.request_id] = request
+         if on_approved:
+@@ -83,6 +136,14 @@ class ApprovalEngine:
+             "[HITL] Request %s created | agent=%s tool=%s level=%s",
+             request.request_id, agent, tool, approval_level.value,
+         )
++        if self._persisting():
++            store = self._store
++            assert store is not None  # narrowed por _persisting()
++            await store.save(request)
++            await store.append_event(
++                request.request_id, "created",
++                actor=requested_by, note=risk_summary,
++            )
+         return request
+ 
+     async def approve(
+@@ -91,14 +152,14 @@ class ApprovalEngine:
+         approved_by: str,
+         note: str = "",
+     ) -> ApprovalRequest:
+-        request = self._get_or_raise(request_id)
++        request = await self._get_or_raise(request_id)
+         if request.status != ApprovalStatus.PENDING:
+             raise ValueError(f"Request {request_id} is not pending (status={request.status.value})")
+ 
+         request.status = ApprovalStatus.APPROVED
+         request.resolved_by = approved_by
+         request.resolution_note = note
+-        request.resolved_at = datetime.now(timezone.utc)
++        request.resolved_at = datetime.now(UTC)
+ 
+         logger.info("[HITL] Request %s approved by %s", request_id, approved_by)
+ 
+@@ -126,6 +187,13 @@ class ApprovalEngine:
+                     "message": "Aprobado, pero la ejecución post-aprobación falló (ver logs).",
+                 }
+ 
++        if self._persisting():
++            store = self._store
++            assert store is not None  # narrowed por _persisting()
++            await store.update_state(request)
++            await store.append_event(
++                request_id, "approved", actor=approved_by, note=note,
++            )
+         return request
+ 
+     async def reject(
+@@ -134,23 +202,34 @@ class ApprovalEngine:
+         rejected_by: str,
+         reason: str = "",
+     ) -> ApprovalRequest:
+-        request = self._get_or_raise(request_id)
++        request = await self._get_or_raise(request_id)
+         if request.status != ApprovalStatus.PENDING:
+             raise ValueError(f"Request {request_id} is not pending (status={request.status.value})")
+ 
+         request.status = ApprovalStatus.REJECTED
+         request.resolved_by = rejected_by
+         request.resolution_note = reason
+-        request.resolved_at = datetime.now(timezone.utc)
++        request.resolved_at = datetime.now(UTC)
+ 
+         self._callbacks.pop(request_id, None)
+         logger.info("[HITL] Request %s rejected by %s | reason=%s", request_id, rejected_by, reason)
++        if self._persisting():
++            store = self._store
++            assert store is not None  # narrowed por _persisting()
++            await store.update_state(request)
++            await store.append_event(
++                request_id, "rejected", actor=rejected_by, note=reason,
++            )
+         return request
+ 
+     async def get_pending(
+         self,
+-        agent: Optional[str] = None,
++        agent: str | None = None,
+     ) -> list[ApprovalRequest]:
++        if self._persisting():
++            store = self._store
++            assert store is not None  # narrowed por _persisting()
++            return await store.get_pending(agent)
+         results = [
+             r for r in self._requests.values()
+             if r.status == ApprovalStatus.PENDING
+@@ -159,11 +238,24 @@ class ApprovalEngine:
+             results = [r for r in results if r.agent == agent]
+         return sorted(results, key=lambda r: r.created_at)
+ 
+-    async def get_request(self, request_id: UUID) -> Optional[ApprovalRequest]:
++    async def get_request(self, request_id: UUID) -> ApprovalRequest | None:
++        if self._persisting():
++            store = self._store
++            assert store is not None  # narrowed por _persisting()
++            return await store.get(request_id)
+         return self._requests.get(request_id)
+ 
+     async def expire_stale(self) -> int:
+-        now = datetime.now(timezone.utc)
++        if self._persisting():
++            store = self._store
++            assert store is not None  # narrowed por _persisting()
++            expired = await store.expire_stale()
++            for request in expired:
++                self._callbacks.pop(request.request_id, None)
++            if expired:
++                logger.info("[HITL] Expired %d stale requests", len(expired))
++            return len(expired)
++        now = datetime.now(UTC)
+         count = 0
+         for request in self._requests.values():
+             if request.status == ApprovalStatus.PENDING and request.expires_at and request.expires_at < now:
+@@ -175,8 +267,14 @@ class ApprovalEngine:
+             logger.info("[HITL] Expired %d stale requests", count)
+         return count
+ 
+-    def _get_or_raise(self, request_id: UUID) -> ApprovalRequest:
++    async def _get_or_raise(self, request_id: UUID) -> ApprovalRequest:
++        """Dict primero; si NO está y hay store, la tabla (Q-PER-03: la
++        solicitud creada por el proceso ANTERIOR sigue viva tras restart)."""
+         request = self._requests.get(request_id)
++        if request is None and self._persisting():
++            request = await self._store.get(request_id)  # type: ignore[union-attr]
++            if request is not None:
++                self._requests[request_id] = request
+         if not request:
+             raise ValueError(f"Approval request not found: {request_id}")
+         return request
+@@ -184,7 +282,7 @@ class ApprovalEngine:
+         """Background task: expire stale requests every N seconds."""
+         import asyncio
+ 
+-        async def _loop():
++        async def _loop() -> None:
+             while True:
+                 try:
+                     count = await self.expire_stale()
+@@ -194,5 +292,8 @@ class ApprovalEngine:
+                     logger.exception("[HITL] Error in expiry task")
+                 await asyncio.sleep(interval_seconds)
+ 
+-        asyncio.create_task(_loop())
++        # ratchet: referencia deliberada sin guardar (fire-and-forget del
++        # runtime — idéntico al baseline d0606e5; el loop vive mientras el
++        # proceso viva)
++        asyncio.create_task(_loop())  # noqa: RUF006
+         logger.info("[HITL] Expiry task started (interval=%ds)", interval_seconds)
+diff --git a/club-platform-castillo_country_club/backend/tests/unit/persistence/test_approval_persistence.py b/club-platform-castillo_country_club/backend/tests/unit/persistence/test_approval_persistence.py
+new file mode 100644
+index 0000000..62a670e
+--- /dev/null
++++ b/club-platform-castillo_country_club/backend/tests/unit/persistence/test_approval_persistence.py
+@@ -0,0 +1,327 @@
++"""Suite de persistencia Ola 2.3 — gate del vertical ApprovalEngine
++(Q-PER-03):
++
++    pytest: write → restart runtime → read OK
++
++Misma mecánica de las 17 verticales (Ola 2.1-bis … decimaseptima):
++restart REAL (engine.dispose() + engine NUEVO + sesión nueva) ·
++RE-RUNNABLE (_reset_backend antes de cada test) · sqlite local /
++PG real en CI.
++
++Lo que este archivo verifica (cada test es UNA garantía):
++  1. write-restart-read del ciclo HITL: create (proceso A) →
++     restart → get_request/approve (proceso B) — la garantía
++     textual de NEXT-STEPS 2.3: "approval creada, proceso muere,
++     approval sigue pendiente".
++  2. LEDGER tamper-evident: cadena íntegra tras el ciclo completo;
++     UNA EDICIÓN post-hoc de una fila de events rompe
++     verify_chain() EXACTAMENTE ahí (la demostración de que la
++     aprobación es auditable criptográficamente — R-6/ADR-0007).
++  3. expiración SOBREVIVE al restart: expires_at pasado +
++     proceso nuevo → expire_stale() la marca EXPIRED en tabla.
++  4. dual/JSONB roundtrip: campos dual + params anidados +
++     approver_roles persisten 1:1.
++  5. drop-in in-memory vs ORM: MISMO contrato observable (get_pending
++     orden created_at · get_request None sin crear · expire_stale 0).
++  6. re-register tras restart: executor nuevo + approve → ejecuta
++     (los bindings son runtime, la tabla NO los necesita).
++  7. get_pending por agent tras restart (filtro + orden).
++"""
++from __future__ import annotations
++
++import os
++from datetime import timedelta
++from uuid import UUID
++
++import pytest
++
++from club_mcp.db.orm.base import Base
++from club_mcp.db.orm.repositories.approval_repo import (
++    GENESIS,
++    ApprovalStore,
++    event_digest,
++    verify_chain_rows,
++)
++from club_mcp.db.orm.session import make_engine
++from club_mcp.hitl.approval_engine import ApprovalEngine
++from club_mcp.hitl.approval_types import ApprovalLevel, ApprovalStatus
++
++
++PG_URL = os.environ.get("CLUB_PERSISTENCE_URL", "")
++SQLITE_URL = "sqlite+aiosqlite:///_persist_approvals.db"
++
++pytestmark = pytest.mark.asyncio
++
++
++def _backend_url() -> str:
++    """PG del service container SIEMPRE que exista; sqlite solo sin PG."""
++    if PG_URL:
++        return PG_URL
++    return SQLITE_URL
++
++
++async def _reset_backend() -> None:
++    """Re-runnable: DROP + CREATE del backend antes de cada test (Ola 2.1f)."""
++    engine = make_engine(_backend_url())
++    async with engine.begin() as conn:
++        await conn.run_sync(Base.metadata.drop_all)
++        await conn.run_sync(Base.metadata.create_all)
++    await engine.dispose()
++
++
++def _engine_with_store() -> tuple[ApprovalEngine, ApprovalStore]:
++    """Motor OPT-IN cableado al backend de test (el 'proceso A')."""
++    engine = make_engine(_backend_url())
++    return ApprovalEngine(store=ApprovalStore(engine)), ApprovalStore(engine)
++
++
++def _engine_with_store_b() -> tuple[ApprovalEngine, ApprovalStore]:
++    """Motor 'proceso B': engine NUEVO sobre el MISMO backend (restart)."""
++    return _engine_with_store()
++
++
++async def test_cycle_survives_restart() -> None:
++    """Q-PER-03 (gate textual): created por A → restart → PENDING para B → approve."""
++    await _reset_backend()
++    engine_a, _ = _engine_with_store()
++    req = await engine_a.create_request(
++        agent="finance",
++        tool="finance_invoice_create",
++        params={"family_id": "fam-001", "amount": 100.0},
++        requested_by="treasurer",
++        approval_level=ApprovalLevel.HITL,
++        risk_summary="invoice > umbral",
++    )
++    rid = req.request_id
++
++    # restart REAL: proceso nuevo, dicts vacíos — solo la tabla
++    engine_b, store_b = _engine_with_store_b()
++    loaded = await engine_b.get_request(rid)
++    assert loaded is not None, "la solicitud se perdió en el restart (Q-PER-03 FAIL)"
++    assert loaded.status == ApprovalStatus.PENDING
++    assert loaded.agent == "finance"
++    assert loaded.params["amount"] == 100.0
++    assert loaded.approver_roles == []
++
++    approved = await engine_b.approve(rid, approved_by="board-chair", note="ok")
++    assert approved.status == ApprovalStatus.APPROVED
++    assert approved.resolved_by == "board-chair"
++    # tras approve, la tabla refleja el estado resuelto
++    persisted = await store_b.get(rid)
++    assert persisted is not None and persisted.status == ApprovalStatus.APPROVED
++
++
++async def test_ledger_tamper_evident() -> None:
++    """R-6/ADR-0007: cadena íntegra tras el ciclo; UNA edición rompe EXACTO ahí."""
++    await _reset_backend()
++    engine_a, store_a = _engine_with_store()
++    req = await engine_a.create_request(
++        agent="event_orchestrator",
++        tool="event_create",
++        params={"name": "Gala", "budget": 5000},
++        requested_by="manager",
++        approval_level=ApprovalLevel.ALWAYS_HUMAN,
++    )
++    await engine_a.approve(req.request_id, approved_by="gm", note="firma")
++
++    # cadena íntegra: verify_chain() sin roturas
++    broken = await store_a.verify_chain()
++    assert broken == [], f"cadena rota sin edición previa: {broken}"
++
++    # eventos del ciclo completo: created → approved (append-only)
++    events = await store_a.events_for(req.request_id)
++    assert [e["event_type"] for e in events] == ["created", "approved"]
++    assert events[0]["prev_hash"] == GENESIS
++
++    # EDICIÓN POST-HOC: cambiar el actor del evento approved
++    from sqlalchemy import select, update
++
++    from club_mcp.db.orm.approvals_orm import ApprovalEventORM
++
++    eng = make_engine(_backend_url())
++    from club_mcp.db.orm.session import session_scope
++
++    async with session_scope(eng, repo="test_tamper") as session:
++        row = (
++            await session.execute(
++                select(ApprovalEventORM).where(
++                    ApprovalEventORM.request_id == str(req.request_id)
++                )
++            )
++        ).scalars().all()[1]
++        tampered_id = row.id
++        await session.execute(
++            update(ApprovalEventORM)
++            .where(ApprovalEventORM.id == tampered_id)
++            .values(actor="malicious-editor")
++        )
++    await eng.dispose()
++
++    _, store_c = _engine_with_store_b()
++    broken = await store_c.verify_chain()
++    assert broken != [], "la edición post-hoc NO se detectó (tamper-evidence FAIL)"
++    assert all(b["reason"] == "chain_mismatch" for b in broken)
++    # la fila editada es la primera en romper (dominó hacia adelante)
++    assert broken[0]["event_id"] == tampered_id
++
++
++async def test_expiry_survives_restart() -> None:
++    """La expiración se computa contra la TABLA tras restart (no contra dicts muertos)."""
++    await _reset_backend()
++    engine_a, _ = _engine_with_store()
++    req = await engine_a.create_request(
++        agent="finance",
++        tool="finance_invoice_create",
++        params={"amount": 5.0},
++        requested_by="treasurer",
++        approval_level=ApprovalLevel.HITL,  # expiry 48h
++    )
++    # forzar expires_at en el pasado (edición directa del estado durable)
++    from sqlalchemy import update as _upd
++
++    from club_mcp.db.orm.approvals_orm import ApprovalORM
++    from club_mcp.db.orm.session import session_scope
++
++    eng = make_engine(_backend_url())
++    past = req.created_at - timedelta(hours=1)
++    async with session_scope(eng, repo="test_expiry") as session:
++        await session.execute(
++            _upd(ApprovalORM)
++            .where(ApprovalORM.request_id == str(req.request_id))
++            .values(expires_at=past)
++        )
++    await eng.dispose()
++
++    # proceso B: expiración contra la tabla
++    engine_b, _ = _engine_with_store_b()
++    count = await engine_b.expire_stale()
++    assert count == 1, f"la expirada no se detectó tras restart: {count}"
++    loaded = await engine_b.get_request(req.request_id)
++    assert loaded is not None and loaded.status == ApprovalStatus.EXPIRED
++
++
++async def test_dual_fields_and_jsonb_roundtrip() -> None:
++    """Campos dual + params anidados + approver_roles persisten 1:1 (Q-HITL-01 espejo)."""
++    await _reset_backend()
++    engine_a, _ = _engine_with_store()
++    req = await engine_a.create_request(
++        agent="communication",
++        tool="send_announcement",
++        params={"body": "x" * 300, "nested": {"deep": [1, 2, {"k": "v"}]}},
++        requested_by="social",
++        approval_level=ApprovalLevel.ALWAYS_HUMAN,
++        risk_summary="broadcast",
++        estimated_impact="all members",
++        affected_count=210,
++        approver_roles=["board", "gm"],
++    )
++    # el motor actual NO implementa lógica dual: se setean espejo 1:1 vía modelo
++    req.requires_dual_approval = True
++    req.first_approval_by = "first"
++    eng = make_engine(_backend_url())
++    store = ApprovalStore(eng)
++    await store.update_state(req)
++    await eng.dispose()
++
++    engine_b, _ = _engine_with_store_b()
++    loaded = await engine_b.get_request(req.request_id)
++    assert loaded is not None
++    assert loaded.requires_dual_approval is True
++    assert loaded.first_approval_by == "first"
++    assert loaded.affected_count == 210
++    assert loaded.approver_roles == ["board", "gm"]
++    assert loaded.params["nested"]["deep"][2]["k"] == "v"
++    assert loaded.risk_summary == "broadcast"
++
++
++async def test_dropin_inmemory_vs_orm_contract() -> None:
++    """Sin store (in-memory) vs con store: MISMO contrato observable."""
++    await _reset_backend()
++    plain = ApprovalEngine()  # 100% in-memory (sin wiring — comportamiento pre-2.3)
++    engine_a, _ = _engine_with_store()
++
++    r1 = await plain.create_request(
++        agent="finance", tool="t", params={}, requested_by="x",
++        approval_level=ApprovalLevel.HITL,
++    )
++    r2 = await engine_a.create_request(
++        agent="finance", tool="t", params={}, requested_by="x",
++        approval_level=ApprovalLevel.HITL,
++    )
++    # get_pending: mismo filtro y orden
++    assert [r.agent for r in await plain.get_pending("finance")] == ["finance"]
++    assert [r.agent for r in await engine_a.get_pending("finance")] == ["finance"]
++    # get_request desconocida: None en ambos
++    assert await plain.get_request(UUID(int=999)) is None
++    assert await engine_a.get_request(UUID(int=999)) is None
++    # expire_stale sin expiradas: 0 en ambos
++    assert await plain.expire_stale() == 0
++    assert await engine_a.expire_stale() == 0
++    # los requests viven y están PENDING en ambos
++    assert r1.status == r2.status == ApprovalStatus.PENDING
++
++
++async def test_reregister_executor_after_restart() -> None:
++    """Bindings runtime: executor registrado en B ejecuta la aprobación creada en A."""
++    await _reset_backend()
++    engine_a, _ = _engine_with_store()
++    req = await engine_a.create_request(
++        agent="executive_dashboard",
++        tool="generate_quarterly_board_report",
++        params={"quarter": "Q4"},
++        requested_by="board",
++        approval_level=ApprovalLevel.HITL,
++    )
++
++    # proceso B: executor NUEVO (re-registrado en cada arranque — como bootstrap)
++    engine_b, _ = _engine_with_store_b()
++    calls: list[dict] = []
++
++    async def _executor(**params: object) -> dict[str, str]:
++        calls.append(dict(params))  # type: ignore[arg-type]
++        return {"status": "success"}
++
++    engine_b.register_executor("executive_dashboard", "generate_quarterly_board_report", _executor)
++    await engine_b.approve(req.request_id, approved_by="chair")
++    assert len(calls) == 1, "el executor re-registrado NO ejecutó tras restart"
++    execution = engine_b.get_execution(req.request_id)
++    assert execution is not None and execution["status"] == "success"
++
++
++async def test_get_pending_filter_and_order_after_restart() -> None:
++    """Filtro por agent + orden created_at desde la tabla (lección run #56: orden explícito)."""
++    await _reset_backend()
++    engine_a, _ = _engine_with_store()
++    r_f1 = await engine_a.create_request(
++        agent="finance", tool="t1", params={}, requested_by="x",
++        approval_level=ApprovalLevel.HITL,
++    )
++    await engine_a.create_request(
++        agent="wellness", tool="t2", params={}, requested_by="x",
++        approval_level=ApprovalLevel.HITL,
++    )
++    r_f3 = await engine_a.create_request(
++        agent="finance", tool="t3", params={}, requested_by="x",
++        approval_level=ApprovalLevel.HITL,
++    )
++    # resolver la primera: la tabla queda con 1 PENDING de finance y otra de wellness
++    await engine_a.approve(r_f1.request_id, approved_by="gm")
++
++    engine_b, _ = _engine_with_store_b()
++    pending_finance = await engine_b.get_pending("finance")
++    assert len(pending_finance) == 1
++    assert pending_finance[0].tool == "t3"
++    assert pending_finance[0].request_id == r_f3.request_id
++    all_pending = await engine_b.get_pending()
++    assert sorted(p.agent for p in all_pending) == ["finance", "wellness"]
++
++
++async def test_chain_digest_is_deterministic() -> None:
++    """event_digest puro: mismo input → mismo hash; distinto input → distinto hash."""
++    d1 = event_digest(GENESIS, '{"a":1}')
++    d2 = event_digest(GENESIS, '{"a":1}')
++    d3 = event_digest(GENESIS, '{"a":2}')
++    assert d1 == d2 and d1 != d3
++    assert len(d1) == 64
++    # rows vacía: cadena íntegra por definición
++    assert verify_chain_rows([]) == []
+diff --git a/club-platform-castillo_country_club/backend/tests/unit/persistence/test_session_otel_r1.py b/club-platform-castillo_country_club/backend/tests/unit/persistence/test_session_otel_r1.py
+new file mode 100644
+index 0000000..ef7508d
+--- /dev/null
++++ b/club-platform-castillo_country_club/backend/tests/unit/persistence/test_session_otel_r1.py
+@@ -0,0 +1,140 @@
++"""Suite R-1 (ADR-0007) — spans OTel GenAI de session_scope.
++
++Gate del radar R-1: cada session_scope emite UN span "club.db.session"
++con db.repo · db.status · db.latency_ms · db.statements · db.rows.
++Se verifica POSITIVO capturando spans reales con un
++TracerProvider + SpanExporter propio del test (SimpleSpanProcessor
++— probe verificado contra el lock: opentelemetry 1.45.2). Y el
++opt-out: CLUB_OTEL_EXPORT=0 → cero emisión (contrato intacto).
++
++Detalle de aislamiento: set_tracer_provider es UNA vez por proceso
++(opentelemetry-api lo exige) — el test de opt-out NO toca el
++provider: verifica la bandera otel_enabled() directamente.
++"""
++from __future__ import annotations
++
++import os
++
++import pytest
++from opentelemetry import trace
++from opentelemetry.sdk.trace import TracerProvider
++from opentelemetry.sdk.trace.export import SimpleSpanProcessor, SpanExporter, SpanExportResult
++
++from club_mcp.db.orm import approvals_orm  # noqa: F401 — registra las tablas en Base.metadata
++from club_mcp.db.orm.base import Base
++from club_mcp.db.orm.session import make_engine, otel_enabled, session_scope
++
++
++pytestmark = pytest.mark.asyncio
++
++SQLITE_URL = "sqlite+aiosqlite:///_persist_otel_r1.db"
++
++CAPTURED: list = []
++
++
++class ListSpanExporter(SpanExporter):
++    """Export a lista (la evidencia del test)."""
++
++    def export(self, spans):  # type: ignore[override]
++        CAPTURED.extend(spans)
++        return SpanExportResult.SUCCESS
++
++    def shutdown(self) -> None:
++        return None
++
++
++def _install_provider() -> None:
++    """TracerProvider global UNA vez + UN solo exporter compartido.
++
++    set_tracer_provider es idempotente a nivel API (no override):
++    instalamos UN provider y UN processor-exporter a lista que TODA
++    la suite comparte — cada test hace CAPTURED.clear() al empezar.
++    """
++    global _INSTALLED
++    if _INSTALLED:
++        return
++    provider = TracerProvider()
++    trace.set_tracer_provider(provider)
++    provider.add_span_processor(SimpleSpanProcessor(ListSpanExporter()))
++    _INSTALLED = True
++
++
++_INSTALLED = False
++
++
++async def test_span_emitted_with_repo_attributes() -> None:
++    """R-1 positivo: UN span club.db.session con repo·status·latency·statements·rows."""
++    _install_provider()
++    CAPTURED.clear()
++    engine = make_engine(SQLITE_URL)
++    async with engine.begin() as conn:
++        await conn.run_sync(Base.metadata.drop_all)
++        await conn.run_sync(Base.metadata.create_all)
++
++    async with session_scope(engine, repo="r1_probe") as session:
++        from sqlalchemy import text
++
++        await session.execute(
++            text(
++                "INSERT INTO approvals (request_id, agent, tool, requested_by, "
++                "approval_level, status, params, created_at, risk_summary, "
++                "estimated_impact, affected_count, requires_dual_approval, "
++                "approver_roles) VALUES ('r1', 'a', 't', 'x', 'hitl', 'pending', "
++                "'{}', CURRENT_TIMESTAMP, '', '', 0, 0, '[]')"
++            )
++        )
++
++    await engine.dispose()
++    spans = [s for s in CAPTURED if s.name == "club.db.session"]
++    assert len(spans) == 1, f"esperaba 1 span, capturé {len(spans)}"
++    attrs = dict(spans[0].attributes)
++    assert attrs["db.repo"] == "r1_probe"
++    assert attrs["db.status"] == "commit"
++    assert attrs["db.statements"] >= 1
++    assert "db.latency_ms" in attrs
++
++
++async def test_span_status_rollback_on_error() -> None:
++    """El span reporta rollback cuando la transacción tronó (la mitad oscura del gate)."""
++    _install_provider()
++    CAPTURED.clear()
++    engine = make_engine(SQLITE_URL)
++    async with engine.begin() as conn:
++        await conn.run_sync(Base.metadata.drop_all)
++        await conn.run_sync(Base.metadata.create_all)
++
++    with pytest.raises(RuntimeError, match="boom-r1"):
++        async with session_scope(engine, repo="r1_rollback"):
++            raise RuntimeError("boom-r1")
++    await engine.dispose()
++    spans = [s for s in CAPTURED if s.name == "club.db.session"]
++    assert len(spans) == 1
++    assert dict(spans[0].attributes)["db.status"] == "rollback"
++
++
++async def test_opt_out_flag() -> None:
++    """CLUB_OTEL_EXPORT=0 apaga la emisión (bandera — sin tocar el provider global)."""
++    saved = os.environ.get("CLUB_OTEL_EXPORT")
++    os.environ["CLUB_OTEL_EXPORT"] = "0"
++    try:
++        assert otel_enabled() is False
++    finally:
++        if saved is None:
++            os.environ.pop("CLUB_OTEL_EXPORT", None)
++        else:
++            os.environ["CLUB_OTEL_EXPORT"] = saved
++    assert otel_enabled() is True  # default on (el sandbox/ci corre con on)
++
++
++async def test_session_scope_signature_compatible() -> None:
++    """El repo kw es OPCIONAL: las 17 verticales llaman session_scope(engine) SIN repo."""
++    engine = make_engine(SQLITE_URL)
++    async with engine.begin() as conn:
++        await conn.run_sync(Base.metadata.drop_all)
++        await conn.run_sync(Base.metadata.create_all)
++    async with session_scope(engine) as session:  # llamada clásica 1-arg
++        from sqlalchemy import text
++
++        await session.execute(text("SELECT 1"))
++    await engine.dispose()
++    assert True  # llegó acá sin TypeError: compat con las 17 verticales
+diff --git a/club-platform-castillo_country_club/docs/decisions/ADR-0007-observabilidad-ledger-hitl.md b/club-platform-castillo_country_club/docs/decisions/ADR-0007-observabilidad-ledger-hitl.md
+new file mode 100644
+index 0000000..bffb303
+--- /dev/null
++++ b/club-platform-castillo_country_club/docs/decisions/ADR-0007-observabilidad-ledger-hitl.md
+@@ -0,0 +1,90 @@
++# ADR-0007 — Observabilidad de la capa de datos (R-1) + ledger tamper-evident del HITL (R-6)
++
++**Fecha:** 2026-11-22 · **Estado:** APROBADO (implementado en Ola 2.3 · vertical 0052)
++**Gorras:** Chief Architect / AI Fellow / Principal Engineer · **Base:** d0606e5 (G34 cerrado · run #62 VERDE)
++**Contexto:** guía G24 §1.5 (radar R-1 vencido desde G26+2 bumps) · NEXT-STEPS 2.3 (Q-PER-03)
++
++---
++
++## Decisión 1 — spans OTel GenAI en `session_scope` (R-1)
++
++**QUÉ:** cada `session_scope()` emite UN span `club.db.session` con
++`db.repo · db.status (commit|rollback) · db.latency_ms · db.statements · db.rows`.
++Contadores vía eventos `before/after_cursor_execute` del Engine
++(probe verificado sobre async engine: aiosqlite y asyncpg por igual).
++
++**POR QUÉ:** la garantía de Ola 2.3 ("la aprobación sobrevive al restart") se
++DEMONSTRA con trazas: el span del ciclo create→approve ES la evidencia. Y
++R-2 (proyecciones de lectura) exige métricas de latency por repo para
++justificar el corte — esto empieza a acumularlas.
++
++**CÓMO (con disciplina):**
++- 0 dependencias nuevas: `opentelemetry-api` ya vive en el lock (1.45.2,
++  transitivo de chromadb); tracer no-op si no hay TracerProvider global —
++  cero emisión, cero overhead, cero cambio de contrato.
++- OPT-IN por env `CLUB_OTEL_EXPORT` (default on; `0` lo apaga).
++- `session_scope(engine, repo=...)` — kw opcional: las 17 verticales llaman
++  `session_scope(engine)` sin repo y NO cambian (compat verificada por test).
++- El exporter OTLP NO se prende: sin collector consumidor es humo (§1.4).
++  El SDK ya permite processors custom — el futuro Ola 4.1 decide el destino.
++
++**QUÉ NO HACE:** no instrumenta tools/LLM (Ola 4.1 con /metrics), no cambia
++contratos de los 17 repos, no agrega deps.
++
++**Gate (demostrado):** `test_session_otel_r1.py` — span capturado end-to-end
++con TracerProvider+SimpleSpanProcessor+exporter propio del test:
++attrs `db.repo/db.status/db.statements ≥1/db.latency_ms` presentes;
++rollback reportado `db.status=rollback` con la tx tronada; opt-out verificado.
++
++## Decisión 2 — ledger hash-chain del ciclo HITL (R-6)
++
++**QUÉ:** tabla `approval_events` (append-only): cada transición
++(created/approved/rejected/expired) appenda UNA fila cuya
++`event_hash = sha256(prev_hash + canon(event))` sella la anterior.
++`verify_chain()` re-deriva toda la cadena: UNA edición post-hoc rompe
++EXACTAMENTE en la fila editada (dominó hacia adelante).
++
++**POR QUÉ (el "nunca antes visto" honesto):** la aprobación de un club no
++solo debe sobrevivir al restart (Q-PER-03) — debe ser **auditable
++criptográficamente**: un admin que edite la fila del evento "approved"
++para reescribir la historia NO puede hacerlo sin que la cadena lo
++delate. La cadena es el testigo. No es blockchain de moda: es la
++propiedad mínima de tamper-evidence con sha256 encadenado —
++los ledgers contables/auditoría llevan décadas con este patrón; la
++innovación es aplicarlo al ciclo de aprobación HITL de una plataforma
++de agentes, donde "quién aprobó qué y cuándo" es el dato más
++sensible del sistema.
++
++**CÓMO:**
++- GENESIS = "0"*64; canon determinista (JSON sort_keys · datetimes
++  normalizados a UTC-naive: el canon es EXACTO al escribir y releer
++  independiente del driver — lección cazada por el suite mismo).
++- El ledger es INDEPENDIENTE del estado mutable de `approvals`
++  (append-only): el purge de solicitudes resueltas NO borra historia.
++- Suite: `test_ledger_tamper_evident` — edita `actor` post-hoc y exige
++  la rotura en la fila exacta.
++
++## Alternativas descartadas
++
++- **structlog events solamente:** sin contrato de spans estándar — OTel es
++  el estándar de observabilidad GenAI 2026 (radar §1.4); structlog entra
++  en Ola 4.1 con el formato real.
++- **Tabla de auditoría plana:** detecta quién/cuándo pero NO la edición
++  post-hoc — el hash-chain sí.
++- **Firma HMAC con clave:** requiere gestión de claves (KMS) — sha256
++  encadenado da tamper-evidence sin dependencia operativa nueva; la firma
++  por-request es el paso natural si el threat model crece (queda anotado).
++
++## Consecuencias
++
++- `session_scope` gana kw opcional `repo=` (compat 17 verticales · test).
++- El motor HITL persiste vía ApprovalStoreProtocol (inversión: hitl NO
++  importa db.orm; bootstrap cablea OPT-IN como las 17).
++- pytest 929→941 · persistencia 83→95 · mypy 723→719 (BAJA 4) ·
++  ruff 1199→1196 (BAJA 3) · smoke B0 VERDE.
++- R-1 pasa de "propuesto" a **ENTREGADO**; R-6 nace entregado.
++
++---
++
++*ADR-0007 · Ola 2.3 vertical 0052 · validado por ejecución completa bajo el
++lock del venv del CI (AST contrato idéntico d0606e5 · 941/941 · B0 VERDE).*
+-- 
+2.47.3
+

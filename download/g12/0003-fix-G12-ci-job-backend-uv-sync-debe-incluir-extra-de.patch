@@ -1,0 +1,56 @@
+From 358a82e51bd47350c226cec985f4b0f40a6909aa Mon Sep 17 00:00:00 2001
+From: Z User <z@container>
+Date: Thu, 12 Nov 2026 05:23:01 +0000
+Subject: [PATCH 3/3] =?UTF-8?q?fix(G12-ci):=20job=20backend=20=E2=80=94=20?=
+ =?UTF-8?q?uv=20sync=20debe=20incluir=20--extra=20dev?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+El workflow G10 tiene un bug de diseño descubierto al reproducir la
+secuencia exacta del job backend en un entorno limpio (G12, pre-push):
+
+    uv sync          ← solo deps runtime: pytest NO se instala
+    uv pip install -e .
+    uv run pytest tests/unit -q
+
+pyproject.toml declara pytest/pytest-asyncio/pytest-timeout/ruff/mypy
+en [project.optional-dependencies].dev — un extra. `uv sync` pelado
+instala solo el grupo base, y como pyproject tiene
+`timeout = 30` + `--strict-config`, pytest muere con INTERNALERROR
+(Unknown config option: timeout) ANTES de colectar un solo test.
+
+Nunca se detectó porque la corrida de referencia G10 se hizo en un
+sandbox cuyo venv YA tenía las dev-deps — el gate nunca corrió real
+en GitHub Actions (primera oportunidad: este push).
+
+Fix: `uv sync --extra dev` (misma ruta que la medición del baseline
+ruff/mypy de ci-baseline.json, que SÍ usó el entorno completo).
+
+Verificado en entorno limpio 3fe481c + serie G12:
+  uv sync --extra dev && uv pip install -e .
+  → pytest 827 passed (818 + 9 G12) · smoke B0 VERDE
+  → ruff 1288 = baseline · mypy 735 = baseline (delta 0 ambos)
+
+Los 4 gates del job backend verdes por primera vez con una
+secuencia que también funciona fuera del sandbox de desarrollo.
+---
+ club-platform-castillo_country_club/.github/workflows/ci.yml | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/club-platform-castillo_country_club/.github/workflows/ci.yml b/club-platform-castillo_country_club/.github/workflows/ci.yml
+index adc79b6..5f7a087 100644
+--- a/club-platform-castillo_country_club/.github/workflows/ci.yml
++++ b/club-platform-castillo_country_club/.github/workflows/ci.yml
+@@ -154,7 +154,7 @@ jobs:
+       # GATE DURO 4 — la suite completa (818/818)
+       - name: uv sync + pytest 818
+         run: |
+-          uv sync
++          uv sync --extra dev
+           uv pip install -e .
+           uv run pytest tests/unit -q
+ 
+-- 
+2.47.3
+

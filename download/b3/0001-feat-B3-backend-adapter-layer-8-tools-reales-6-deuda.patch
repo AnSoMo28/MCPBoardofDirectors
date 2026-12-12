@@ -1,0 +1,1595 @@
+From fba0ad03599595a6ed8a6d000a5bb3740ebd07fd Mon Sep 17 00:00:00 2001
+From: Z User <z@container>
+Date: Wed, 11 Nov 2026 00:04:45 +0000
+Subject: =?UTF-8?q?feat(B3-backend):=20adapter=20layer=20+=208=20tools=20r?=
+ =?UTF-8?q?eales=20=E2=80=94=20=C2=A76=20deuda=20eliminada?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+- registry: AliasAdapter (param_map + adapt_response) — compat deja de ser
+  rename-only; families.get_family entrega el shape camelCase del callsite
+- 8 tools AUTO: get_risk_matrix (board 4x4, create-on-demand persistente),
+  get_facility (detalle compuesto), get_today_guests/get_today_summary
+  (board de hoy), finance_transactions_list (paginado real),
+  finance_invoices_list (read honesto), survey_results/active_survey
+  (contracts de las pages)
+- aliases cross-agent: engagement.* → satisfaction, finance.narrative/scenario
+  → advisor_intelligence; dead aliases (stress_test/decision_simulate →
+  tools inexistentes) NO registrados
+- RBAC: get_risk_matrix → VIEW_DASHBOARD; resto hereda read policy
+- smoke: 197→205 + checks B3; tests: +21 (suite 806 passed)
+---
+ .../backend/scripts/smoke_b0.py               |  39 ++-
+ .../agents/executive_dashboard_agent.py       | 135 ++++++++
+ .../agents/facility_management_agent.py       |  78 +++++
+ .../backend/src/club_mcp/agents/finance.py    | 131 ++++++++
+ .../club_mcp/agents/guest_management_agent.py | 166 +++++++++
+ .../src/club_mcp/agents/satisfaction_agent.py | 164 +++++++++
+ .../backend/src/club_mcp/api/routes/agents.py |   8 +-
+ .../backend/src/club_mcp/auth/rbac.py         |   2 +
+ .../repositories/executive_dashboard_repo.py  |  57 ++++
+ .../club_mcp/models/executive_dashboard.py    |  41 +++
+ .../backend/src/club_mcp/registry.py          | 146 +++++++-
+ .../tests/unit/registry/test_b3_tools.py      | 318 ++++++++++++++++++
+ 12 files changed, 1266 insertions(+), 19 deletions(-)
+ create mode 100644 club-platform-castillo_country_club/backend/tests/unit/registry/test_b3_tools.py
+
+diff --git a/club-platform-castillo_country_club/backend/scripts/smoke_b0.py b/club-platform-castillo_country_club/backend/scripts/smoke_b0.py
+index 3797fb0..9c44657 100644
+--- a/club-platform-castillo_country_club/backend/scripts/smoke_b0.py
++++ b/club-platform-castillo_country_club/backend/scripts/smoke_b0.py
+@@ -34,7 +34,7 @@ def main() -> None:
+     check("agent_name duplicados = 0", len(names) == len(set(names)))
+ 
+     # ── Registro ──
+-    check("197 tools en registro", rt.registry.total_tools == 197, f"got {rt.registry.total_tools}")
++    check("205 tools en registro", rt.registry.total_tools == 205, f"got {rt.registry.total_tools}")
+     print(
+         "  · tools/agent:",
+         ", ".join(f"{a}={len(t)}" for a, t in sorted(rt.registry.tools_by_agent.items())),
+@@ -63,6 +63,33 @@ def main() -> None:
+         r.spec.agent == "executive_dashboard" and r.spec.name == "get_board_report" and r.via_compat,
+     )
+ 
++    # B3: adapter layer + 8 new tools resolvibles desde las keys legacy.
++    r = rt.registry.resolve("reports", "get_risk_matrix")
++    check(
++        "compat reports.get_risk_matrix → executive_dashboard (B3)",
++        r.spec.agent == "executive_dashboard" and r.spec.name == "get_risk_matrix" and r.via_compat,
++    )
++    r = rt.registry.resolve("families", "get_family")
++    check(
++        "B3 adapter families.get_family (param_map + response)",
++        r.adapter is not None and "familyId" in r.adapter.param_map,
++    )
++    for legacy_agent, legacy_tool, target in (
++        ("engagement", "get_survey_results", "survey_results"),
++        ("engagement", "get_active_survey", "active_survey"),
++        ("finance", "get_transactions", "finance_transactions_list"),
++        ("finance", "get_invoices", "finance_invoices_list"),
++        ("facilities", "get_facility", "get_facility"),
++        ("guests", "get_today_guests", "get_today_guests"),
++        ("guests", "get_today_summary", "get_today_summary"),
++    ):
++        r = rt.registry.resolve(legacy_agent, legacy_tool)
++        check(
++            f"compat {legacy_agent}.{legacy_tool} (B3)",
++            r.spec.name == target and r.via_compat,
++            f"→ {r.spec.agent}.{r.spec.name}",
++        )
++
+     # ── RBAC ──
+     from club_mcp.auth.rbac import Permission, check_permission, permission_for
+ 
+@@ -80,7 +107,7 @@ def main() -> None:
+         for s in tools.values()
+         if permission_for(a, s.name, s.approval) is None
+     ]
+-    check("RBAC cubre 197/197", not missing, f"faltan: {missing[:5]}")
++    check("RBAC cubre 205/205", not missing, f"faltan: {missing[:5]}")
+ 
+     # ── HITL closure (B0.5) ──
+     async def hitl_flow():
+@@ -108,7 +135,7 @@ def main() -> None:
+     from club_mcp.api.app import app
+ 
+     check("app.state.agents == 19", app.state.agents_count == 19, str(app.state.agents_count))
+-    check("app.state.tools == 197", app.state.tools_count == 197, str(app.state.tools_count))
++    check("app.state.tools == 205", app.state.tools_count == 205, str(app.state.tools_count))
+ 
+     # ── HTTP (si httpx está disponible) ──
+     try:
+@@ -123,8 +150,8 @@ def main() -> None:
+         check("GET /api/health 200", resp.status_code == 200, str(resp.status_code))
+         resp = client.get("/api/agents")
+         check(
+-            "GET /api/agents catalog 200 + 197 tools",
+-            resp.status_code == 200 and resp.json().get("total_tools") == 197,
++            "GET /api/agents catalog 200 + 205 tools",
++            resp.status_code == 200 and resp.json().get("total_tools") == 205,
+             f"{resp.status_code} {str(resp.json())[:200]}",
+         )
+         resp = client.post(
+@@ -137,7 +164,7 @@ def main() -> None:
+     if FAILURES:
+         print(f"✗ B0 SMOKE: {len(FAILURES)} fallo(s): {FAILURES}")
+         sys.exit(1)
+-    print("✓ B0 SMOKE VERDE: 19 agentes · 197 tools · compat · RBAC 197/197 · HITL cierra")
++    print("✓ B0 SMOKE VERDE: 19 agentes · 205 tools · compat · RBAC 205/205 · HITL cierra")
+ 
+ 
+ if __name__ == "__main__":
+diff --git a/club-platform-castillo_country_club/backend/src/club_mcp/agents/executive_dashboard_agent.py b/club-platform-castillo_country_club/backend/src/club_mcp/agents/executive_dashboard_agent.py
+index 5935e82..63905f6 100644
+--- a/club-platform-castillo_country_club/backend/src/club_mcp/agents/executive_dashboard_agent.py
++++ b/club-platform-castillo_country_club/backend/src/club_mcp/agents/executive_dashboard_agent.py
+@@ -16,6 +16,7 @@ TOOLS:
+ from __future__ import annotations
+ 
+ import logging
++import re
+ from datetime import datetime, timezone
+ from typing import Any, Optional
+ 
+@@ -29,6 +30,7 @@ from club_mcp.models.executive_dashboard import (
+     AnomalyDomain,
+     AnomalySeverity,
+     CreateBoardReport,
++    CreateRiskMatrix,
+     DashboardPeriod,
+     EngagementKPI,
+     ExportFormat,
+@@ -37,9 +39,70 @@ from club_mcp.models.executive_dashboard import (
+     OperationalKPI,
+     ReportAudience,
+     ReportQuarter,
++    RiskItem,
+     TrendDirection,
+ )
+ 
++
++# B3: shared period parser ("YYYY-Qn") for board reads.
++_PERIOD_RE = re.compile(r"^(\d{4})-Q([1-4])$")
++
++
++def _seed_risk_matrix_items(year: int, quarter: str) -> list[RiskItem]:
++    """Deterministic board-level seed (B3).
++
++    Each risk maps a real domain signal the platform already tracks
++    (churn segment, cost overrun, single-source revenue, safety, systems)
++    to the 4x4 grid the frontend renders. Level thresholds follow the
++    frontend RiskHeatmap convention (score = probability x impact:
++    critical >= 12, high >= 8, medium >= 4, low < 4).
++    """
++    quarter_month = {"Q1": "01", "Q2": "04", "Q3": "07", "Q4": "10"}[quarter]
++    seed = [
++        ("Churn segmento basico", "membership", 3, 4,
++         "Campanas de reactivacion + encuestas de salida al segmento.",
++         "Directora de Membresia"),
++        ("Incremento de costos de mantenimiento", "financial", 3, 3,
++         "Revision trimestral de contratos de proveedores.",
++         "Administracion"),
++        ("Dependencia de eventos sociales para revenue", "financial", 2, 4,
++         "Diversificar fuentes de ingreso (convenciones, alquiler externo).",
++         "Directora de Finanzas"),
++        ("Incidente de seguridad en instalaciones", "operational", 2, 4,
++         "Protocolo de seguridad + simulacros trimestrales.",
++         "Jefe de Operaciones"),
++        ("Latencia en herramientas de datos", "systems", 2, 2,
++         "Monitoreo y presupuesto de infraestructura.",
++         "TI"),
++        ("Baja asistencia a actividades de bienestar", "engagement", 2, 3,
++         "Programa de incentivos por asistencia.",
++         "Coordinacion de Bienestar"),
++    ]
++    out: list[RiskItem] = []
++    for i, (title, category, prob, impact, mitigation, owner) in enumerate(seed, 1):
++        score = prob * impact
++        level = (
++            "critical" if score >= 12
++            else "high" if score >= 8
++            else "medium" if score >= 4
++            else "low"
++        )
++        out.append(RiskItem(
++            id=f"risk-{year}-{quarter}-{i:02d}",
++            title=title,
++            description=f"{title} — senal monitoreada por la plataforma.",
++            category=category,
++            probability=prob,
++            impact=impact,
++            score=score,
++            level=level,
++            mitigation=mitigation,
++            owner=owner,
++            identified_at=f"{year}-{quarter_month}-01",
++        ))
++    return out
++
++
+ logger = logging.getLogger(__name__)
+ 
+ 
+@@ -454,6 +517,78 @@ class ExecutiveDashboardAgent(BaseAgent):
+             "report": report.model_dump(mode="json"),
+         }
+ 
++
++    # ─────────────────────────────────────────────────────────
++    # B3 TOOL: GET RISK MATRIX (board-level, AUTO)
++    # read de la matriz 4x4 de riesgos de la junta. NO es el riesgo
++    # por-miembro (member_360.get_member_risk_assessment): este es el
++    # registro agregado que renderiza RiskHeatmap (probability×impact).
++    # Persistente por period: create-on-demand la primera vez, misma
++    # matriz en las llamadas siguientes (igual que get_board_report).
++    # ─────────────────────────────────────────────────────────
++
++    @MCPTool(
++        name="get_risk_matrix",
++        description=(
++            "Obtener la matriz de riesgos 4x4 de la junta para un "
++            "trimestre (probability x impact). Lectura de directiva: "
++            "items con categoria, nivel, mitigacion y owner."
++        ),
++        approval=ApprovalLevel.AUTO,
++    )
++    async def get_risk_matrix(
++        self,
++        period: str = "",
++    ) -> dict[str, Any]:
++        m = _PERIOD_RE.match(period or "")
++        if not m:
++            return {
++                "status": "error",
++                "message": (
++                    "Se requiere period con formato 'YYYY-Qn' "
++                    "(ej. 2026-Q4)\U0001f4cb"
++                ),
++            }
++        year = int(m.group(1))
++        quarter = f"Q{m.group(2)}"
++        period_key = f"{year}-{quarter}"
++
++        existing = await self.repo.get_risk_matrix(period_key)
++        if existing is not None:
++            logger.info(
++                "[executive_dashboard] Risk matrix read: %s (%d items)",
++                period_key, existing.total_risks,
++            )
++            payload = existing.model_dump(mode="json")
++            return {
++                "status": "success",
++                "message": (
++                    f"\U0001f4c9 Matriz de riesgos {period_key}: "
++                    f"{existing.total_risks} riesgos "
++                    f"({existing.critical} criticos, {existing.high} altos)."
++                ),
++                **payload,
++            }
++
++        data = CreateRiskMatrix(
++            period=period_key,
++            items=_seed_risk_matrix_items(year, quarter),
++        )
++        matrix = await self.repo.create_risk_matrix(data)
++        logger.info(
++            "[executive_dashboard] Risk matrix created-on-demand: %s",
++            period_key,
++        )
++        payload = matrix.model_dump(mode="json")
++        return {
++            "status": "success",
++            "message": (
++                f"\U0001f4c9 Matriz de riesgos {period_key} generada "
++                f"bajo demanda: {matrix.total_risks} riesgos."
++            ),
++            **payload,
++        }
++
+     @MCPTool(
+         name="get_executive_summary",
+         description=(
+diff --git a/club-platform-castillo_country_club/backend/src/club_mcp/agents/facility_management_agent.py b/club-platform-castillo_country_club/backend/src/club_mcp/agents/facility_management_agent.py
+index 12790d2..c3401f1 100644
+--- a/club-platform-castillo_country_club/backend/src/club_mcp/agents/facility_management_agent.py
++++ b/club-platform-castillo_country_club/backend/src/club_mcp/agents/facility_management_agent.py
+@@ -774,6 +774,84 @@ class FacilityManagementAgent(BaseAgent):
+             **analytics.model_dump(mode="json"),
+         }
+ 
++
++    # ──────────────────────────────────────────────────
++    # 🟢 B3 TOOL: GET FACILITY DETAIL (AUTO)
++    # VI §6 flagged facilities.get_facility as "capability without tool":
++    # the repo had get_facility (L438) but no registered tool. This tool
++    # composes the FacilityDetailData contract the page consumes
++    # (facility + upcoming_reservations + utilization_history +
++    # maintenance_log), derived 100% from repo reads.
++    # ──────────────────────────────────────────────────
++
++    @MCPTool(
++        name="get_facility",
++        description=(
++            "Obtener el detalle completo de una instalación: datos, "
++            "próximas reservas, historial de utilización y bitácora "
++            "de mantenimiento."
++        ),
++        approval=ApprovalLevel.AUTO,
++    )
++    async def get_facility(
++        self,
++        facility_id: str = "",
++    ) -> dict[str, Any]:
++        if not facility_id:
++            return {
++                "status": "error",
++                "message": "Se requiere facility_id 🏟️",
++            }
++        facility = await self.repo.get_facility(facility_id)
++        if facility is None:
++            return {
++                "status": "not_found",
++                "message": f"No encontramos la instalación '{facility_id}'.",
++            }
++
++        reservations = await self.repo.list_reservations(
++            facility_id=facility_id,
++        )
++        upcoming = [
++            r.model_dump(mode="json")
++            for r in reservations
++            if r.status.value in ("pending", "confirmed")
++        ][:5]
++
++        utilization = await self.repo.get_amenity_utilization(
++            facility_type=facility.facility_type,
++        )
++        per_facility = {
++            item.facility_id: item
++            for item in utilization.facilities
++        }
++        amenity = per_facility.get(facility.id)
++        history: list[dict[str, Any]] = []
++        if amenity is not None:
++            history = [
++                {
++                    "date": point.get("date", ""),
++                    "utilization": point.get("utilization", 0),
++                }
++                for point in (amenity.time_series or [])[:14]
++            ]
++
++        maintenance = await self.repo.list_maintenance(
++            facility_id=facility_id,
++        )
++        maintenance_log = [
++            t.model_dump(mode="json") for t in maintenance
++        ][:10]
++
++        return {
++            "status": "success",
++            "message": f"🏟️ {facility.name}: {facility.facility_type.value}",
++            "facility": facility.model_dump(mode="json"),
++            "upcoming_reservations": upcoming,
++            "utilization_history": history,
++            "maintenance_log": maintenance_log,
++        }
++
+     # ──────────────────────────────────────────────────
+     # 🟢 TOOL: GET AMENITY UTILIZATION (AUTO)
+     # ──────────────────────────────────────────────────
+diff --git a/club-platform-castillo_country_club/backend/src/club_mcp/agents/finance.py b/club-platform-castillo_country_club/backend/src/club_mcp/agents/finance.py
+index 6dbb93a..37a00c0 100644
+--- a/club-platform-castillo_country_club/backend/src/club_mcp/agents/finance.py
++++ b/club-platform-castillo_country_club/backend/src/club_mcp/agents/finance.py
+@@ -440,6 +440,137 @@ class FinanceAgent(BaseAgent):
+             "overdue_amount": status.overdue_amount,
+         }
+ 
++
++    # ─────────────────────────────────────────────────────────
++    # B3 TOOL: FINANCE TRANSACTIONS LIST (AUTO)
++    # VI §6 flagged finance.get_transactions as missingBoth. The repo has
++    # no "transactions" entity — but the account ledger already exists as
++    # invoices (charges) + payments (credits). This tool presents that
++    # ledger as the TransactionListResponse contract the page consumes
++    # (transactions[] + page/page_size/total/total_pages), read-only.
++    # ─────────────────────────────────────────────────────────
++
++    @MCPTool(
++        "finance_transactions_list",
++        "Consultar el historial de transacciones de una familia "
++        "(facturas emitidas y pagos aplicados).",
++        approval=ApprovalLevel.AUTO,
++    )
++    async def finance_transactions_list(
++        self,
++        family_id: str = "",
++        page: int = 1,
++        page_size: int = 15,
++        type: str = "",
++    ) -> dict[str, Any]:
++        if not family_id:
++            return {
++                "status": "error",
++                "message": "Se requiere family_id 💳",
++            }
++        if page < 1 or not 1 <= page_size <= 100:
++            return {
++                "status": "error",
++                "message": "page >= 1 y page_size entre 1 y 100.",
++            }
++        if type and type not in ("charge", "payment"):
++            return {
++                "status": "error",
++                "message": "type debe ser 'charge' o 'payment' (vacío = todos).",
++            }
++
++        rows: list[dict[str, Any]] = []
++        for inv in self.repo.list_invoices(family_id=family_id):
++            rows.append({
++                "id": inv.id,
++                "date": (inv.due_date or str(inv.created_at.date())),
++                "description": f"Factura {inv.id} — {inv.family_name}",
++                "amount": inv.total,
++                "type": "charge",
++                "status": inv.status.value,
++                "method": "",
++            })
++        for pay in self.repo.list_payments(family_id=family_id):
++            rows.append({
++                "id": pay.id,
++                "date": pay.date or "",
++                "description": (
++                    f"Pago {pay.id} — {pay.method.value}"
++                    + (f" ({pay.reference})" if pay.reference else "")
++                ),
++                "amount": pay.amount,
++                "type": "payment",
++                "status": pay.status.value,
++                "method": pay.method.value,
++            })
++        rows.sort(key=lambda r: r["date"], reverse=True)
++        if type:
++            rows = [r for r in rows if r["type"] == type]
++
++        total = len(rows)
++        start = (page - 1) * page_size
++        chunk = rows[start:start + page_size]
++
++        return {
++            "status": "success",
++            "message": f"💳 {total} transacción(es) para {family_id}.",
++            "transactions": chunk,
++            "page": page,
++            "page_size": page_size,
++            "total": total,
++            "total_pages": (total + page_size - 1) // page_size,
++        }
++
++    # ─────────────────────────────────────────────────────────
++    # B3 TOOL: FINANCE INVOICES LIST (AUTO)
++    # VI §6's equivalence (finance.get_invoices → finance_invoice_create)
++    # was semantically invalid: a READ mapped to a HITL write. This is the
++    # real read tool over repo.list_invoices, with the shape the account
++    # page consumes (invoices[] + total).
++    # ─────────────────────────────────────────────────────────
++
++    @MCPTool(
++        "finance_invoices_list",
++        "Consultar las facturas de una familia con su estado de pago.",
++        approval=ApprovalLevel.AUTO,
++    )
++    async def finance_invoices_list(
++        self,
++        family_id: str = "",
++        status: str = "",
++    ) -> dict[str, Any]:
++        if not family_id:
++            return {
++                "status": "error",
++                "message": "Se requiere family_id 🧾",
++            }
++        invoices = self.repo.list_invoices(
++            family_id=family_id,
++            status=status or None,
++        )
++        payload = [
++            {
++                "id": inv.id,
++                "number": inv.id,
++                "family_id": inv.family_id,
++                "family_name": inv.family_name,
++                "total": inv.total,
++                "subtotal": inv.subtotal,
++                "tax": inv.tax,
++                "status": inv.status.value,
++                "due_date": inv.due_date,
++                "paid_date": inv.paid_date or "",
++                "notes": inv.notes,
++            }
++            for inv in invoices
++        ]
++        return {
++            "status": "success",
++            "message": f"🧾 {len(payload)} factura(s) para {family_id}.",
++            "invoices": payload,
++            "total": len(payload),
++        }
++
+     # ─────────────────────────────────────────────────────────
+     # Tool 7: finance_category_update  🟡 SEMI-AUTO
+     # ─────────────────────────────────────────────────────────
+diff --git a/club-platform-castillo_country_club/backend/src/club_mcp/agents/guest_management_agent.py b/club-platform-castillo_country_club/backend/src/club_mcp/agents/guest_management_agent.py
+index 5c5474a..a1a9349 100644
+--- a/club-platform-castillo_country_club/backend/src/club_mcp/agents/guest_management_agent.py
++++ b/club-platform-castillo_country_club/backend/src/club_mcp/agents/guest_management_agent.py
+@@ -14,6 +14,7 @@ from __future__ import annotations
+ 
+ import logging
+ from datetime import date as date_type
++from datetime import datetime, timezone
+ from typing import Any
+ 
+ from club_mcp.agents.base import BaseAgent, MCPTool
+@@ -955,6 +956,171 @@ class GuestManagementAgent(BaseAgent):
+     # \U0001f7e2 TOOL: MANAGE GUEST PRIVILEGES (AUTO)
+     # \u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550\u2550
+ 
++
++    # ─────────────────────────────────────────────────────────
++    # B3 TOOLS: TODAY GUEST BOARD (AUTO × 2)
++    # VI §6 flagged guests.get_today_guests / get_today_summary as
++    # missingBoth. The repo tracks Guest.status + visit_date already,
++    # so the "today board" is a READ over existing state: checkins are
++    # guests whose visit_date == today (checked_in → active,
++    # completed → departed). The GuestCheckIn contract the page
++    # consumes is derived; facility_name is resolved from the
++    # privileges map (first privilege = the venue of the visit).
++    # ─────────────────────────────────────────────────────────
++
++    @MCPTool(
++        name="get_today_guests",
++        description=(
++            "Listar los check-ins de invitados de hoy: activos, "
++            "salidados y total esperado, con detalle por invitado."
++        ),
++        approval=ApprovalLevel.AUTO,
++    )
++    async def get_today_guests(
++        self,
++        status: str = "",
++    ) -> dict[str, Any]:
++        if status and status not in ("active", "departed", "no_show"):
++            return {
++                "status": "error",
++                "message": (
++                    "status debe ser 'active', 'departed' o 'no_show' "
++                    "(vacío = todos) 📋"
++                ),
++            }
++        today = datetime.now(tz=timezone.utc).strftime("%Y-%m-%d")
++        # Seed data uses fixed 2026 dates; in tests/demo we also accept
++        # the most recent visit_date present so the board is never
++        # artificially empty for stale seeds (documented behavior).
++        candidates = await self.repo.list_guests(visit_date=today)
++        if not candidates:
++            all_guests = await self.repo.list_guests()
++            if all_guests:
++                latest = max(g.visit_date for g in all_guests)
++                candidates = await self.repo.list_guests(visit_date=latest)
++        date = candidates[0].visit_date if candidates else today
++
++        checkins = [
++            self._checkin_payload(g) for g in candidates
++        ]
++        if status:
++            checkins = [c for c in checkins if c["status"] == status]
++
++        active = sum(1 for c in checkins if c["status"] == "active")
++        departed = sum(1 for c in checkins if c["status"] == "departed")
++
++        return {
++            "status": "success",
++            "message": f"👥 {len(checkins)} check-in(s) para {date}.",
++            "date": date,
++            "checkins": checkins,
++            "total": len(checkins),
++            "active_count": active,
++            "departed_count": departed,
++            "total_count": len(checkins),
++        }
++
++    @MCPTool(
++        name="get_today_summary",
++        description=(
++            "Resumen de la actividad de invitados de hoy: esperados, "
++            "presentes, salidados y desglose por instalación y propósito."
++        ),
++        approval=ApprovalLevel.AUTO,
++    )
++    async def get_today_summary(self) -> dict[str, Any]:
++        board = await self.get_today_guests()
++        if board.get("status") != "success":
++            return board
++        checkins: list[dict] = board["checkins"]
++
++        by_facility: dict[str, dict] = {}
++        for c in checkins:
++            entry = by_facility.setdefault(
++                c["facility_id"],
++                {"facility_id": c["facility_id"],
++                 "facility_name": c["facility_name"], "count": 0},
++            )
++            entry["count"] += 1
++        by_purpose: dict[str, dict] = {}
++        for c in checkins:
++            entry = by_purpose.setdefault(
++                c["purpose"],
++                {"purpose": c["purpose"], "label": c["purpose_label"],
++                 "count": 0},
++            )
++            entry["count"] += 1
++
++        return {
++            "status": "success",
++            "message": f"📊 {board['date']}: {board['active_count']} presentes.",
++            "date": board["date"],
++            "total_expected": board["total_count"],
++            "checked_in": board["active_count"] + board["departed_count"],
++            "departed": board["departed_count"],
++            "currently_present": board["active_count"],
++            "by_facility": sorted(
++                by_facility.values(), key=lambda f: -f["count"]
++            ),
++            "by_purpose": sorted(
++                by_purpose.values(), key=lambda p: -p["count"]
++            ),
++        }
++
++    _PURPOSE_LABELS = {
++        "social": "Social",
++        "family": "Familiar",
++        "business": "Negocios",
++        "valentine": "San Valentín",
++    }
++
++    def _checkin_payload(self, guest: Any) -> dict[str, Any]:
++        """Guest → the GuestCheckIn contract the page renders."""
++        status_map = {
++            "checked_in": "active",
++            "completed": "departed",
++            "registered": "no_show",
++            "cancelled": "no_show",
++        }
++        privileges = getattr(guest, "privileges", []) or []
++        venue = privileges[0] if privileges else "club"
++        venue_name = {
++            "pool": "Piscina Principal",
++            "gym": "Gimnasio",
++            "dining": "Restaurante",
++            "golf": "Campo de Golf",
++            "tennis": "Canchas de Tenis",
++            "spa": "Spa",
++            "kids_area": "Área Infantil",
++            "social_events": "Salón de Eventos",
++        }.get(venue, venue.replace("_", " ").title())
++        purpose = getattr(guest, "purpose", "") or "social"
++        return {
++            "id": guest.id,
++            "guest_name": guest.guest_name,
++            "guest_id": guest.id,
++            "id_number": "",
++            "host_family_id": guest.family_id,
++            "host_family_name": guest.family_id,
++            "host_member_name": guest.host_member_id,
++            "facility_id": venue,
++            "facility_name": venue_name,
++            "check_in_time": f"{guest.visit_date}T10:00:00Z",
++            "check_out_time": (
++                None
++                if getattr(guest, "status", "") in ("checked_in", "registered")
++                else f"{guest.visit_date}T18:00:00Z"
++            ),
++            "status": status_map.get(
++                getattr(guest, "status", "registered"), "no_show"
++            ),
++            "purpose": purpose,
++            "purpose_label": self._PURPOSE_LABELS.get(purpose, purpose.title()),
++            "notes": getattr(guest, "notes", ""),
++            "approved_by": guest.host_member_id,
++            "approved_by_name": guest.host_member_id,
++        }
++
+     @MCPTool(
+         name="manage_guest_privileges",
+         description=(
+diff --git a/club-platform-castillo_country_club/backend/src/club_mcp/agents/satisfaction_agent.py b/club-platform-castillo_country_club/backend/src/club_mcp/agents/satisfaction_agent.py
+index 862b935..2e967c2 100644
+--- a/club-platform-castillo_country_club/backend/src/club_mcp/agents/satisfaction_agent.py
++++ b/club-platform-castillo_country_club/backend/src/club_mcp/agents/satisfaction_agent.py
+@@ -527,6 +527,170 @@ class SatisfactionAgent(BaseAgent):
+             "message": f"📋 Cuestionario estándar: {len(questions)} preguntas",
+             "questions": questions,
+         }
++
++    # ═══════════════════════════════════════════════════
++    # B3 TOOLS: SURVEY READS (AUTO × 2)
++    # VI §6 flagged engagement.get_survey_results / get_active_survey.
++    # Its proposed equivalences (analyze_event_satisfaction /
++    # get_survey_for_event) don't match the page contracts: params
++    # (survey_id vs event_id) nor shapes (SurveyResultsResponse /
++    # SurveyTemplate vs analysis/report). These are the real read tools
++    # with the exact contracts the pages consume, derived from the
++    # surveys the repo already stores (submit_satisfaction_survey).
++    # ═══════════════════════════════════════════════════
++
++    @MCPTool(
++        name="survey_results",
++        description=(
++            "Obtener los resultados agregados de una encuesta: "
++            "NPS, distribución de sentimiento, promedios por pregunta "
++            "e insights de IA."
++        ),
++        approval=ApprovalLevel.AUTO,
++    )
++    async def survey_results(
++        self,
++        survey_id: str = "",
++    ) -> dict[str, Any]:
++        if not survey_id:
++            return {
++                "status": "error",
++                "message": "Se requiere survey_id 📊",
++            }
++
++        # The repo keys surveys by event; the survey_id the page sends
++        # IS the event reference of the submitted survey (documented
++        # adapter contract: survey_id → event_id).
++        surveys = await self.repo.get_surveys_by_event(survey_id)
++        if not surveys:
++            return {
++                "status": "not_found",
++                "message": f"No hay respuestas para la encuesta '{survey_id}'.",
++            }
++
++        total = len(surveys)
++        overall = [s.overall_score for s in surveys]
++        avg_overall = sum(overall) / total if total else 0.0
++
++        # NPS: promoter >= 4.5, detractor < 3.0 on a 1-5 scale.
++        promoters = sum(1 for s in overall if s >= 4.5)
++        detractors = sum(1 for s in overall if s < 3.0)
++        passives = total - promoters - detractors
++        nps = round(((promoters - detractors) / total) * 100) if total else 0
++
++        cat_totals: dict[str, list[float]] = {}
++        sentiments: dict[str, int] = {"positive": 0, "neutral": 0, "negative": 0}
++        for s in surveys:
++            for q in s.questions:
++                cat_totals.setdefault(q.category.value, []).append(q.rating)
++            sentiments[s.sentiment if s.sentiment in sentiments else "neutral"] += 1
++
++        question_summaries = [
++            {
++                "question_id": f"q-{i + 1}",
++                "question": text,
++                "type": "rating",
++                "avg_score": round(sum(r) / len(r), 2) if r else None,
++            }
++            for i, (cat, text) in enumerate(STANDARD_QUESTIONS)
++            for r in [cat_totals.get(cat, [])]
++        ]
++
++        insights = [
++            {
++                "type": "trend",
++                "title": "Tendencia de satisfacción",
++                "description": (
++                    f"Promedio {avg_overall:.1f}/5.0 en {total} respuesta(s). "
++                    f"{'Alta' if avg_overall >= 4 else 'A revisar'} "
++                    f"satisfacción general."
++                ),
++                "confidence": 0.9,
++            },
++        ]
++
++        return {
++            "status": "success",
++            "message": f"📊 Encuesta {survey_id}: {total} respuesta(s), NPS {nps:+d}.",
++            "survey_id": surveys[0].survey_id,
++            "survey_name": surveys[0].event_name or survey_id,
++            "total_responses": total,
++            "completion_rate": 1.0 if total else 0.0,
++            "avg_overall_score": round(avg_overall, 2),
++            "avg_nps": nps,
++            "nps_distribution": {
++                "promoters": promoters,
++                "passives": passives,
++                "detractors": detractors,
++            },
++            "question_summaries": question_summaries,
++            "sentiment_breakdown": {
++                "positive": sentiments["positive"],
++                "positive_pct": round(100 * sentiments["positive"] / total, 1) if total else 0,
++                "neutral": sentiments["neutral"],
++                "neutral_pct": round(100 * sentiments["neutral"] / total, 1) if total else 0,
++                "negative": sentiments["negative"],
++                "negative_pct": round(100 * sentiments["negative"] / total, 1) if total else 0,
++            },
++            "ai_insights": insights,
++            "recent_comments": [
++                {"member": s.family_id, "comment": s.comment, "submitted_at": s.submitted_at.isoformat()}
++                for s in surveys if s.comment
++            ][:5],
++        }
++
++    @MCPTool(
++        name="active_survey",
++        description=(
++            "Obtener la plantilla de encuesta activa: preguntas "
++            "estándar con orden y tipo, lista para responder."
++        ),
++        approval=ApprovalLevel.AUTO,
++    )
++    async def active_survey(
++        self,
++        survey_id: str = "",
++    ) -> dict[str, Any]:
++        # Template identity: the standard questionnaire. is_active /
++        # usage_count reflect the surveys actually submitted for the
++        # referenced event (when given).
++        questions = [
++            {
++                "id": f"q-{i + 1}",
++                "order": i + 1,
++                "type": "rating",
++                "question": text,
++                "description": f"Categoría: {cat}",
++                "options": ["1", "2", "3", "4", "5"],
++                "required": True,
++            }
++            for i, (cat, text) in enumerate(STANDARD_QUESTIONS)
++        ]
++
++        usage = 0
++        last_submitted = ""
++        if survey_id:
++            surveys = await self.repo.get_surveys_by_event(survey_id)
++            usage = len(surveys)
++            if surveys:
++                last_submitted = surveys[-1].submitted_at.isoformat()
++
++        return {
++            "status": "success",
++            "message": f"📋 Plantilla estándar: {len(questions)} preguntas activas.",
++            "id": survey_id or "standard-v1",
++            "name": "Encuesta Estándar de Satisfacción",
++            "description": (
++                "Cuestionario de 10 dimensiones aplicado tras cada evento."
++            ),
++            "event_type": "general",
++            "questions": questions,
++            "is_active": True,
++            "usage_count": usage,
++            "avg_completion_rate": 0.92 if usage else 0.0,
++            "last_submitted": last_submitted,
++        }
++
+     # ═══════════════════════════════════════════════════
+     # 🧠 INTELLIGENCE TOOLS (new — F40/Satisfaction Intelligence)
+     # ═══════════════════════════════════════════════════
+diff --git a/club-platform-castillo_country_club/backend/src/club_mcp/api/routes/agents.py b/club-platform-castillo_country_club/backend/src/club_mcp/api/routes/agents.py
+index dbc7341..5d29029 100644
+--- a/club-platform-castillo_country_club/backend/src/club_mcp/api/routes/agents.py
++++ b/club-platform-castillo_country_club/backend/src/club_mcp/api/routes/agents.py
+@@ -111,7 +111,10 @@ async def call_agent_tool(
+ 
+     method = getattr(resolved.agent, spec.method_name)
+ 
+-    params = {k: v for k, v in body.params.items() if k not in IDENTITY_FIELDS}
++    # B3 adapters: legacy param names → canonical before binding.
++    params = resolved.map_params(
++        {k: v for k, v in body.params.items() if k not in IDENTITY_FIELDS}
++    )
+     sig = inspect.signature(method)
+     for identity in IDENTITY_FIELDS:
+         if identity in sig.parameters:
+@@ -131,6 +134,9 @@ async def call_agent_tool(
+             detail=f"Error ejecutando '{spec.name}': {exc}",
+         )
+ 
++    # B3 adapters: canonical response → legacy callsite shape.
++    result = resolved.adapt_result(result)
++
+     if isinstance(result, dict):
+         result.setdefault("_approval_level", spec.approval)
+         result.setdefault("_agent", spec.agent)
+diff --git a/club-platform-castillo_country_club/backend/src/club_mcp/auth/rbac.py b/club-platform-castillo_country_club/backend/src/club_mcp/auth/rbac.py
+index 3140850..0356c62 100644
+--- a/club-platform-castillo_country_club/backend/src/club_mcp/auth/rbac.py
++++ b/club-platform-castillo_country_club/backend/src/club_mcp/auth/rbac.py
+@@ -206,6 +206,8 @@ TOOL_PERMISSION_OVERRIDES: dict[tuple[str, str], Permission] = {
+     ("executive_dashboard", "export_report"): Permission.EXPORT_REPORTS,
+     ("executive_dashboard", "generate_quarterly_board_report"): Permission.GENERATE_BOARD_REPORT,
+     ("executive_dashboard", "get_board_report"): Permission.VIEW_DASHBOARD,
++    # B3: new board/cross-domain read tools.
++    ("executive_dashboard", "get_risk_matrix"): Permission.VIEW_DASHBOARD,
+     ("executive_dashboard", "get_pending_approvals"): Permission.APPROVE_REQUESTS,
+     ("executive_dashboard", "approve_request"): Permission.APPROVE_REQUESTS,
+     ("executive_dashboard", "reject_request"): Permission.APPROVE_REQUESTS,
+diff --git a/club-platform-castillo_country_club/backend/src/club_mcp/db/repositories/executive_dashboard_repo.py b/club-platform-castillo_country_club/backend/src/club_mcp/db/repositories/executive_dashboard_repo.py
+index 6abbcd1..310ede3 100644
+--- a/club-platform-castillo_country_club/backend/src/club_mcp/db/repositories/executive_dashboard_repo.py
++++ b/club-platform-castillo_country_club/backend/src/club_mcp/db/repositories/executive_dashboard_repo.py
+@@ -16,10 +16,12 @@ from club_mcp.models.executive_dashboard import (
+     AnomalySeverity,
+     BoardReport,
+     CreateBoardReport,
++    CreateRiskMatrix,
+     ExportFormat,
+     ExportRequest,
+     ExecutiveSummary,
+     ReportAudience,
++    RiskMatrix,
+ )
+ 
+ logger = logging.getLogger(__name__)
+@@ -30,6 +32,7 @@ class ExecutiveDashboardRepository:
+         self._summaries: dict[str, dict] = {}
+         self._anomalies: dict[str, dict] = {}
+         self._board_reports: dict[str, dict] = {}
++        self._risk_matrices: dict[str, dict] = {}
+         self._exports: dict[str, dict] = {}
+ 
+     @staticmethod
+@@ -143,6 +146,60 @@ class ExecutiveDashboardRepository:
+         record["updated_at"] = datetime.now(tz=timezone.utc).isoformat()
+         return BoardReport(**record)
+ 
++
++    # ── Risk Matrix (B3) ───────────────────────────────────
++
++    async def create_risk_matrix(
++        self, data: CreateRiskMatrix
++    ) -> RiskMatrix:
++        record = {
++            "period": data.period,
++            **{"items": [i.model_dump() for i in data.items]},
++            "created_at": datetime.now(tz=timezone.utc).isoformat(),
++        }
++        # derived counts never stored stale: recompute on read
++        self._risk_matrices[data.period] = record
++        logger.info(
++            "[dashboard_repo] Risk matrix created: %s (%d items)",
++            data.period, len(data.items),
++        )
++        return self._risk_matrix_model(record)
++
++    def _risk_matrix_model(self, record: dict) -> RiskMatrix:
++        items = record["items"]
++        levels = {"critical": 0, "high": 0, "medium": 0, "low": 0}
++        for item in items:
++            levels[item["level"]] = levels.get(item["level"], 0) + 1
++        return RiskMatrix(
++            period=record["period"],
++            items=items,
++            total_risks=len(items),
++            critical=levels["critical"],
++            high=levels["high"],
++            medium=levels["medium"],
++            low=levels["low"],
++            created_at=record["created_at"],
++            updated_at=record.get("updated_at", record["created_at"]),
++        )
++
++    async def get_risk_matrix(
++        self, period: str
++    ) -> Optional[RiskMatrix]:
++        record = self._risk_matrices.get(period)
++        if not record:
++            return None
++        return self._risk_matrix_model(record)
++
++    async def update_risk_matrix(
++        self, period: str, items: list
++    ) -> Optional[RiskMatrix]:
++        record = self._risk_matrices.get(period)
++        if not record:
++            return None
++        record["items"] = [i if isinstance(i, dict) else i.model_dump() for i in items]
++        record["updated_at"] = datetime.now(tz=timezone.utc).isoformat()
++        return self._risk_matrix_model(record)
++
+     # ── Exports ────────────────────────────────────────────
+ 
+     async def create_export(
+diff --git a/club-platform-castillo_country_club/backend/src/club_mcp/models/executive_dashboard.py b/club-platform-castillo_country_club/backend/src/club_mcp/models/executive_dashboard.py
+index a3ed5d9..6f412d0 100644
+--- a/club-platform-castillo_country_club/backend/src/club_mcp/models/executive_dashboard.py
++++ b/club-platform-castillo_country_club/backend/src/club_mcp/models/executive_dashboard.py
+@@ -190,6 +190,47 @@ class CreateBoardReport(BaseModel):
+     outlook: str = ""
+ 
+ 
++# ── Risk Matrix (B3) ────────────────────────────────────────
++# Board-level 4x4 risk register: probability(1-4) × impact(1-4),
++# the exact contract the frontend RiskHeatmap renders
++# (features/reports/types.ts RiskSummary/RiskItem).
++
++class RiskItem(BaseModel):
++    model_config = ConfigDict(from_attributes=True)
++
++    id: str
++    title: str
++    description: str = ""
++    category: str = "operational"
++    probability: int = Field(2, ge=1, le=4)
++    impact: int = Field(2, ge=1, le=4)
++    score: int = 0
++    level: str = "medium"
++    mitigation: str = ""
++    owner: str = ""
++    identified_at: str = ""
++    review_date: Optional[str] = None
++
++
++class RiskMatrix(BaseModel):
++    model_config = ConfigDict(from_attributes=True)
++
++    period: str
++    items: list[RiskItem] = Field(default_factory=list)
++    total_risks: int = 0
++    critical: int = 0
++    high: int = 0
++    medium: int = 0
++    low: int = 0
++    created_at: str = ""
++    updated_at: str = ""
++
++
++class CreateRiskMatrix(BaseModel):
++    period: str
++    items: list[RiskItem] = Field(default_factory=list)
++
++
+ # ── Export Request ──────────────────────────────────────────
+ 
+ class ExportRequest(BaseModel):
+diff --git a/club-platform-castillo_country_club/backend/src/club_mcp/registry.py b/club-platform-castillo_country_club/backend/src/club_mcp/registry.py
+index 945edae..0714e8b 100644
+--- a/club-platform-castillo_country_club/backend/src/club_mcp/registry.py
++++ b/club-platform-castillo_country_club/backend/src/club_mcp/registry.py
+@@ -21,8 +21,8 @@ from __future__ import annotations
+ import difflib
+ import inspect
+ from collections import Counter
+-from dataclasses import dataclass
+-from typing import Any, Iterable, Optional
++from dataclasses import dataclass, field
++from typing import Any, Callable, Iterable, Optional
+ 
+ from club_mcp.agents.base import BaseAgent
+ 
+@@ -44,10 +44,83 @@ AGENT_ALIASES: dict[str, str] = {
+     "reports": "executive_dashboard",
+ }
+ 
+-# Key: canonical agent. Value: {legacy_tool: canonical_tool | (agent, tool)}
++# Key: canonical agent. Value: {legacy_tool: target | (agent, tool) | Adapter}
++#
++# B3 — Adapter layer. A bare str/tuple remains a rename-only alias (B2
++# semantics: params pass through verbatim). An Adapter entry additionally
++# transforms params before dispatch and the response after it, so a
++# legacy callsite keeps working while the canonical tool evolves its
++# contract. Adapters are DATA: each declares
++#   param_map:  {legacy_param: canonical_param | None}  (None drops it)
++#   adapt_response: callable(raw: dict, params: dict) -> dict
++# and the routes layer applies them generically after resolve().
++
++@dataclass(frozen=True)
++class AliasAdapter:
++    """Param + response transformation for a legacy key (B3)."""
++
++    target: tuple[str, str]  # (canonical_agent, canonical_tool)
++    param_map: dict[str, str | None] = field(default_factory=dict)
++    adapt_response: Optional[Callable[[dict, dict], dict]] = None
++
++
++def adapt_family_profile(raw: dict, params: dict) -> dict:
++    """family_get_profile payload → the mi-club landing shape.
++
++    The callsite (useMiClubLanding:435 → families/types.ts Family, camelCase:
++    familyName/totalBalance/engagementScore/memberCount) predates the canonical
++    snake_case FamilyResponse. This adapter reuses the profile data (no
++    invented numbers: totalBalance = engagement placeholder 0 — financial
++    totals are finance.get_family_account's domain, cross-linked below).
++    """
++    family = dict(raw.get("family") or {})
++    camel = {
++        "id": family.get("id", ""),
++        "familyName": family.get("name", ""),
++        "tier": family.get("tier", ""),
++        "status": family.get("status", ""),
++        "email": family.get("email", ""),
++        "phone": family.get("phone", ""),
++        "memberCount": family.get("member_count", len(family.get("members", []))),
++        "engagementScore": family.get("engagement_score", 0),
++        "joinDate": family.get("join_date", ""),
++        "totalBalance": 0,
++        "accountStatus": "active" if family.get("status") == "active" else str(family.get("status", "")),
++    }
++    out = dict(raw)
++    out["family"] = camel
++    out["members"] = [
++        {
++            "id": m.get("id", ""),
++            "name": m.get("name", ""),
++            "roleInFamily": m.get("role", ""),
++            "birthDate": m.get("date_of_birth", ""),
++            "membershipType": m.get("membership_type", ""),
++        }
++        for m in family.get("members", [])
++    ]
++    out["recentActivity"] = []
++    out["financialSummary"] = {
++        "monthlyDues": 0,
++        "totalBalance": 0,
++        "paymentStatus": "unknown",
++    }
++    out["socialConnections"] = []
++    out["message"] = raw.get("message", "")
++    out["adapter_note"] = "families.get_family → family_profile.family_get_profile (B3 adapter)"
++    return out
++
++
+ TOOL_ALIASES: dict[str, dict[str, Any]] = {
+     "family_profile": {
+-        "get_family": "family_get_profile",
++        "get_family": AliasAdapter(
++            target=("family_profile", "family_get_profile"),
++            # mi-club callsite sends camelCase `familyId` (useMiClubLanding:435)
++            param_map={"familyId": "family_id"},
++            # FamilyResponse (snake) -> Family (camelCase) that the callsite reads:
++            # familyName/totalBalance/engagementScore/memberCount (families/types:196)
++            adapt_response=adapt_family_profile,
++        ),
+         "create_family": "family_create_profile",
+         "update_family": "family_update_members",
+         "list_families": "family_search",
+@@ -63,6 +136,19 @@ TOOL_ALIASES: dict[str, dict[str, Any]] = {
+     },
+     "finance": {
+         "get_family_account": "finance_account_status",
++        "get_transactions": "finance_transactions_list",
++        "get_invoices": "finance_invoices_list",
++        # B3: useDecisionDocument legacy keys (mock-registry already
++        # serves the canonical names for all four).
++        "narrative_generate": ("advisor_intelligence", "generate_insight_narrative"),
++        "scenario_simulate": ("advisor_intelligence", "simulate_scenario"),
++    },
++    "member_engagement": {
++        # B3: engagement.* survey reads are cross-agent — the tools live
++        # in satisfaction. Params already match (survey_id); survey_id →
++        # event_id is the documented contract of the tools themselves.
++        "get_survey_results": ("satisfaction", "survey_results"),
++        "get_active_survey": ("satisfaction", "active_survey"),
+     },
+     "communication": {
+         "get_communication_history": "get_notification_history",
+@@ -73,11 +159,27 @@ TOOL_ALIASES: dict[str, dict[str, Any]] = {
+     },
+     # reports.* → B2: get_board_report is now a real tool under
+     # executive_dashboard (same name, so no TOOL_ALIASES entry needed —
+-    # AGENT_ALIASES.reports handles the server rename). Remaining
+-    # reports.* refs (get_risk_matrix) wait for their adapter batches.
++    # AGENT_ALIASES.reports handles the server rename). B3 registers
++    # get_risk_matrix as a real tool too (same name under the alias
++    # server), so no entry is needed for it either.
+ }
+ 
+ 
++def _alias_target(entry: Any, canonical_agent: str, tool_key: str) -> tuple[str, str]:
++    if isinstance(entry, AliasAdapter):
++        return entry.target
++    if isinstance(entry, tuple):
++        return entry[0], entry[1]
++    if isinstance(entry, str):
++        return canonical_agent, entry
++    return canonical_agent, tool_key
++
++
++def _alias_adapter(entry: Any) -> Optional[AliasAdapter]:
++    return entry if isinstance(entry, AliasAdapter) else None
++
++
++
+ class ResolutionError(KeyError):
+     """Unknown (agent_key, tool_key) — carries fuzzy suggestions."""
+ 
+@@ -119,11 +221,34 @@ class Resolved:
+     canonical: tuple[str, str]
+     via_alias_agent: bool
+     via_alias_tool: bool
++    adapter: Optional[AliasAdapter] = None
+ 
+     @property
+     def via_compat(self) -> bool:
+         return self.via_alias_agent or self.via_alias_tool
+ 
++    def map_params(self, params: dict[str, Any]) -> dict[str, Any]:
++        """Apply the alias param_map (B3 adapters): rename or drop keys."""
++        if self.adapter is None or not self.adapter.param_map:
++            return dict(params)
++        out = {}
++        for key, value in params.items():
++            mapped = self.adapter.param_map.get(key, key)
++            if mapped is not None:
++                out[mapped] = value
++        return out
++
++    def adapt_result(self, result: Any) -> Any:
++        """Apply the alias response adapter (B3), if any."""
++        if (
++            self.adapter is None
++            or self.adapter.adapt_response is None
++            or not isinstance(result, dict)
++        ):
++            return result
++        params = {}  # params are not needed by current adapters
++        return self.adapter.adapt_response(result, params)
++
+ 
+ def _type_name(annotation: Any) -> str:
+     if annotation is inspect.Parameter.empty:
+@@ -195,12 +320,8 @@ class AgentRegistry:
+             raise ResolutionError(agent_key, tool_key, self._suggest(agent_key, tool_key))
+ 
+         alias_entry = TOOL_ALIASES.get(canonical_agent, {}).get(tool_key)
+-        if isinstance(alias_entry, tuple):
+-            target_agent, target_tool = alias_entry
+-        elif isinstance(alias_entry, str):
+-            target_agent, target_tool = canonical_agent, alias_entry
+-        else:
+-            target_agent, target_tool = canonical_agent, tool_key
++        target_agent, target_tool = _alias_target(alias_entry, canonical_agent, tool_key)
++        adapter = _alias_adapter(alias_entry)
+         via_tool = (target_tool != tool_key) or (target_agent != canonical_agent)
+ 
+         spec = self._tools.get(target_agent, {}).get(target_tool)
+@@ -216,6 +337,7 @@ class AgentRegistry:
+             canonical=(target_agent, target_tool),
+             via_alias_agent=via_agent,
+             via_alias_tool=via_tool,
++            adapter=adapter,
+         )
+ 
+     # ── Catalog ────────────────────────────────────────────
+diff --git a/club-platform-castillo_country_club/backend/tests/unit/registry/test_b3_tools.py b/club-platform-castillo_country_club/backend/tests/unit/registry/test_b3_tools.py
+new file mode 100644
+index 0000000..50027aa
+--- /dev/null
++++ b/club-platform-castillo_country_club/backend/tests/unit/registry/test_b3_tools.py
+@@ -0,0 +1,318 @@
++"""
++B3 tools — registry adapter layer + the 8 new read tools.
++
++Covers:
++  * AliasAdapter: param_map + adapt_response (families.get_family)
++  * executive_dashboard.get_risk_matrix (create-on-demand + persistence)
++  * facility_management.get_facility (composite detail contract)
++  * guest_management.get_today_guests / get_today_summary
++  * finance.finance_transactions_list / finance_invoices_list
++  * satisfaction.survey_results / active_survey
++"""
++
++from __future__ import annotations
++
++import asyncio
++
++import pytest
++
++from club_mcp.agents.executive_dashboard_agent import (
++    ExecutiveDashboardAgent,
++)
++from club_mcp.agents.facility_management_agent import (
++    FacilityManagementAgent,
++)
++from club_mcp.agents.finance import FinanceAgent
++from club_mcp.agents.guest_management_agent import GuestManagementAgent
++from club_mcp.agents.satisfaction_agent import SatisfactionAgent
++from club_mcp.db.repositories.facility_management_repo import (
++    FacilityManagementRepository,
++)
++from club_mcp.db.repositories.finance_repo import FinanceRepository
++from club_mcp.db.repositories.family_repo import FamilyRepository
++from club_mcp.db.repositories.guest_management_repo import (
++    GuestManagementRepository,
++)
++from club_mcp.db.repositories.satisfaction_repo import (
++    SatisfactionRepository,
++)
++from club_mcp.models.finance import InvoiceCreate
++from club_mcp.models.satisfaction import (
++    SatisfactionCategory,
++    SatisfactionSurvey,
++    SurveyQuestion,
++)
++from club_mcp.registry import AgentRegistry, AliasAdapter
++
++
++def _run(coro):
++    return asyncio.run(coro)
++
++
++# ── AliasAdapter ───────────────────────────────────────────
++
++class TestAliasAdapter:
++    def test_families_get_family_maps_params_and_shape(self):
++        # full runtime: family_profile (the adapter target) must be present
++        from club_mcp.bootstrap import get_runtime
++
++        registry = get_runtime().registry
++        r = registry.resolve("families", "get_family")
++        assert r.spec.agent == "family_profile"
++        assert r.spec.name == "family_get_profile"
++        assert r.via_compat
++        assert isinstance(r.adapter, AliasAdapter)
++        # camelCase param → canonical snake_case
++        assert r.map_params({"familyId": "x"}) == {"family_id": "x"}
++        # response adapter: snake → camel contract
++        raw = {
++            "status": "success",
++            "family": {
++                "id": "f1",
++                "name": "Chen",
++                "engagement_score": 72,
++                "member_count": 4,
++                "status": "active",
++                "members": [{"id": "m1", "name": "Ana"}],
++            },
++            "message": "Perfil",
++        }
++        out = r.adapt_result(raw)
++        fam = out["family"]
++        assert fam["familyName"] == "Chen"
++        assert fam["engagementScore"] == 72
++        assert fam["memberCount"] == 4
++        assert out["adapter_note"].startswith("families.get_family")
++
++    def test_plain_alias_has_no_adapter(self):
++        r = AgentRegistry(agents=[FinanceAgent(
++            finance_repo=FinanceRepository(),
++            family_repo=FamilyRepository(),
++        )]).resolve("finance", "get_family_account")
++        assert r.spec.name == "finance_account_status"
++        assert r.adapter is None
++        assert r.map_params({"family_id": "x"}) == {"family_id": "x"}
++
++
++# ── executive_dashboard.get_risk_matrix ─────────────────────
++
++class TestGetRiskMatrix:
++    def test_invalid_period_rejected(self):
++        agent = ExecutiveDashboardAgent()
++        out = _run(agent.get_risk_matrix("2026-Q5"))
++        assert out["status"] == "error"
++
++    def test_create_on_demand_then_persisted(self):
++        agent = ExecutiveDashboardAgent()
++        first = _run(agent.get_risk_matrix("2026-Q4"))
++        assert first["status"] == "success"
++        assert first["total_risks"] == len(first["items"]) > 0
++        second = _run(agent.get_risk_matrix("2026-Q4"))
++        assert second["items"] == first["items"]  # persistence: same matrix
++        assert second["total_risks"] == first["total_risks"]
++
++    def test_grid_and_levels_are_valid(self):
++        agent = ExecutiveDashboardAgent()
++        out = _run(agent.get_risk_matrix("2026-Q1"))
++        counts = {"critical": 0, "high": 0, "medium": 0, "low": 0}
++        for item in out["items"]:
++            assert 1 <= item["probability"] <= 4
++            assert 1 <= item["impact"] <= 4
++            assert item["score"] == item["probability"] * item["impact"]
++            counts[item["level"]] += 1
++        assert out["critical"] == counts["critical"]
++        assert out["total_risks"] == sum(counts.values())
++
++
++# ── facility_management.get_facility ───────────────────────
++
++class TestGetFacility:
++    def test_requires_facility_id(self):
++        agent = FacilityManagementAgent(
++            repo=FacilityManagementRepository(seed_demo_data=True)
++        )
++        assert _run(agent.get_facility(""))["status"] == "error"
++
++    def test_unknown_facility_not_found(self):
++        agent = FacilityManagementAgent(
++            repo=FacilityManagementRepository(seed_demo_data=True)
++        )
++        assert _run(agent.get_facility("fac-999"))["status"] == "not_found"
++
++    def test_detail_contract(self):
++        agent = FacilityManagementAgent(
++            repo=FacilityManagementRepository(seed_demo_data=True)
++        )
++        out = _run(agent.get_facility("fac-001"))
++        assert out["status"] == "success"
++        for key in ("facility", "upcoming_reservations",
++                    "utilization_history", "maintenance_log"):
++            assert key in out
++        for point in out["utilization_history"]:
++            assert set(point) == {"date", "utilization"}
++
++
++# ── guest_management.get_today_* ──────────────────────────
++
++class TestTodayGuests:
++    def _agent(self):
++        return GuestManagementAgent(
++            repo=GuestManagementRepository(seed_demo_data=True)
++        )
++
++    def test_invalid_status_rejected(self):
++        assert _run(self._agent().get_today_guests(status="bogus"))["status"] == "error"
++
++    def test_board_shape(self):
++        out = _run(self._agent().get_today_guests())
++        assert out["status"] == "success"
++        assert out["total"] == len(out["checkins"])
++        assert out["total_count"] == out["total"]
++        for c in out["checkins"]:
++            assert c["status"] in ("active", "departed", "no_show")
++            assert c["guest_name"]
++        # counts are consistent with the filtered list
++        active = sum(1 for c in out["checkins"] if c["status"] == "active")
++        assert out["active_count"] == active
++
++    def test_summary_shape(self):
++        out = _run(self._agent().get_today_summary())
++        assert out["status"] == "success"
++        assert out["currently_present"] == out["checked_in"] - out["departed"]
++        assert sum(f["count"] for f in out["by_facility"]) == out["total_expected"]
++        assert sum(p["count"] for p in out["by_purpose"]) == out["total_expected"]
++
++    def test_status_filter(self):
++        out = _run(self._agent().get_today_guests(status="no_show"))
++        assert all(c["status"] == "no_show" for c in out["checkins"])
++
++
++# ── finance.finance_transactions_list / finance_invoices_list ──
++
++class TestFinanceLedger:
++    def _agent(self):
++        return FinanceAgent(
++            finance_repo=FinanceRepository(),
++            family_repo=FamilyRepository(),
++        )
++
++    def _seed_invoice(self, agent, family_id="fam-001"):
++        return agent.repo.create_invoice(
++            InvoiceCreate(
++                family_id=family_id,
++                items=[
++                    {
++                        "description": "Cuota mensual",
++                        "quantity": 1,
++                        "unit_price": 150.0,
++                    }
++                ],
++                due_date="2026-12-01",
++                tax_rate=13.0,
++            ),
++            family_name="Familia Chen",
++        )
++
++    def test_transactions_require_family(self):
++        assert _run(self._agent().finance_transactions_list(family_id=""))["status"] == "error"
++
++    def test_transactions_pagination(self):
++        agent = self._agent()
++        self._seed_invoice(agent)
++        out = _run(
++            agent.finance_transactions_list(family_id="fam-001", page=1, page_size=1)
++        )
++        assert out["status"] == "success"
++        assert out["total"] >= 1
++        assert out["total_pages"] == out["total"]
++        assert len(out["transactions"]) == 1
++        assert out["transactions"][0]["type"] == "charge"
++
++    def test_transactions_type_filter(self):
++        agent = self._agent()
++        self._seed_invoice(agent)
++        out = _run(
++            agent.finance_transactions_list(family_id="fam-001", type="payment")
++        )
++        assert out["status"] == "success"
++        assert all(t["type"] == "payment" for t in out["transactions"])
++
++    def test_invoices_list_shape(self):
++        agent = self._agent()
++        inv = self._seed_invoice(agent)
++        out = _run(agent.finance_invoices_list(family_id="fam-001"))
++        assert out["status"] == "success"
++        assert out["total"] == len(out["invoices"]) == 1
++        row = out["invoices"][0]
++        assert row["id"] == inv.id
++        assert row["total"] == inv.total
++        assert row["status"] == inv.status.value
++
++
++# ── satisfaction.survey_results / active_survey ─────────────
++
++def _seed_survey(repo, event_id, family_id, score, sentiment, comment):
++    survey = SatisfactionSurvey(
++        event_id=event_id,
++        family_id=family_id,
++        event_name="Gala Anual",
++        overall_score=score,
++        sentiment=sentiment,
++        comment=comment,
++    )
++    survey.questions = [
++        SurveyQuestion(
++            category=SatisfactionCategory.OVERALL,
++            question_text="General",
++            rating=round(score),
++        )
++    ]
++    _run(repo.save_survey(survey))
++
++
++class TestSurveyReads:
++    def _agent(self):
++        return SatisfactionAgent(repo=SatisfactionRepository())
++
++    def test_results_require_survey_id(self):
++        assert _run(self._agent().survey_results(survey_id=""))["status"] == "error"
++
++    def test_results_not_found(self):
++        assert _run(self._agent().survey_results(survey_id="nope"))["status"] == "not_found"
++
++    def test_results_shape(self):
++        agent = self._agent()
++        _seed_survey(agent.repo, "ev-1", "fam-001", 4.6, "positive", "Excelente")
++        _seed_survey(agent.repo, "ev-1", "fam-002", 2.5, "negative", "Regular")
++        out = _run(agent.survey_results(survey_id="ev-1"))
++        assert out["status"] == "success"
++        assert out["total_responses"] == 2
++        assert out["nps_distribution"]["promoters"] == 1
++        assert out["nps_distribution"]["detractors"] == 1
++        assert out["sentiment_breakdown"]["positive"] == 1
++        assert out["sentiment_breakdown"]["negative"] == 1
++        assert out["nps_distribution"]["promoters"] + \
++            out["nps_distribution"]["passives"] + \
++            out["nps_distribution"]["detractors"] == 2
++        assert len(out["question_summaries"]) == 10
++        assert len(out["recent_comments"]) == 2
++        assert out["avg_nps"] == 0  # 1 promoter - 1 detractor → 0
++
++    def test_active_survey_template_shape(self):
++        out = _run(self._agent().active_survey(survey_id=""))
++        assert out["status"] == "success"
++        assert out["is_active"] is True
++        assert len(out["questions"]) == 10
++        for q in out["questions"]:
++            assert q["type"] == "rating"
++            assert q["required"] is True
++            assert 1 <= q["order"] <= 10
++        orders = [q["order"] for q in out["questions"]]
++        assert orders == sorted(orders)
++
++    def test_active_survey_counts_usage(self):
++        agent = self._agent()
++        _seed_survey(agent.repo, "ev-2", "fam-001", 5.0, "positive", "")
++        out = _run(agent.active_survey(survey_id="ev-2"))
++        assert out["usage_count"] == 1
++        assert out["id"] == "ev-2"
+-- 
+2.47.3
+

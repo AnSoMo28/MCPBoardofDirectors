@@ -1,0 +1,109 @@
+From e015bd4e3db9bfc836fc86d932746859fbdea861 Mon Sep 17 00:00:00 2001
+From: Z User <z@container>
+Date: Mon, 16 Nov 2026 17:10:09 +0000
+Subject: [PATCH] =?UTF-8?q?fix(Ola2.1f):=20suite=20de=20persistencia=20RE-?=
+ =?UTF-8?q?RUNNABLE=20=E2=80=94=20reset=20del=20backend=20por=20test?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Run #15 (33befd9): el fix del aiosqlite funcionó (pytest 846 verde)
+pero el paso 'persistence' tronó contra el pg16 YA sucio del paso
+anterior — CLUB_PERSISTENCE_URL vive a nivel JOB: los dos pasos
+comparten el MISMO service container (mi diseño del 0003).
+
+Repro determinista en sandbox: dos corridas sobre la misma DB →
+'assert 5 == 4' (seed no idempotente: solo-db del run previo ya
+estaba) y 'UNIQUE constraint failed: users.email'. Cero tests
+re-runnables = fragilidad que el CI cobra en el 2do paso.
+
+- _reset_backend(): DROP del backend (metadata.drop_all) antes de
+  CADA test — cada corrida empieza de cero, sea el paso que sea,
+  y con aiosqlite local también (re-runnable en dev igual que CI).
+- docstring: el contrato re-runnable + por qué (env a nivel job).
+- teardown sqlite: archivos fuera al salir; PG no necesita nada
+  (el próximo _reset_backend() limpia su propio estado).
+
+Gates (árbol exacto del 33befd9, corridas back-to-back sobre la
+MISMA DB simulando el env compartido del CI): 1ª 3/3 · 2ª 3/3 ·
+3ª 3/3 verde; suite completa 849 passed; ruff full 1282 = baseline
+intacto; mypy db/orm 0.
+---
+ .../backend/docs/evidence/ola2-changelog.json |  9 +++++
+ .../unit/persistence/test_auth_persistence.py | 33 +++++++++++++++----
+ 2 files changed, 35 insertions(+), 7 deletions(-)
+
+diff --git a/club-platform-castillo_country_club/backend/docs/evidence/ola2-changelog.json b/club-platform-castillo_country_club/backend/docs/evidence/ola2-changelog.json
+index 0f898a6..e6e946d 100644
+--- a/club-platform-castillo_country_club/backend/docs/evidence/ola2-changelog.json
++++ b/club-platform-castillo_country_club/backend/docs/evidence/ola2-changelog.json
+@@ -20,2 +20,11 @@
+       "evidencia": "reproducido y verificado en sandbox con árbol exacto del run"
++    },
++    {
++      "id": "Ola2.1f",
++      "fecha": "2026-11-16",
++      "tipo": "fix(CI)",
++      "titulo": "suite de persistencia RE-RUNNABLE — reset del backend por test",
++      "problema": "run #15 (33befd9): aiosqlite OK pero el paso 'persistence' trono contra el pg16 ya sucio del paso 'pytest 846' (env a nivel job: mismo service para ambos) — 'assert 5 == 4' + UNIQUE users.email.",
++      "solucion": "_reset_backend() (metadata.drop_all) antes de cada test: cada corrida empieza de cero, re-runnable en CI y en dev.",
++      "evidencia": "3 corridas back-to-back sobre la MISMA DB: 3/3 verde cada una"
+     }
+diff --git a/club-platform-castillo_country_club/backend/tests/unit/persistence/test_auth_persistence.py b/club-platform-castillo_country_club/backend/tests/unit/persistence/test_auth_persistence.py
+index bc5e870..b214017 100644
+--- a/club-platform-castillo_country_club/backend/tests/unit/persistence/test_auth_persistence.py
++++ b/club-platform-castillo_country_club/backend/tests/unit/persistence/test_auth_persistence.py
+@@ -5,8 +5,9 @@
+ El "restart" es REAL: engine.dispose() + engine NUEVO + sesión nueva
+-(un dict in-memory NO sobrevive esto; una tabla sí). Corre contra
+-aiosqlite en archivo local (mismo contrato async que asyncpg) y, si
+-hay Postgres en CLUB_PERSISTENCE_URL (CI: service container
+-pgvector/pgvector:pg16), corre TAMBIÉN contra él. Sin ninguna de las
+-dos → skip honesto con count (no verde silencioso: 3 estados como
+-el ratchet G15.1).
++(un dict in-memory NO sobrevive esto; una tabla sí). RE-RUNNABLE
++(Ola 2.1f): cada test RESETea el backend antes de sembrar — el env
++CLUB_PERSISTENCE_URL vive a nivel JOB en el CI, así que 'pytest 846'
++y el paso 'persistence' comparten el MISMO pg16 (run #15: la 2ª
++corrida contra la DB sucia tronó UNIQUE users.email + seed 5≠4).
++Sin CLUB_PERSISTENCE_URL (dev local) cae a aiosqlite en archivo
++(mismo contrato async — aiosqlite en dev desde Ola 2.1e).
+ """
+@@ -35,2 +36,15 @@ def _backend_url() -> str:
+ 
++async def _reset_backend() -> None:
++    """Re-runnable: DROP del backend antes de cada test.
++
++    El CI comparte el pg16 del service entre 'pytest 846' y el paso
++    'persistence' (env a nivel job) — sin esto, la 2ª corrida contra
++    la DB sucia trona UNIQUE users.email (run #15, Ola 2.1f).
++    """
++    engine = make_engine(_backend_url())
++    async with engine.begin() as conn:
++        await conn.run_sync(Base.metadata.drop_all)
++    await engine.dispose()
++
++
+ pytestmark = pytest.mark.asyncio
+@@ -40,3 +54,3 @@ async def test_write_restart_read() -> None:
+     """PATH 2.1 gate: write → dispose (restart) → NEW engine → read OK."""
+-
++    await _reset_backend()  # re-runnable: DB limpia antes de escribir
+     url = _backend_url()
+@@ -75,2 +89,3 @@ async def test_login_route_uses_db_when_alive() -> None:
+ 
++    await _reset_backend()  # re-runnable: solo-db del run previo fuera
+     url = _backend_url()  # Ola 2.1e: PG del CI (antes: hardcode sqlite)
+@@ -127,2 +142,3 @@ async def test_create_user_unique_email() -> None:
+ 
++    await _reset_backend()  # re-runnable: seed fresco para el duplicado
+     engine = make_engine(_backend_url())  # Ola 2.1e: PG del CI (antes: hardcode)
+@@ -151,2 +167,5 @@ def _cleanup_sqlite_files() -> None:
+ def teardown_module() -> None:
++    # sqlite local: archivos fuera (PG no necesita teardown — el
++    # _reset_backend() del PRÓXIMO arranque limpia su estado; y abrir
++    # un loop nuevo acá riska ResourceWarnings bajo filterwarnings=error)
+     _cleanup_sqlite_files()
+-- 
+2.47.3
+

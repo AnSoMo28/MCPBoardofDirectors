@@ -1,0 +1,341 @@
+From c2b9a3126bd06f011b883cd3089b083521b8d3c6 Mon Sep 17 00:00:00 2001
+From: AnSoMo28 <vhcrau@gmail.com>
+Date: Sat, 14 Nov 2026 00:11:06 +0000
+Subject: =?UTF-8?q?fix(Q-CI-05):=20ratchets=20que=20muerden=20=E2=80=94=20?=
+ =?UTF-8?q?guardian=20ERRS=20multilinea=20(no-op=20desde=20G10)=20+=20vite?=
+ =?UTF-8?q?st=20ANSI/\r=20ciego=20(fails=3D0=20con=206=20reales)=20+=20'\|?=
+ =?UTF-8?q?\|=20echo=200'=20eliminado=20en=20los=205=20=E2=80=94=20extracc?=
+ =?UTF-8?q?i=C3=B3n=20obligatoria=20+=20masters=20v9.9?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ .github/workflows/ci.yml                      | 82 +++++++++++++------
+ .../MASTER_BASE.md                            | 33 +++++++-
+ .../MASTER_CHECKLIST.md                       | 33 +++++++-
+ .../MASTER_CHECKPOINT.md                      | 33 +++++++-
+ 4 files changed, 151 insertions(+), 30 deletions(-)
+
+diff --git a/.github/workflows/ci.yml b/.github/workflows/ci.yml
+index f24e9d4..b0e79b5 100644
+--- a/.github/workflows/ci.yml
++++ b/.github/workflows/ci.yml
+@@ -36,11 +36,24 @@
+ #
+ #   2. RATCHET DE DEUDA (bloquean si SUBEN; ideally bajan):
+ #      La deuda pre-G10 está medida y congelada en backend/docs/evidence/
+-#      ci-baseline.json: vitest 6 fails · guardian 15198 err · eslint
++#      ci-baseline.json: vitest 6 fails · guardian 15146 err · eslint
+ #      1583 err · ruff 1292 · mypy 737. Un PR que sube cualquiera de
+ #      esas cifras NO pasa. Bajarlas es siempre bienvenido (y actualiza
+ #      el baseline con --fix-baseline en el mismo PR).
+ #
++#      Q-CI-05 (run #7 · forense del log): DOS ratchets estaban
++#      CIEGOS y uno era no-op — el verde del run #7 los enmascaró:
++#      (a) guardian: el patrón matcheaba 2 líneas (header + summary)
++#          → ERRS multilinea → "[ integer expected" (exit 2) → el if
++#          lo trató como falso → NUNCA bloqueó (no-op desde G10).
++#      (b) vitest: ANSI + \r intra-línea en el runner → grep binario
++#          → "|| echo 0" → fails=0 SIEMPRE (run #7 reportó 0 con 6).
++#      (c) diseño: "|| echo 0" convierte CUALQUIER extracción fallida
++#          en verde garantizado. Fix: strip ANSI/\r + patrón anclado
++#          al summary + head -1 + extracción OBLIGATORIA (sin número
++#          no hay verde). Mordida probada en sandbox (baseline fingido
++#          < real → exit 1).
++#
+ #   3. TODO corre en PR + push a audit/**; el master del repo de
+ #      trabajo es audit/p2c3 (dual-track documentado en CHECKPOINT §3.6).
+ #
+@@ -114,42 +127,56 @@ jobs:
+ 
+       # RATCHET - vitest: deuda congelada (6 fails pre-G10, features
+       # guests/lib desincronizadas ANTES de e15068e - deuda #G10-1)
++      # Q-CI-05: vitest escribe ANSI + \r intra-línea en el runner →
++      # grep binario → "|| echo 0" → fails=0 SIEMPRE (run #7: 6 reales
++      # reportados como 0). Strip ANSI/\r + fails OBLIGATORIO (un log
++      # sin resumen parseable = rojo, no verde por ceguera).
+       - name: vitest ratchet (fails <= baseline)
+         run: |
+           set +e
+           pnpm run test 2>&1 | tee /tmp/vitest.log
+-          FAILS=$(grep -oE "Tests  [0-9]+ failed" /tmp/vitest.log | grep -oE "[0-9]+" || echo 0)
++          R=$(sed 's/\x1b\[[0-9;]*[a-zA-Z]//g' /tmp/vitest.log | tr -d '\r' | grep -aoE 'Tests +[0-9]+ failed' | grep -oE '[0-9]+' | head -1)
++          if [ -z "$R" ]; then echo "::error::vitest: no pude extraer fails del log — ratchet CIEGO prohibido"; exit 1; fi
+           BASE=$(python3 -c "import json;print(json.load(open('../backend/docs/evidence/ci-baseline.json'))['vitest_fails'])")
+-          echo "fails=$FAILS baseline=$BASE"
+-          if [ "$FAILS" -gt "$BASE" ]; then
+-            echo "::error::vitest debt subió ($FAILS > $BASE) - fix los tests nuevos o actualiza baseline con justificación"
++          echo "fails=$R baseline=$BASE"
++          if [ "$R" -gt "$BASE" ]; then
++            echo "::error::vitest debt subió ($R > $BASE) - fix los tests nuevos o actualiza baseline con justificación"
+             exit 1
+           fi
+ 
+-      # RATCHET - guardian: 15198 err congelados (muro M-01, FASE 2 sin
+-      # migrar; score 8.2 vs threshold 9.3 = deuda conocida §15)
++      # RATCHET - guardian: 15146 err congelados (muro M-01, FASE 2 sin
++      # migrar; score 8.2 vs threshold 9.3 = deuda conocida §15).
++      # Q-CI-05: extracción robusta — el patrón viejo matcheaba DOS
++      # líneas (header "files: N · errors: N" + summary) → ERRS
++      # multilinea → "[ integer expected" (exit 2) → if falso →
++      # NUNCA bloqueó (ratchet no-op desde G10). Anclamos ^errors: del
++      # summary, strip ANSI/\r, head -1 y extracción obligatoria.
+       - name: guardian ratchet (errors <= baseline)
+         run: |
+           set +e
+           pnpm run guardian 2>&1 | tee /tmp/guardian.log
+-          ERRS=$(grep -oE "errors: +[0-9]+" /tmp/guardian.log | grep -oE "[0-9]+" || echo 0)
++          R=$(sed 's/\x1b\[[0-9;]*[a-zA-Z]//g' /tmp/guardian.log | tr -d '\r' | grep -aoE '^[[:space:]]+errors: +[0-9]+' | grep -oE '[0-9]+' | head -1)
++          if [ -z "$R" ]; then echo "::error::guardian: no pude extraer errors del log — ratchet CIEGO prohibido"; exit 1; fi
+           BASE=$(python3 -c "import json;print(json.load(open('../backend/docs/evidence/ci-baseline.json'))['guardian_errors'])")
+-          echo "guardian errors=$ERRS baseline=$BASE"
+-          if [ "$ERRS" -gt "$BASE" ]; then
+-            echo "::error::guardian debt subió ($ERRS > $BASE) - las X-series no pueden empeorar"
++          echo "guardian errors=$R baseline=$BASE"
++          if [ "$R" -gt "$BASE" ]; then
++            echo "::error::guardian debt subió ($R > $BASE) - las X-series no pueden empeorar"
+             exit 1
+           fi
+ 
+-      # RATCHET - eslint: 1583 err congelados
++      # RATCHET - eslint: 1583 err congelados. Q-CI-05: mismo helper —
++      # el patrón viejo extraía el número de PROBLEMS si el de errors
++      # se movía de lugar; anclamos "\(N errors" del resumen final.
+       - name: lint ratchet (errors <= baseline)
+         run: |
+           set +e
+           pnpm run lint 2>&1 | tee /tmp/eslint.log
+-          ERRS=$(grep -oE "[0-9]+ problems \([0-9]+ errors" /tmp/eslint.log | grep -oE "\([0-9]+" | tr -d "(" || echo 0)
++          R=$(sed 's/\x1b\[[0-9;]*[a-zA-Z]//g' /tmp/eslint.log | tr -d '\r' | grep -aoE '\([0-9]+ errors' | grep -oE '[0-9]+' | head -1)
++          if [ -z "$R" ]; then echo "::error::eslint: no pude extraer errors del log — ratchet CIEGO prohibido"; exit 1; fi
+           BASE=$(python3 -c "import json;print(json.load(open('../backend/docs/evidence/ci-baseline.json'))['eslint_errors'])")
+-          echo "eslint errors=$ERRS baseline=$BASE"
+-          if [ "$ERRS" -gt "$BASE" ]; then
+-            echo "::error::eslint debt subió ($ERRS > $BASE)"
++          echo "eslint errors=$R baseline=$BASE"
++          if [ "$R" -gt "$BASE" ]; then
++            echo "::error::eslint debt subió ($R > $BASE)"
+             exit 1
+           fi
+ 
+@@ -200,29 +227,36 @@ jobs:
+ 
+       # RATCHET — ruff: 1292 err congelados bajo lock 0.15.12 (892 autofixables:
+       # UP045/UP017/F401). 1288 era deriva de uvx-latest 0.17.4 (C401/SIM105).
++      # Q-CI-05: mismo helper para TODOS los ratchets — extracción
++      # obligatoria (sin "|| echo 0": una cifra que no se puede leer
++      # es un ratchet CIEGO, no un ratchet verde).
+       - name: ruff ratchet (errors <= baseline)
+         run: |
+           set +e
+           uv run ruff check src tests 2>&1 | tee /tmp/ruff.log
+-          ERRS=$(grep -oE "Found [0-9]+ errors" /tmp/ruff.log | grep -oE "[0-9]+" || echo 0)
++          R=$(sed 's/\x1b\[[0-9;]*[a-zA-Z]//g' /tmp/ruff.log | tr -d '\r' | grep -aoE 'Found [0-9]+ errors' | grep -oE '[0-9]+' | head -1)
++          if [ -z "$R" ]; then echo "::error::ruff: no pude extraer errors del log — ratchet CIEGO prohibido"; exit 1; fi
+           BASE=$(python3 -c "import json;print(json.load(open('docs/evidence/ci-baseline.json'))['ruff_errors'])")
+-          echo "ruff errors=$ERRS baseline=$BASE"
+-          if [ "$ERRS" -gt "$BASE" ]; then
+-            echo "::error::ruff debt subió ($ERRS > $BASE) — 892 son autofixables: ruff check --fix baja el piso"
++          echo "ruff errors=$R baseline=$BASE"
++          if [ "$R" -gt "$BASE" ]; then
++            echo "::error::ruff debt subió ($R > $BASE) — 892 son autofixables: ruff check --fix baja el piso"
+             exit 1
+           fi
+ 
+       # RATCHET — mypy strict: 737 err congelados bajo lock (735 era
+       # deriva de uvx-latest; delta G12 = 0).
++      # Q-CI-05: mismo helper (ver arriba) — mypy sano pero mismo
++      # contrato: extracción obligatoria o rojo.
+       - name: mypy strict ratchet (errors <= baseline)
+         run: |
+           set +e
+           uv run mypy src/club_mcp 2>&1 | tee /tmp/mypy.log
+-          ERRS=$(grep -oE "Found [0-9]+ errors" /tmp/mypy.log | grep -oE "[0-9]+" || echo 0)
++          R=$(sed 's/\x1b\[[0-9;]*[a-zA-Z]//g' /tmp/mypy.log | tr -d '\r' | grep -aoE 'Found [0-9]+ errors' | grep -oE '[0-9]+' | head -1)
++          if [ -z "$R" ]; then echo "::error::mypy: no pude extraer errors del log — ratchet CIEGO prohibido"; exit 1; fi
+           BASE=$(python3 -c "import json;print(json.load(open('docs/evidence/ci-baseline.json'))['mypy_errors'])")
+-          echo "mypy errors=$ERRS baseline=$BASE"
+-          if [ "$ERRS" -gt "$BASE" ]; then
+-            echo "::error::mypy debt subió ($ERRS > $BASE)"
++          echo "mypy errors=$R baseline=$BASE"
++          if [ "$R" -gt "$BASE" ]; then
++            echo "::error::mypy debt subió ($R > $BASE)"
+             exit 1
+           fi
+ 
+diff --git a/club-platform-castillo_country_club/MASTER_BASE.md b/club-platform-castillo_country_club/MASTER_BASE.md
+index ecf225e..2ac4322 100755
+--- a/club-platform-castillo_country_club/MASTER_BASE.md
++++ b/club-platform-castillo_country_club/MASTER_BASE.md
+@@ -1,7 +1,7 @@
+ # MASTER_BASE.md — Session Startup & Work Protocol
+ ## Castillo Country Club · Intelligence Platform 2027
+ ### Level 6+ Agency · Apple/Xiaomi Production Grade
+-### Version: 9.8 · Generación G12.1 (absorción G13/G14 retrospectiva) · Date: 2026-11-13
++### Version: 9.9 · Generación Q-CI-05 (ratchets que muerden) · Date: 2026-11-14
+ ### Source: G8 + Serie B1-B6 (504b53d: migración MCP real · 207 tools ·
+ ###          gate CSS post-build P0) + Self-Audit G9 (#74-#82 → CHECKPOINT §0.3)
+ 
+@@ -81,6 +81,35 @@ CONTENIDO:
+ 
+ ---
+ 
++## CHANGELOG Q-CI-05 (v9.8 → v9.9)
++
++```
++RATCHETS QUE MUERDEN (forense del run #7 — el verde enmascaraba):
++- BUG (a) guardian no-op: el grep matcheaba DOS líneas (header
++  "files: 1270 · errors: 15146" + summary "  errors: 15146") → ERRS
++  multilinea → "[ integer expected" (exit 2) → if falso → nunca
++  bloqueó. Prueba en el propio log del run #7 (línea del runner).
++- BUG (b) vitest ciego: en el runner el resumen llega con ANSI +
++  \r intra-línea → grep lo trata binario → "|| echo 0" → fails=0
++  SIEMPRE (6 reales reportados como 0). Reproducido sandbox (E1).
++- BUG (c) de diseño: "|| echo 0" = extracción fallida → 0 ≤
++  baseline → verde garantizado. Un ratchet que no puede fallar la
++  lectura no es un ratchet. ELIMINADO en los 5.
++- FIX: strip ANSI (sed) + strip \r (tr) + patrón anclado a la línea
++  del summary + head -1 (ERRS escalar SIEMPRE) + extracción
++  OBLIGATORIA ("ratchet CIEGO prohibido" → exit 1 rojo).
++  Validado con logs reales sandbox: 6/6 extracciones exactas
++  (vitest 6 · guardian 15146 · eslint 1583 · ruff 1292 · mypy 735
++  — este último vivo-bajo-lock) + mordida negativa probada
++  (baseline fingido 15140 < 15146 real → exit 1) + no-op
++  pre-fix reproducido (exit 2 del "[").
++- eslint/ruff/mypy extraían bien pero heredaban el (c): mismo
++  contrato para los 5. El de ruff además extraía "problems" si el
++  resumen movía cifras — anclado "\(N errors".
++- END: masters v9.9; Q-CI-05 CERRADO — los 5 ratchets del CI ya
++  comparan números reales; estado vivo = verde que muerde.
++```
++
+ ## CHANGELOG G13-G14 (v9.7 → v9.8)
+ 
+ ```
+@@ -1617,7 +1646,7 @@ Estado P2-C3 / gate B0          CHECKPOINT        §3.6 + §14 (G8)
+ 
+ ---
+ 
+-END OF MASTER_BASE.md v9.8 · Generación G12.1 (sincronizada con
++END OF MASTER_BASE.md v9.9 · Generación Q-CI-05 (sincronizada con
+ MASTER_CHECKPOINT.md v9.8 y MASTER_CHECKLIST.md v9.8)
+ 
+ 
+diff --git a/club-platform-castillo_country_club/MASTER_CHECKLIST.md b/club-platform-castillo_country_club/MASTER_CHECKLIST.md
+index 01a20f9..fa0a08a 100755
+--- a/club-platform-castillo_country_club/MASTER_CHECKLIST.md
++++ b/club-platform-castillo_country_club/MASTER_CHECKLIST.md
+@@ -1,7 +1,7 @@
+ # MASTER_CHECKLIST.md — Validation Gates & Standards
+ ## Castillo Country Club · Intelligence Platform 2027
+ ### Level 6+ Agency · Apple/Xiaomi Production Grade
+-### Version: 9.8 · Generación G12.1 (absorción G13/G14 retrospectiva) · 180 checks · ZERO tolerance
++### Version: 9.9 · Generación Q-CI-05 (ratchets que muerden) · 180 checks · ZERO tolerance
+ ### Updates: G9 — §16.1/§16.3 regenerados al estado real del repo
+ ###          (504b53d: manifest v3.8.0 · VI v3.3.0 · guardian 4.1.3 ·
+ ###          NEW verify-build-css v1.0.0 · smoke 207 · pytest 818);
+@@ -71,6 +71,35 @@ CONTENIDO:
+ 
+ ---
+ 
++## CHANGELOG Q-CI-05 (v9.8 → v9.9)
++
++```
++RATCHETS QUE MUERDEN (forense del run #7 — el verde enmascaraba):
++- BUG (a) guardian no-op: el grep matcheaba DOS líneas (header
++  "files: 1270 · errors: 15146" + summary "  errors: 15146") → ERRS
++  multilinea → "[ integer expected" (exit 2) → if falso → nunca
++  bloqueó. Prueba en el propio log del run #7 (línea del runner).
++- BUG (b) vitest ciego: en el runner el resumen llega con ANSI +
++  \r intra-línea → grep lo trata binario → "|| echo 0" → fails=0
++  SIEMPRE (6 reales reportados como 0). Reproducido sandbox (E1).
++- BUG (c) de diseño: "|| echo 0" = extracción fallida → 0 ≤
++  baseline → verde garantizado. Un ratchet que no puede fallar la
++  lectura no es un ratchet. ELIMINADO en los 5.
++- FIX: strip ANSI (sed) + strip \r (tr) + patrón anclado a la línea
++  del summary + head -1 (ERRS escalar SIEMPRE) + extracción
++  OBLIGATORIA ("ratchet CIEGO prohibido" → exit 1 rojo).
++  Validado con logs reales sandbox: 6/6 extracciones exactas
++  (vitest 6 · guardian 15146 · eslint 1583 · ruff 1292 · mypy 735
++  — este último vivo-bajo-lock) + mordida negativa probada
++  (baseline fingido 15140 < 15146 real → exit 1) + no-op
++  pre-fix reproducido (exit 2 del "[").
++- eslint/ruff/mypy extraían bien pero heredaban el (c): mismo
++  contrato para los 5. El de ruff además extraía "problems" si el
++  resumen movía cifras — anclado "\(N errors".
++- END: masters v9.9; Q-CI-05 CERRADO — los 5 ratchets del CI ya
++  comparan números reales; estado vivo = verde que muerde.
++```
++
+ ## CHANGELOG G13-G14 (v9.7 → v9.8)
+ 
+ ```
+@@ -1345,6 +1374,6 @@ Frontend files                 1163          find G8 (digest G7 = 1.151 — delt
+ 
+ ---
+ 
+-END OF MASTER_CHECKLIST.md v9.8 · Generación G12.1 (sincronizada con
++END OF MASTER_CHECKLIST.md v9.9 · Generación Q-CI-05 (sincronizada con
+ MASTER_BASE.md v9.8 y MASTER_CHECKPOINT.md v9.8)
+ 
+diff --git a/club-platform-castillo_country_club/MASTER_CHECKPOINT.md b/club-platform-castillo_country_club/MASTER_CHECKPOINT.md
+index 07781a5..1c95493 100755
+--- a/club-platform-castillo_country_club/MASTER_CHECKPOINT.md
++++ b/club-platform-castillo_country_club/MASTER_CHECKPOINT.md
+@@ -1,7 +1,7 @@
+ # MASTER_CHECKPOINT.md — Project State & Execution Plan
+ ## Castillo Country Club · Intelligence Platform 2027
+ ### Level 6+ Agency · Apple/Xiaomi Production Grade
+-### Version: 9.8 · Generación G12.1 (absorción G13/G14 retrospectiva) · Date: 2026-11-13
++### Version: 9.9 · Generación Q-CI-05 (ratchets que muerden) · Date: 2026-11-14
+ ### Updates: G9 — absorción serie B1-B6 (504b53d · 207 tools · 818
+ ###          tests), P0 utilities + gate verify-build-css v1.0.0,
+ ###          manifest v3.8.0 (0004), §3.7 NUEVO, §14/§15 re-escritos
+@@ -113,6 +113,35 @@ CONTENIDO:
+ 
+ ---
+ 
++## CHANGELOG Q-CI-05 (v9.8 → v9.9)
++
++```
++RATCHETS QUE MUERDEN (forense del run #7 — el verde enmascaraba):
++- BUG (a) guardian no-op: el grep matcheaba DOS líneas (header
++  "files: 1270 · errors: 15146" + summary "  errors: 15146") → ERRS
++  multilinea → "[ integer expected" (exit 2) → if falso → nunca
++  bloqueó. Prueba en el propio log del run #7 (línea del runner).
++- BUG (b) vitest ciego: en el runner el resumen llega con ANSI +
++  \r intra-línea → grep lo trata binario → "|| echo 0" → fails=0
++  SIEMPRE (6 reales reportados como 0). Reproducido sandbox (E1).
++- BUG (c) de diseño: "|| echo 0" = extracción fallida → 0 ≤
++  baseline → verde garantizado. Un ratchet que no puede fallar la
++  lectura no es un ratchet. ELIMINADO en los 5.
++- FIX: strip ANSI (sed) + strip \r (tr) + patrón anclado a la línea
++  del summary + head -1 (ERRS escalar SIEMPRE) + extracción
++  OBLIGATORIA ("ratchet CIEGO prohibido" → exit 1 rojo).
++  Validado con logs reales sandbox: 6/6 extracciones exactas
++  (vitest 6 · guardian 15146 · eslint 1583 · ruff 1292 · mypy 735
++  — este último vivo-bajo-lock) + mordida negativa probada
++  (baseline fingido 15140 < 15146 real → exit 1) + no-op
++  pre-fix reproducido (exit 2 del "[").
++- eslint/ruff/mypy extraían bien pero heredaban el (c): mismo
++  contrato para los 5. El de ruff además extraía "problems" si el
++  resumen movía cifras — anclado "\(N errors".
++- END: masters v9.9; Q-CI-05 CERRADO — los 5 ratchets del CI ya
++  comparan números reales; estado vivo = verde que muerde.
++```
++
+ ## CHANGELOG G13-G14 (v9.7 → v9.8)
+ 
+ ```
+@@ -1785,6 +1814,6 @@ CONTEO: P0=4 · P1=6 · P2=8 · P3=9 → 27 ítems (matemática explícita).
+ 
+ ---
+ 
+-END OF MASTER_CHECKPOINT.md v9.8 · Generación G12.1 (sincronizada con
++END OF MASTER_CHECKPOINT.md v9.9 · Generación Q-CI-05 (sincronizada con
+ MASTER_BASE.md v9.8 y MASTER_CHECKLIST.md v9.8)
+ 
+-- 
+2.47.3
+

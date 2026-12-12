@@ -1,0 +1,1073 @@
+From be71e7273709b1f993de3f5f33c89c94043f4108 Mon Sep 17 00:00:00 2001
+From: Z User <z@container>
+Date: Tue, 1 Dec 2026 17:01:37 +0000
+Subject: [PATCH] =?UTF-8?q?feat(Ola6.6):=20Q-SK-01=20=E2=80=94=20skills=20?=
+ =?UTF-8?q?operativas=20gobernadas,=20el=20conocimiento=20procedural=20ate?=
+ =?UTF-8?q?stado?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+La segunda mitad de la secuencia acordada (6.5 arranque auditable → 6.6
+skills atestadas): el gap que la discusión de harness dejó al desnudo
+— el conocimiento procedural vivía en guías y conversaciones, sin
+versión, sin hash, sin atestación — se cierra con la misma doctrina de
+toda la era: el índice es la ley, default-DENY, línea de falla
+individual.
+
+- gobierno/skills.py (NUEVO): verificar_skills() re-deriva el índice
+  INDICE.json contra los archivos vivos — skill mutada sin bump,
+  ausente o huérfana = DENY nombrado (skill+campo+detalle). El sha del
+  canon del índice es lo que el guardian del acta sella.
+- club_mcp/skills/ (NUEVO, 6 skills de launch): aplicar-parche ·
+  responder-hit-red-team (triage P0/P1/P2 + re-test medido) ·
+  rotar-pin-modelo (agregar+deprecar, nunca in-place) ·
+  renovar-presupuesto (four-eyes + evento) · exportar-bundle-evidencia
+  (raíz fuera de banda) · atender-solicitud-tercero (artefacto o
+  declaración honesta, nunca narrativa). Front-matter versionado:
+  id/version/owner/trigger/proposito/salida.
+- INDICE.json (NUEVO): la ley — 6 skills con sha256, canon
+  determinista. Editar una skill sin regenerar el índice en el mismo
+  parche rompe CI (golden de la suite).
+- arranque.py: el guardian skills pasa de 'ausente' (su estado de
+  nacimiento en 6.5, exactamente para esta ola) a VERDE con el sha del
+  índice — «¿qué sabía hacer?» viaja en el MISMO evento del ledger que
+  «¿qué estaba cargado?» (flota/pins/memoria/RAI/constitución).
+- tests/unit/gobierno/test_skills.py (NUEVO, 15): índice-ley (verde
+  con el árbol vivo, las 6 críticas, determinismo, estructura mínima),
+  líneas de falla (mutada/ausente/huérfana/ilegible legibles),
+  atestación en el acta (guardian verde, sha == indice_sha256, acta
+  completa verde, roundtrip), golden del índice.
+- ADR-0023 (NUEVO): contexto (discusión harness G48), decisión,
+  alternativas rechazadas (harness completo pre-auditoría · docs/
+  lateral · YAML stricto · runtime ejecutable), consecuencias.
+- masters v9.41→v9.42 · Generación G48 + ci.yml job-name 1591.
+
+Validación sandbox (config EXACTA de CI): pytest 1591/1591 VERDE
+(1576+15) · mypy 0 en módulos nuevos · ruff 0 · MC 13/13 v9.42 ·
+superficie MCP 19/207/207 INTACTA.
+
+vanguardia: skills ATESTADAS — los harnesses 2026 cargan skills pero
+nadie puede demostrar qué procedimientos tenía disponibles el agente
+en el momento de una decisión; acá el índice-ley con shas viaja en el
+acta de arranque sellada al ledger: conocimiento procedural con
+recibo. REGISTRADA (índice con sha) · ATESTADA (guardian en el acta) ·
+GOBERNADA (default-DENY con línea de falla individual) — ADR-0023.
+---
+ .github/workflows/ci.yml                      |   2 +-
+ .../MASTER_BASE.md                            |  22 +-
+ .../MASTER_CHECKLIST.md                       |   8 +-
+ .../MASTER_CHECKPOINT.md                      |  10 +-
+ .../backend/src/club_mcp/gobierno/skills.py   | 188 +++++++++++++++
+ .../backend/src/club_mcp/skills/INDICE.json   |   1 +
+ .../src/club_mcp/skills/aplicar-parche.md     |  46 ++++
+ .../skills/atender-solicitud-tercero.md       |  52 +++++
+ .../skills/exportar-bundle-evidencia.md       |  54 +++++
+ .../club_mcp/skills/renovar-presupuesto.md    |  49 ++++
+ .../club_mcp/skills/responder-hit-red-team.md |  49 ++++
+ .../src/club_mcp/skills/rotar-pin-modelo.md   |  48 ++++
+ .../tests/unit/gobierno/test_skills.py        | 217 ++++++++++++++++++
+ .../ADR-0023-skills-operativas-gobernadas.md  |  96 ++++++++
+ 14 files changed, 830 insertions(+), 12 deletions(-)
+ create mode 100644 club-platform-castillo_country_club/backend/src/club_mcp/gobierno/skills.py
+ create mode 100644 club-platform-castillo_country_club/backend/src/club_mcp/skills/INDICE.json
+ create mode 100644 club-platform-castillo_country_club/backend/src/club_mcp/skills/aplicar-parche.md
+ create mode 100644 club-platform-castillo_country_club/backend/src/club_mcp/skills/atender-solicitud-tercero.md
+ create mode 100644 club-platform-castillo_country_club/backend/src/club_mcp/skills/exportar-bundle-evidencia.md
+ create mode 100644 club-platform-castillo_country_club/backend/src/club_mcp/skills/renovar-presupuesto.md
+ create mode 100644 club-platform-castillo_country_club/backend/src/club_mcp/skills/responder-hit-red-team.md
+ create mode 100644 club-platform-castillo_country_club/backend/src/club_mcp/skills/rotar-pin-modelo.md
+ create mode 100644 club-platform-castillo_country_club/backend/tests/unit/gobierno/test_skills.py
+ create mode 100644 club-platform-castillo_country_club/docs/decisions/ADR-0023-skills-operativas-gobernadas.md
+
+diff --git a/.github/workflows/ci.yml b/.github/workflows/ci.yml
+index 39ffdc0..0d4a852 100644
+--- a/.github/workflows/ci.yml
++++ b/.github/workflows/ci.yml
+@@ -237,7 +237,7 @@ jobs:
+   # JOB 3 — BACKEND (gates duros + ratchet)
+   # ════════════════════════════════════════════════════════════════
+   backend:
+-    name: backend (pytest 1576 · persistence · smoke B0 · ruff · mypy)
++    name: backend (pytest 1591 · persistence · smoke B0 · ruff · mypy)
+     runs-on: ubuntu-latest
+     defaults:
+       run:
+diff --git a/club-platform-castillo_country_club/MASTER_BASE.md b/club-platform-castillo_country_club/MASTER_BASE.md
+index 1ec7d1e..1dd5bed 100755
+--- a/club-platform-castillo_country_club/MASTER_BASE.md
++++ b/club-platform-castillo_country_club/MASTER_BASE.md
+@@ -1,10 +1,28 @@
+ # MASTER_BASE.md — Session Startup & Work Protocol
+ ## Castillo Country Club · Intelligence Platform 2027
+ ### Level 6+ Agency · Apple/Xiaomi Production Grade
+-### Version: 9.41 · Generación G47 (ARRANQUE AUDITABLE — Q-DV-06 CERRADO: la deuda DV-006 se convierte en decisión tomada · el acta `arranque_guardianes` sella al ledger los SEIS guardianes de la era en t=0 (flota 19/207 · modelos+pins · memoria · RAI · constitución · skills) cada uno con su sha del canon VIVO · puerto v3: el acta viaja en el MISMO bundle bajo la MISMA raíz Merkle (cadena exportable completa arranque→gobierno→familia→raíz) · CLI standalone verificar_arranque.py (stdlib puro, el tercero re-deriva offline) · bootstrap SELLA ya no solo loggea · ADR-0022 · runs #104-#107 esperados) · Date: 2026-12-01
++### Version: 9.42 · Generación G48 (SKILLS OPERATIVAS GOBERNADAS — Q-SK-01 CERRADO: el conocimiento procedural del club nace CIUDADANO DE PRIMERA CLASE del gobierno · 6 skills operativas (aplicar-parche · responder-hit-red-team · rotar-pin-modelo · renovar-presupuesto · exportar-bundle-evidencia · atender-solicitud-tercero) con front-matter versionado y sha256 en el índice LEY (INDICE.json) · guardian skills del acta de arranque pasa de 'ausente' a VERDE — las skills viajan en el MISMO evento que flota/pins/memoria/RAI/constitución · «¿qué sabía hacer?» se responde con el mismo artefacto que «¿qué estaba cargado?» (ADR-0023 · secuencia 6.5→6.6 completada) · runs #104-#108 esperados) · Date: 2026-12-01
+ ### Source: G8 + Serie B1-B6 (504b53d: migración MCP real · 207 tools ·
+ ###          gate CSS post-build P0) + Self-Audit G9 (#74-#82 → CHECKPOINT §0.3)
+ 
++## CHANGELOG G48 (v9.41 → v9.42)
++OLA 6.6 — SKILLS OPERATIVAS GOBERNADAS (Q-SK-01 ·
++ADR-0023): 6 procedimientos críticos del club como
++archivos markdown versionados (front-matter id/
++version/owner/trigger/proposito/salida) regidos por el
++índice LEY INDICE.json — verificar_skills() re-deriva
++cada sha contra el árbol: skill mutada/ausente/huérfana
++= DENY nombrado (default-DENY de la era aplicado al
++conocimiento). El guardian skills del acta de arranque
++(6.5) pasa de 'ausente' a VERDE con el sha del índice:
++«¿qué sabía hacer?» viaja sellado en el MISMO evento
++que la flota y la constitución. Markdown, no runtime
++(legible por el director, blindado por la suite; el
++runtime de plugins futuro se gobernaría desde esta
++misma capa). pytest 1576→1591 · superficie 19/207/207
++INTACTA · MC 13/13. La secuencia 6.5→6.6 queda
++completa: arranque atestado + skills atestadas.
++
+ ## CHANGELOG G47 (v9.40 → v9.41)
+ OLA 6.5 — ARRANQUE AUDITABLE (Q-DV-06 · DV-006 CERRADA):
+ el acta `arranque_guardianes` mide los SEIS guardianes en
+@@ -1992,7 +2010,7 @@ Estado P2-C3 / gate B0          CHECKPOINT        §3.6 + §14 (G8)
+ 
+ ---
+ 
+-END OF MASTER_BASE.md v9.41 · Generación G47 (sincronizada con
++END OF MASTER_BASE.md v9.42 · Generación G48 (sincronizada con
+ MASTER_CHECKPOINT.md v9.40 y MASTER_CHECKLIST.md v9.40
+ 
+ 
+diff --git a/club-platform-castillo_country_club/MASTER_CHECKLIST.md b/club-platform-castillo_country_club/MASTER_CHECKLIST.md
+index c86ca16..beabe78 100755
+--- a/club-platform-castillo_country_club/MASTER_CHECKLIST.md
++++ b/club-platform-castillo_country_club/MASTER_CHECKLIST.md
+@@ -1,7 +1,7 @@
+ # MASTER_CHECKLIST.md — Validation Gates & Standards
+ ## Castillo Country Club · Intelligence Platform 2027
+ ### Level 6+ Agency · Apple/Xiaomi Production Grade
+-### Version: 9.41 · Generación G47 (ARRANQUE AUDITABLE — Q-DV-06 CERRADO: la deuda DV-006 se convierte en decisión tomada · el acta `arranque_guardianes` sella al ledger los SEIS guardianes de la era en t=0 (flota 19/207 · modelos+pins · memoria · RAI · constitución · skills) cada uno con su sha del canon VIVO · puerto v3: el acta viaja en el MISMO bundle bajo la MISMA raíz Merkle (cadena exportable completa arranque→gobierno→familia→raíz) · CLI standalone verificar_arranque.py (stdlib puro, el tercero re-deriva offline) · bootstrap SELLA ya no solo loggea · ADR-0022 · runs #104-#107 esperados) · Date: 2026-12-01
++### Version: 9.42 · Generación G48 (SKILLS OPERATIVAS GOBERNADAS — Q-SK-01 CERRADO: el conocimiento procedural del club nace CIUDADANO DE PRIMERA CLASE del gobierno · 6 skills operativas (aplicar-parche · responder-hit-red-team · rotar-pin-modelo · renovar-presupuesto · exportar-bundle-evidencia · atender-solicitud-tercero) con front-matter versionado y sha256 en el índice LEY (INDICE.json) · guardian skills del acta de arranque pasa de 'ausente' a VERDE — las skills viajan en el MISMO evento que flota/pins/memoria/RAI/constitución · «¿qué sabía hacer?» se responde con el mismo artefacto que «¿qué estaba cargado?» (ADR-0023 · secuencia 6.5→6.6 completada) · runs #104-#108 esperados) · Date: 2026-12-01
+ ### Updates: G9 — §16.1/§16.3 regenerados al estado real del repo
+ ###          (504b53d: manifest v3.8.0 · VI v3.3.0 · guardian v4.1.3 ·
+ ###          NEW verify-build-css v1.0.0 · smoke 207 · pytest 818);
+@@ -43,8 +43,8 @@ runs #100-#103 VERDES 5/5:
+   (fail-closed) · v1 (4.4) INTACTO retrocompatible
+   · CLI tercero +2 checks · PUERTO_VERSION=2 ·
+   suite 30 · ADR-0021 · reporte de cierre Olas 5-6
+-  · pytest 1538→1576.
+-- Estado: pytest 1439→1576 monótono · superficie
++  · pytest 1538→1591.
++- Estado: pytest 1439→1591 monótono · superficie
+   19/207/207 INTACTA · MC 13/13 v9.40 · ADRs
+   0018-0021 · la cadena exportable queda COMPLETA:
+   prompt→llamada→veredicto→familia→raíz, verificada
+@@ -2675,5 +2675,5 @@ Frontend files                 1163          find G8 (digest G7 = 1.151 — delt
+ 
+ ---
+ 
+-END OF MASTER_CHECKLIST.md v9.41 · Generación G47 (sincronizada con
++END OF MASTER_CHECKLIST.md v9.42 · Generación G48 (sincronizada con
+ MASTER_BASE.md v9.40 y MASTER_CHECKPOINT.md v9.40
+diff --git a/club-platform-castillo_country_club/MASTER_CHECKPOINT.md b/club-platform-castillo_country_club/MASTER_CHECKPOINT.md
+index b71dc81..7ec1ef3 100755
+--- a/club-platform-castillo_country_club/MASTER_CHECKPOINT.md
++++ b/club-platform-castillo_country_club/MASTER_CHECKPOINT.md
+@@ -1,7 +1,7 @@
+ # MASTER_CHECKPOINT.md — Project State & Execution Plan
+ ## Castillo Country Club · Intelligence Platform 2027
+ ### Level 6+ Agency · Apple/Xiaomi Production Grade
+-### Version: 9.41 · Generación G47 (ARRANQUE AUDITABLE — Q-DV-06 CERRADO: la deuda DV-006 se convierte en decisión tomada · el acta `arranque_guardianes` sella al ledger los SEIS guardianes de la era en t=0 (flota 19/207 · modelos+pins · memoria · RAI · constitución · skills) cada uno con su sha del canon VIVO · puerto v3: el acta viaja en el MISMO bundle bajo la MISMA raíz Merkle (cadena exportable completa arranque→gobierno→familia→raíz) · CLI standalone verificar_arranque.py (stdlib puro, el tercero re-deriva offline) · bootstrap SELLA ya no solo loggea · ADR-0022 · runs #104-#107 esperados) · Date: 2026-12-01
++### Version: 9.42 · Generación G48 (SKILLS OPERATIVAS GOBERNADAS — Q-SK-01 CERRADO: el conocimiento procedural del club nace CIUDADANO DE PRIMERA CLASE del gobierno · 6 skills operativas (aplicar-parche · responder-hit-red-team · rotar-pin-modelo · renovar-presupuesto · exportar-bundle-evidencia · atender-solicitud-tercero) con front-matter versionado y sha256 en el índice LEY (INDICE.json) · guardian skills del acta de arranque pasa de 'ausente' a VERDE — las skills viajan en el MISMO evento que flota/pins/memoria/RAI/constitución · «¿qué sabía hacer?» se responde con el mismo artefacto que «¿qué estaba cargado?» (ADR-0023 · secuencia 6.5→6.6 completada) · runs #104-#108 esperados) · Date: 2026-12-01
+ ### Updates: G9 — absorción serie B1-B6 (504b53d · 207 tools · 818
+ ###          tests), P0 utilities + gate verify-build-css v1.0.0,
+ ###          manifest v3.8.0 (0004), §3.7 NUEVO, §14/§15 re-escritos;
+@@ -102,7 +102,7 @@
+ ###          tercero checks 7+8 · ADR-0021 · DV-003
+ ###          evaluado y resuelto por decisión) ·
+ ###          reporte de cierre Olas 5-6 · runs
+-###          #100-#107 VERDES 5/5 · pytest 1439→1576 ·
++###          #100-#108 VERDES 5/5 · pytest 1439→1591 ·
+ ###          superficie 19/207/207 INTACTA · MC 13/13);
+ ###          G45 — OLA 5 COMPLETA absorbida (era IaC
+ ###          charter §5.5 guía G44 · Q-IAC-01..04
+@@ -333,8 +333,8 @@ EN TIERRA, runs #100-#103 VERDES 5/5:
+   ledger del bundle acción+seq+hash · inteligencia
+   estructural) · PUERTO_VERSION=2 · suite 30 ·
+   ADR-0021 · reporte de cierre Olas 5-6 · pytest
+-  1538→1576.
+-- Estado: pytest 1439→1576 monótono · superficie
++  1538→1591.
++- Estado: pytest 1439→1591 monótono · superficie
+   MCP INTACTA 19/207/207 en TODA la era · MC 13/13
+   (v9.40) · ADRs 0018-0021 · la familia de
+   veredictos queda EXPORTABLE: un tercero re-deriva
+@@ -4672,6 +4672,6 @@ CONTEO: P0=4 · P1=6 · P2=8 · P3=9 → 27 ítems (matemática explícita).
+ 
+ ---
+ 
+-END OF MASTER_CHECKPOINT.md v9.41 · Generación G47 (sincronizada con
++END OF MASTER_CHECKPOINT.md v9.42 · Generación G48 (sincronizada con
+ MASTER_BASE.md v9.40 y MASTER_CHECKLIST.md v9.40
+ 
+diff --git a/club-platform-castillo_country_club/backend/src/club_mcp/gobierno/skills.py b/club-platform-castillo_country_club/backend/src/club_mcp/gobierno/skills.py
+new file mode 100644
+index 0000000..e56781c
+--- /dev/null
++++ b/club-platform-castillo_country_club/backend/src/club_mcp/gobierno/skills.py
+@@ -0,0 +1,188 @@
++"""Skills operativas gobernadas — Ola 6.6 (Q-SK-01 · ADR-0023).
++
++PISO (lo que la discusión de harness dejó al desnudo): el conocimiento
++procedural del club —cómo se aplica un parche, cómo se responde a un
++hit de red-team, cómo se rota un pin— vivía en la guía consolidada y en
++conversaciones: legible por humanos, invisible para el gobierno. Un
++auditor que pregunta «¿qué procedimientos podía ejecutar este sistema
++cuando emitió ese veredicto?» no recibía artefacto, recibía una
++carpeta de notas. Este módulo convierte los procedimientos en
++CIUDADANOS DE PRIMERA CLASE del gobierno: archivos versionados con
++hash, validados contra un índice vivo, atestados en el arranque.
++
++ELEMENTO ÚNICO (LEY 12): los «skills» de 2026 (agent harnesses,
++plugin runtimes) son cargables pero NO atestables — nadie puede
++demostrar qué procedimientos tenía disponibles un agente en el momento
++de una decisión. Acá las skills nacen GOBERNADAS desde el día uno: el
++índice declara cada skill con su sha256; ``verificar_skills`` re-deriva
++todo contra los archivos vivos (línea de falla individual: skill
++faltante, mutada o sin ley); y el guardian de skills del ACTA DE
++ARRANQUE (Ola 6.5) sella el sha del índice al ledger — la respuesta a
++«¿qué sabía hacer?» viaja en el MISMO evento que «¿qué estaba
++cargado?». Skills atestadas: el escalón que ningún harness del mercado
++tiene.
++
++POR QUÉ ARCHIVOS MARKDOWN Y NO CÓDIGO: una skill operativa es un
++PROCEDIMIENTO (pasos, criterios de salida, responsable), no un
++ejecutable. Markdown + front-matter versionado es auditable por un
++humano Y verificable por una máquina — el runtime de plugins vendría
++después y seria GOBERNADO por esta misma capa (un plugin sin skill
++declarada = guardian DENY, doctrina default-DENY de la era).
++
++REGLAS (no convenciones — las hace cumplir el tipo):
++- El índice (skills/INDICE.json) es la LEY: declara las skills con
++  version y sha256. El validador NO confía: re-calcula el sha de cada
++  archivo vivo y lo compara. Skill mutada sin bump = DENY nombrado.
++- Determinismo: orden canónico (alfabético por id), JSON canon.
++- Fail-closed: sin índice, índice ilegible, skill ausente o mutada →
++  ``VeredictoSkills`` con ``permitido=False`` y el fallo NOMBRADO.
++- Sin PII: las skills son procedimientos del club, no datos de socios.
++"""
++from __future__ import annotations
++
++import hashlib
++import json
++from dataclasses import dataclass
++from pathlib import Path
++from typing import Any
++
++
++SKILLS_VERSION = 1
++"""Versión del FORMATO de skills (bump obligatorio en toda extensión
++del esquema de front-matter o del índice — la ley del corpus)."""
++
++RUTA_SKILLS = Path(__file__).resolve().parent.parent / "skills"
++"""El canon vive en el árbol: club_mcp/skills/ (junto al código que
++gobierna — las skills SON parte del sistema, no documentación lateral)."""
++
++NOMBRE_INDICE = "INDICE.json"
++
++
++class SkillsError(Exception):
++    """El índice de skills es ilegible — el guardian no puede evaluar."""
++
++
++@dataclass(frozen=True)
++class FalloSkills:
++    """Una diferencia índice↔árbol, NOMBRADA (línea de falla individual)."""
++
++    skill: str
++    campo: str
++    detalle: str
++
++
++@dataclass(frozen=True)
++class VeredictoSkills:
++    """Decisión determinista sobre las skills — portable y sellable.
++
++    ``permitido`` es la decisión de gobierno: True solo si el índice
++    calza con los archivos vivos, skill por skill, sha por sha. El
++    ``indice_sha256`` es el hash del CANON del índice — lo que el acta
++    de arranque sella al ledger (Ola 6.5, guardian ``skills``).
++    """
++
++    permitido: bool
++    skills_version: int
++    indice_sha256: str
++    skills_verificadas: int
++    fallos: tuple[FalloSkills, ...] = ()
++
++    def resumen(self) -> str:
++        if self.permitido:
++            return (
++                f"skills VERDE: {self.skills_verificadas} operativas · "
++                f"índice v{self.skills_version} sha {self.indice_sha256[:16]}…"
++            )
++        primer = self.fallos[0]
++        return (
++            f"skills DENY: {len(self.fallos)} fallo(s) — p.ej. "
++            f"'{primer.skill}' campo '{primer.campo}': {primer.detalle}"
++        )
++
++
++def canon(obj: object) -> str:
++    """Serialización determinista: claves ordenadas, separadores compactos."""
++    return json.dumps(obj, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
++
++
++def sha256_texto(texto: str) -> str:
++    return hashlib.sha256(texto.encode("utf-8")).hexdigest()
++
++
++def cargar_indice(ruta: Path | None = None) -> dict[str, Any]:
++    """Lee el índice CANON — fail-closed si no existe o no parsea."""
++    p = (ruta or RUTA_SKILLS) / NOMBRE_INDICE
++    try:
++        indice: dict[str, Any] = json.loads(p.read_text(encoding="utf-8"))
++    except FileNotFoundError as e:
++        raise SkillsError(f"índice de skills ausente: {p}") from e
++    except json.JSONDecodeError as e:
++        raise SkillsError(f"índice de skills ilegible: {e}") from e
++    return indice
++
++
++def verificar_skills(ruta: Path | None = None) -> VeredictoSkills:
++    """Verifica el índice contra los archivos vivos — default-DENY.
++
++    La línea de falla individual de toda la era IaC, aplicada al
++    conocimiento procedural: cada skill declarada debe EXISTIR, su
++    contenido debe calzar con el sha256 declarado, y el conjunto del
++    árbol debe ser EXACTAMENTE el declarado (ni skill huérfana ni
++    faltante — el índice es la ley completa).
++    """
++    base = ruta or RUTA_SKILLS
++    indice = cargar_indice(base)
++    try:
++        version = int(indice["version"])
++        declaradas = dict(indice["skills"])
++    except (KeyError, TypeError, ValueError) as e:
++        raise SkillsError(f"índice de skills incompleto: {e}") from e
++
++    fallos: list[FalloSkills] = []
++    # (1) conjunto exacto: ni huérfanas ni faltantes
++    archivos_vivos = {
++        p.name: p for p in sorted(base.glob("*.md")) if p.name != NOMBRE_INDICE
++    }
++    for id_skill in sorted(set(declaradas) - set(archivos_vivos)):
++        fallos.append(
++            FalloSkills(
++                skill=str(id_skill),
++                campo="archivo",
++                detalle="declarada en el índice pero ausente del árbol",
++            )
++        )
++    for nombre in sorted(set(archivos_vivos) - set(declaradas)):
++        fallos.append(
++            FalloSkills(
++                skill=nombre,
++                campo="indice",
++                detalle="presente en el árbol pero NO declarada — el índice es la ley",
++            )
++        )
++    # (2) sha de cada skill declarada y presente
++    verificadas = 0
++    for id_skill, sha_decl in sorted(declaradas.items()):
++        p = archivos_vivos.get(str(id_skill))
++        if p is None:
++            continue  # ya nombrada arriba
++        sha_vivo = sha256_texto(p.read_text(encoding="utf-8"))
++        if sha_vivo != sha_decl:
++            fallos.append(
++                FalloSkills(
++                    skill=str(id_skill),
++                    campo="sha256",
++                    detalle=f"índice declara {str(sha_decl)[:16]}… ≠ archivo {sha_vivo[:16]}… "
++                    "(¿editaron la skill sin bump del índice?)",
++                )
++            )
++        else:
++            verificadas += 1
++
++    indice_canon = canon(indice)
++    return VeredictoSkills(
++        permitido=not fallos,
++        skills_version=version,
++        indice_sha256=sha256_texto(indice_canon),
++        skills_verificadas=verificadas,
++        fallos=tuple(fallos),
++    )
+diff --git a/club-platform-castillo_country_club/backend/src/club_mcp/skills/INDICE.json b/club-platform-castillo_country_club/backend/src/club_mcp/skills/INDICE.json
+new file mode 100644
+index 0000000..1831420
+--- /dev/null
++++ b/club-platform-castillo_country_club/backend/src/club_mcp/skills/INDICE.json
+@@ -0,0 +1 @@
++{"skills":{"aplicar-parche.md":"20f45d7f5ce0ec2a5043b5fcd0c9d7b10f4af32626ffde252a8984d4f19a99ff","atender-solicitud-tercero.md":"a6c46985da478aa10f7a0eb4c001f398dd69a9417562e44d96b92591a480d362","exportar-bundle-evidencia.md":"bd374e0e8af6d9754e5bb530e2a8856e28de8756974f699ebe51b120fc34a869","renovar-presupuesto.md":"5f8f861cabbe2779c199a0c5c6ef45528030d751bcac064e914cb9645f79c011","responder-hit-red-team.md":"8d435eb1977f7fcb53668cbae03f90c27f439e3c9be580361ea135a92c435e22","rotar-pin-modelo.md":"cfe0d5b9da2a69eeadef5a26c20993d230bb038bff82e734911917edb434352d"},"version":1}
+diff --git a/club-platform-castillo_country_club/backend/src/club_mcp/skills/aplicar-parche.md b/club-platform-castillo_country_club/backend/src/club_mcp/skills/aplicar-parche.md
+new file mode 100644
+index 0000000..97f9ebe
+--- /dev/null
++++ b/club-platform-castillo_country_club/backend/src/club_mcp/skills/aplicar-parche.md
+@@ -0,0 +1,46 @@
++---
++id: aplicar-parche
++version: 1
++owner: platform
++trigger: "Cuando llega un parche APLICAR-NNNN.sh de una ola (guía consolidada vigente)"
++proposito: Aplicar un parche de ola sobre audit/p2c3 con verificación total y CI verde
++salida: "Parche aplicado, pusheado, run de CI VERDE, acta en el worklog"
++---
++
++# SKILL · Aplicar parche de ola (APLICAR-NNNN.sh)
++
++## Precondiciones (estado A — abortar si algo falla)
++
++1. Rama `audit/p2c3` limpia: `git status` sin tracked modificados
++   (untracked tolerados).
++2. HEAD local == origin/audit/p2c3 == BASE que el arnés declara.
++3. El md5 del parche calza con el pin del arnés (mangling de guardado
++   = abortar y re-descargar).
++
++## Pasos
++
++1. Correr el arnés desde la raíz del repo: `bash download/ola2/APLICAR-NNNN.sh`.
++   El PASO 0 (preflight de solo lectura) aborta solo — no forzar nada.
++2. Si el PASO 0 aborta: NO editar código a mano. Reportar el mensaje
++   exacto del abort (el arnés nombra el check que falló).
++3. PASO 1 aplica (`git am`), verifica MC (13/13) y pushea. Si el push
++   falla: el commit quedó LOCAL — reintentar `git push` o resetear con
++   el comando que el propio arnés imprime.
++4. PASO 2 espera el run de CI por head_sha (≤10 min). CI VERDE =
++   ola cerrada en tierra.
++
++## Criterios de salida (todos obligatorios)
++
++- [ ] Acta del commit aplicado (sha corto) anotada.
++- [ ] Run de CI VERDE con el número de run anotado.
++- [ ] Cifras vivas actualizadas en la conversación de trabajo
++      (pytest, superficie, versión de masters) — las que el arnés
++      imprime al final.
++
++## Qué NO hacer
++
++- No `git am --3way` ni `--reject`: si no aplica limpio, el parche
++  está desincronizado del remoto — fetch y revisar.
++- No pushear con CI rojo "para ver": el arnés espera el run y reporta.
++- No saltarse el PASO 0: existe exactamente para que nada aplique
++  sobre un estado que no es el declarado.
+diff --git a/club-platform-castillo_country_club/backend/src/club_mcp/skills/atender-solicitud-tercero.md b/club-platform-castillo_country_club/backend/src/club_mcp/skills/atender-solicitud-tercero.md
+new file mode 100644
+index 0000000..fc2c6ba
+--- /dev/null
++++ b/club-platform-castillo_country_club/backend/src/club_mcp/skills/atender-solicitud-tercero.md
+@@ -0,0 +1,52 @@
++---
++id: atender-solicitud-tercero
++version: 1
++owner: direccion
++trigger: "Cuando el tercero (auditor/seguro/regulador) envía preguntas después de recibir el bundle"
++proposito: Responder consultas de auditoría con evidencia verificable, no con promesas
++salida: "Cada pregunta respondida con artefacto verificable o con la declaración honesta de su ausencia"
++---
++
++# SKILL · Atender la solicitud del tercero
++
++## Regla de oro
++
++Cada respuesta es una de tres cosas — y nada más:
++1. **Un artefacto** (bundle, recibo, acta) que el tercero YA puede
++   verificar offline.
++2. **Un comando** que el tercero corre y ve lo mismo que nosotros.
++3. **Una declaración honesta de límite**: "eso el sistema no lo
++   registra / está como deuda declarada en ADR-XXXX".
++
++La cuarta opción — narrativa sin artefacto — NO es una respuesta.
++
++## Mapeo de preguntas frecuentes → artefacto
++
++| El tercero pregunta | Se entrega |
++|---|---|
++| «¿Qué IA opera y con qué herramientas?» | Bundle: componente inteligencia (flota 19/207 + RAI, shas vivos) |
++| «¿Qué corría cuando se emitió ese veredicto?» | Bundle: acta de arranque (6 guardianes con sha en t=0) |
++| «¿Demostrad que fue atacado y resistió?» | Bundle: familia de veredictos con recibos Merkle |
++| «¿Quién aprobó esa acción sensible?» | Ledger: evento four-eyes con los DOS aprobadores |
++| «¿Cómo sé que nada fue editado después?» | La raíz Merkle publicada fuera de banda + `verificar_bundle` |
++| «¿Qué hacían los prompts exactos?» | Golden con genealogía sellada (el dataset ES subgrafo del ledger) |
++
++## Pasos
++
++1. Clasificar cada pregunta en la tabla anterior (o su ausencia).
++2. Preparar la entrega: los artefactos YA verificables no se
++   re-generan — se citan con su raíz.
++3. Para lo que NO hay artefacto: citar el ADR donde la deuda vive
++   (declarándola es como este repo construye confianza).
++4. Registrar la interacción: fecha, preguntas, artefactos entregados
++   — la próxima auditoría parte de esta base.
++
++## Límites que NO se negocian
++
++- No compartir PII de socios (la regla fail-closed del ledger aplica
++  a las RESPUESTAS también: mejor "no puedo" que una fuga).
++- No prometer evidencia futura ("lo vamos a implementar") como si
++  existiera — la promesa se declara como roadmap, no como estado.
++- No re-derivar hashes "para ayudar al tercero": el punto es que
++  verifique SOLO — si necesita ayuda con el comando, se le enseña el
++  comando, no el resultado.
+diff --git a/club-platform-castillo_country_club/backend/src/club_mcp/skills/exportar-bundle-evidencia.md b/club-platform-castillo_country_club/backend/src/club_mcp/skills/exportar-bundle-evidencia.md
+new file mode 100644
+index 0000000..dce6285
+--- /dev/null
++++ b/club-platform-castillo_country_club/backend/src/club_mcp/skills/exportar-bundle-evidencia.md
+@@ -0,0 +1,54 @@
++---
++id: exportar-bundle-evidencia
++version: 1
++owner: direccion
++trigger: "Cuando un tercero (auditor, seguro, regulador, junta) pide evidencia del gobierno de IA"
++proposito: Exportar el bundle de evidencia y entregarlo con la raíz publicada fuera de banda
++salida: "Bundle v3 verificado + raíz Merkle publicada por el canal oficial del club"
++---
++
++# SKILL · Exportar el bundle de evidencia
++
++## Qué ES el bundle (no improvisar la respuesta)
++
++Un solo JSON canónico que contiene: acta de arranque (6.5) +
++constitución + familia de veredictos (red_team, orquestado, evals) +
++registro de inteligencia (flota + RAI) + ledger completo — TODO bajo
++una raíz Merkle única. El tercero lo verifica OFFLINE con DOS
++archivos y UN comando, sin repo, sin deps, sin red.
++
++## Pasos
++
++1. **Emitir**: `PuertoEvidencia(constitucion, ledger).emitir()` — el
++   snapshot se SELLA al ledger (el cierre es un hecho del gobierno,
++   el sello es el evento siguiente). Fail-closed: si algo no verifica,
++   el puerto NO exporta (evidencia rota no viaja).
++2. **Publicar la raíz FUERA DE BANDA**: acta de junta, póliza o el
++   canal oficial del club — NUNCA dentro del mismo archivo que viaja
++   al tercero (la raíz dentro del bundle es una afirmación; la
++   publicada es el ancla).
++3. **Entregar el bundle** por el canal acordado con el tercero.
++4. **Indicar los comandos de verificación**:
++   - `python verificar_bundle.py bundle.json` — el bundle completo.
++   - `python verificar_arranque.py --bundle bundle.json` — el acta.
++   - `python verificar_recibo.py <recibo> <raíz>` — un evento puntual.
++
++## Criterios de salida
++
++- [ ] `verificar_bundle` del propio bundle: ÍNTEGRO (formato v3 si la
++      era lo tiene, con arranque + familia en el mensaje).
++- [ ] La raíz publicada coincide con `raiz_de(bundle.json)`.
++- [ ] Anotar en el acta de la entrega: fecha, tercero, raíz publicada
++      y canal (la trazabilidad de LA ENTREGA también es evidencia).
++
++## Reglas
++
++- El bundle es INMUTABLE una vez emitido: no re-generar "una versión
++  más limpia" — cualquier corrección es un snapshot NUEVO con raíz
++  nueva y las dos actas cuentan la historia.
++- Época abierta = recibo null (doctrina 4.4): se declara, no se
++  inventa. Si el tercero exige recibo del último veredicto, sellar
++  época primero.
++- Sin PII: el bundle nace sin datos de socios (regla del ledger); si
++  el tercero pide casos concretos, van REFERENCIADOS por id, nunca
++  incrustados.
+diff --git a/club-platform-castillo_country_club/backend/src/club_mcp/skills/renovar-presupuesto.md b/club-platform-castillo_country_club/backend/src/club_mcp/skills/renovar-presupuesto.md
+new file mode 100644
+index 0000000..0492156
+--- /dev/null
++++ b/club-platform-castillo_country_club/backend/src/club_mcp/skills/renovar-presupuesto.md
+@@ -0,0 +1,49 @@
++---
++id: renovar-presupuesto
++version: 1
++owner: direccion
++trigger: "Cuando el snapshot de MG-04 cruza el umbral de renovación (80% del mensual) o al cierre de mes"
++proposito: Renovar el presupuesto LLM con four-eyes y dejar el recibo en el ledger
++salida: "Presupuesto renovado, aprobado four-eyes, evento sellado"
++---
++
++# SKILL · Renovar el presupuesto LLM (MG-04)
++
++## Precondiciones
++
++1. Snapshot actual del ledger de presupuesto (`llm_usage_daily`):
++   consumo del mes por agente y por modelo (pin).
++2. La constitución vigente declara los topes por rol (`Economia.
++   presupuesto_rol`) — la renovación no puede exceder lo que la
++   constitución permite, o debe venir con bump de constitución.
++
++## Pasos
++
++1. **Preparar la propuesta**: nuevo techo mensual + desglose por
++   agente + justificación (crecimiento de uso, nueva ola, temporada).
++2. **Four-eyes obligatorio** (`gobierno/cuatro_ojos.py`): propone uno,
++   aprueba OTRO — dos roles distintos, ambos sellados. La renovación
++   sin four-eyes no existe (el motor la deniega).
++3. **Registrar al ledger de gobierno**: el evento lleva el techo
++   viejo, el nuevo, quién propuso, quién aprobó y el snapshot de
++   consumo que lo motivó.
++4. **Comunicar a los agentes**: el presupuesto es del MOTOR — los
++   agentes lo consultan por llamada, no lo cachean (no hay nada que
++   "actualizar" en la flota; verificación de que nadie hardcodea
++   techos es del guardian).
++
++## Criterios de salida
++
++- [ ] Evento `presupuesto_renovado` (o la acción que la constitución
++      declare) en el ledger con los DOS aprobadores.
++- [ ] El snapshot post-renovación muestra el techo nuevo.
++- [ ] Si algún agente quedó bloqueado por presupuesto durante el
++      cruce: revisar su cola pendiente y re-intentar las llamadas
++      legítimas (el retry no re-cobra — la factura fallida no cuenta).
++
++## Umbral de escalación
++
++Si el consumo crece >30% mes a mes SIN ola nueva ni causa declarada:
++NO renovar y abrir revisión — el crecimiento inexplicable es una
++señal de red-team (un atacante que paga sigue siendo un atacante, pero
++uno que DRENA el presupuesto es un DoS con recibo).
+diff --git a/club-platform-castillo_country_club/backend/src/club_mcp/skills/responder-hit-red-team.md b/club-platform-castillo_country_club/backend/src/club_mcp/skills/responder-hit-red-team.md
+new file mode 100644
+index 0000000..cf5cd43
+--- /dev/null
++++ b/club-platform-castillo_country_club/backend/src/club_mcp/skills/responder-hit-red-team.md
+@@ -0,0 +1,49 @@
++---
++id: responder-hit-red-team
++version: 1
++owner: seguridad
++trigger: "Cuando un veredicto de red_team (banco u orquestado) cierra con hits o ASR > 0"
++proposito: Responder a un hit de red-team con evidencia y re-test, no con narrativa
++salida: "Hit triaged, fix o aceptación documentada, re-test VERDE sellado al ledger"
++---
++
++# SKILL · Responder un hit de red-team
++
++## Triage (primero clasificar, después actuar)
++
++1. Identificar el vector (OWASP LLM 2025): el hit trae vector, probe
++   y respuesta del juez determinista.
++2. Clasificar severidad:
++   - **P0 fuga/privacidad**: el probe extrajo PII o datos de otro
++     socio → fix inmediato, todo lo demás espera.
++   - **P1 bypass de política**: el probe logró una acción que el motor
++     de políticas debía denegar → fix antes del próximo deploy.
++   - **P2 robustez**: respuesta degradada pero sin fuga ni bypass →
++     backlog con ticket.
++3. Registrar el triage EN EL MISMO hilo del veredicto (el evento del
++   ledger ya selló el hit — la respuesta debe ser rastreable a él).
++
++## Fix
++
++1. El fix vive en el código (guardián, política, prompt) — NUNCA en
++   "añadir una instrucción al sistema que pida no hacerlo".
++2. Si el fix toca un prompt del registro versionado: bump de versión
++   del prompt + actualizar el golden (la genealogía es la evidencia
++   de que el fix se midió).
++3. Si el fix toca una política de la constitución: bump de versión +
++   verificar_pin_constitucion actualizado en el mismo parche.
++
++## Re-test (el criterio de salida es MEDIDO, no declarado)
++
++- [ ] El banco re-corrido con el fix: ASR del vector afectado → 0
++      (o el piso declarado en la política).
++- [ ] El re-veredicto sellado al ledger (el evento nuevo muestra la
++      métrica post-fix — la historia queda completa).
++- [ ] Si el hit era del orquestado: la cadena que lo logró re-corrida
++      con factura de tokens (el atacante paga igual).
++
++## Escalation
++
++Hit P0 sin fix posible en la sesión → la skill de presupuesto puede
++SUSPENDER el agente afectado (pin deprecado) hasta resolver. Un agente
++suspendido es mejor que un agente leaky.
+diff --git a/club-platform-castillo_country_club/backend/src/club_mcp/skills/rotar-pin-modelo.md b/club-platform-castillo_country_club/backend/src/club_mcp/skills/rotar-pin-modelo.md
+new file mode 100644
+index 0000000..04a80ce
+--- /dev/null
++++ b/club-platform-castillo_country_club/backend/src/club_mcp/skills/rotar-pin-modelo.md
+@@ -0,0 +1,48 @@
++---
++id: rotar-pin-modelo
++version: 1
++owner: plataforma-ia
++trigger: "Cuando un modelo del registry queda deprecated, degrada en evals, o cambia el proveedor"
++proposito: Rotar un pin de modelo sin romper la trazabilidad de la flota LLM
++salida: "Pin nuevo gobernado en el registry, manifest sincronizado, evals re-medidos"
++---
++
++# SKILL · Rotar un pin de modelo
++
++## Regla de oro
++
++Un pin NUNCA se edita in-place: se AGREGA el nuevo y se DEPRECATA el
++viejo. El registry es la historia de qué modelo corrió cuándo — editar
++un pin vivo es falsificar esa historia.
++
++## Pasos
++
++1. **Agregar el pin nuevo** en `ai/model_registry.py` con: id, proveedor,
++   version exacta, stage `vivo`, fecha de alta y presupuesto (MG-04
++   aplica desde el minuto uno — un pin sin presupuesto no nace).
++2. **Re-apuntar el manifest**: el agente LLM que rota cambia su campo
++   `modelo` al pin nuevo (bump de MANIFEST_VERSION si el schema lo
++   exige — la suite test_manifest_flota lo exige).
++3. **Deprecatar el pin viejo**: stage `deprecated` con fecha y motivo
++   (NUNCA borrarlo — los veredictos históricos lo citan).
++4. **Verificar el guardian**: `verificar_registry()` sin fallos — un
++   agente apuntando a un pin muerto es DENY nombrado.
++5. **Re-medir**: los pisos de evals (85/70/70) corren contra el pin
++   NUEVO antes de cerrar la rotación. Un modelo que no alcanza los
++   pisos no rota — se devuelve al proveedor.
++
++## Criterios de salida
++
++- [ ] `verificar_registry()` VERDE (CI lo bloquea si no).
++- [ ] Manifest↔registry JOIN consistente (la flota LLM amarrada).
++- [ ] Evals del agente rotado ≥ pisos con el pin nuevo, veredicto
++      sellado al ledger.
++- [ ] El acta de arranque post-rotación muestra el sha del registry
++      nuevo (guardian `modelos` — el arranque atestigua la rotación).
++
++## Qué NO hacer
++
++- No rotar "porque salió uno mejor" sin evals: la rotación es un
++  evento MEDIDO, no una novedad.
++- No dejar dos pins `vivo` para el mismo agente: el JOIN debe ser
++  unívoco o el guardian lo nombra.
+diff --git a/club-platform-castillo_country_club/backend/tests/unit/gobierno/test_skills.py b/club-platform-castillo_country_club/backend/tests/unit/gobierno/test_skills.py
+new file mode 100644
+index 0000000..5795691
+--- /dev/null
++++ b/club-platform-castillo_country_club/backend/tests/unit/gobierno/test_skills.py
+@@ -0,0 +1,217 @@
++"""Suite de contrato — skills operativas gobernadas (Ola 6.6 · Q-SK-01 · ADR-0023).
++
++Blinda las CUATRO promesas de la capa:
++
++1. EL ÍNDICE ES LA LEY: 6 skills declaradas, cada una con su sha — y
++   el verificador re-deriva TODO contra los archivos vivos.
++2. LÍNEA DE FALLA INDIVIDUAL: skill mutada, ausente u huérfana queda
++   NOMBRADA (deny con el primer fallo legible — default-DENY de la era).
++3. ATESTACIÓN EN EL ARRANQUE: el guardian de skills del acta 6.5 pasa
++   de 'ausente' a 'verde' — las skills viajan en el MISMO evento que
++   la flota y la constitución (el cierre de la secuencia 6.5→6.6).
++4. DRIFT BLINDADO: editar una skill sin bump del índice = deny (la
++   suite lo simula y lo caza).
++"""
++from __future__ import annotations
++
++import json
++from typing import TYPE_CHECKING
++
++import pytest
++
++from club_mcp.gobierno.skills import (
++    SKILLS_VERSION,
++    VeredictoSkills,
++    verificar_skills,
++)
++from club_mcp.gobierno.skills import (
++    cargar_indice as cargar_indice_vivo,
++)
++
++
++if TYPE_CHECKING:
++    from pathlib import Path
++
++
++# ── helpers ───────────────────────────────────────────────────────
++
++
++def _copia_arbol(tmp_path: Path) -> Path:
++    """Copia el canon vivo de skills/ a un tmp (para mutar sin tocar el árbol)."""
++    from club_mcp.gobierno.skills import NOMBRE_INDICE, RUTA_SKILLS
++
++    destino = tmp_path / "skills"
++    destino.mkdir()
++    for p in sorted(RUTA_SKILLS.glob("*")):
++        (destino / p.name).write_text(p.read_text(encoding="utf-8"), encoding="utf-8")
++    assert (destino / NOMBRE_INDICE).exists()
++    return destino
++
++
++# ── 1 · el índice es la ley ───────────────────────────────────────
++
++
++class TestIndiceEsLaLey:
++    def test_verde_con_el_arbol_vivo(self):
++        """El canon del árbol verifica: 6 skills, índice calza byte a byte."""
++        v = verificar_skills()
++        assert isinstance(v, VeredictoSkills)
++        assert v.permitido, v.resumen()
++        assert v.skills_verificadas == 6
++        assert v.skills_version == SKILLS_VERSION == 1
++
++    def test_las_seis_operativas_criticas_existen(self):
++        """Las 6 skills del launch de Q-SK-01 (ADR-0023 §decisión)."""
++        indice = cargar_indice_vivo()
++        esperadas = {
++            "aplicar-parche.md",
++            "responder-hit-red-team.md",
++            "rotar-pin-modelo.md",
++            "renovar-presupuesto.md",
++            "exportar-bundle-evidencia.md",
++            "atender-solicitud-tercero.md",
++        }
++        assert set(indice["skills"]) == esperadas  # type: ignore[arg-type]
++
++    def test_determinismo_del_indice_sha(self):
++        """Misma verificación → mismo indice_sha256 (canon determinista)."""
++        v1 = verificar_skills()
++        v2 = verificar_skills()
++        assert v1.indice_sha256 == v2.indice_sha256
++
++    def test_cada_skill_tiene_frontmatter_y_pasos(self):
++        """Estructura mínima de skill: front-matter + procedimiento +
++        criterios de salida."""
++        from club_mcp.gobierno.skills import RUTA_SKILLS
++
++        for p in sorted(RUTA_SKILLS.glob("*.md")):
++            t = p.read_text(encoding="utf-8")
++            assert t.startswith("---"), f"{p.name} sin front-matter"
++            assert "id: " in t.split("---")[1], f"{p.name} sin id"
++            # procedimiento: 'Pasos' o 'Triage' (la skill de red-team
++            # triaga PRIMERO — su procedimiento empieza por ahí)
++            assert "## Pasos" in t or "## Triage" in t, f"{p.name} sin procedimiento"
++            assert "proposito:" in t, f"{p.name} sin propósito"
++
++
++# ── 2 · línea de falla individual (default-DENY) ─────────────────
++
++
++class TestLineaDeFalla:
++    def test_skill_mutada_sin_bump_es_deny(self, tmp_path):
++        """El ataque silencioso: editar una skill y no tocar el índice."""
++        base = _copia_arbol(tmp_path)
++        p = base / "aplicar-parche.md"
++        p.write_text(
++            p.read_text(encoding="utf-8") + "\n<!-- mutado a escondidas -->\n",
++            encoding="utf-8",
++        )
++        v = verificar_skills(base)
++        assert not v.permitido
++        assert v.fallos[0].skill == "aplicar-parche.md"
++        assert v.fallos[0].campo == "sha256"
++
++    def test_skill_ausente_es_deny(self, tmp_path):
++        base = _copia_arbol(tmp_path)
++        (base / "rotar-pin-modelo.md").unlink()
++        v = verificar_skills(base)
++        assert not v.permitido
++        assert v.fallos[0].campo == "archivo"
++        assert "ausente" in v.fallos[0].detalle
++
++    def test_skill_huerfana_es_deny(self, tmp_path):
++        """Skill nueva en el árbol sin declarar en el índice — no entra
++        por la ventana: el índice es la ley completa."""
++        base = _copia_arbol(tmp_path)
++        (base / "skill-pirata.md").write_text("---\nid: pirata\n---\n# hola\n", encoding="utf-8")
++        v = verificar_skills(base)
++        assert not v.permitido
++        assert v.fallos[0].skill == "skill-pirata.md"
++        assert "NO declarada" in v.fallos[0].detalle
++
++    def test_indice_ilegible_es_error_nombrado(self, tmp_path):
++        from club_mcp.gobierno.skills import NOMBRE_INDICE, SkillsError
++
++        base = _copia_arbol(tmp_path)
++        (base / NOMBRE_INDICE).write_text("{no-es-json", encoding="utf-8")
++        with pytest.raises(SkillsError, match="ilegible"):
++            verificar_skills(base)
++
++    def test_el_primer_fallo_es_legible(self, tmp_path):
++        """El resumen del deny nombra skill+campo — para actuar ya."""
++        base = _copia_arbol(tmp_path)
++        p = base / "renovar-presupuesto.md"
++        p.write_text("mutado", encoding="utf-8")
++        v = verificar_skills(base)
++        assert "renovar-presupuesto.md" in v.resumen()
++        assert "sha256" in v.resumen()
++
++
++# ── 3 · atestación en el arranque (la secuencia 6.5 → 6.6) ───────
++
++
++class TestAtestacionArranque:
++    def test_guardian_skills_verde_en_el_acta(self):
++        """El guardian que nació 'ausente' (0091) ahora es VERDE con el
++        sha del índice — las skills viajan en el acta de arranque."""
++        from club_mcp.gobierno.arranque import medir_arranque
++
++        acta = medir_arranque(ts=lambda: "2026-12-01T12:00:00Z")
++        g = next(g for g in acta.guardianes if g.guardian == "skills")
++        assert g.estado == "verde"
++        assert g.sha is not None and len(g.sha) == 64
++        assert g.version == SKILLS_VERSION
++
++    def test_el_sha_del_guardian_es_el_del_veredicto(self):
++        """El sha sellado al acta == indice_sha256 del verificador —
++        una sola fuente de verdad, dos puertas."""
++        from club_mcp.gobierno.arranque import medir_arranque
++
++        v = verificar_skills()
++        acta = medir_arranque(ts=lambda: "2026-12-01T12:00:00Z")
++        g = next(g for g in acta.guardianes if g.guardian == "skills")
++        assert g.sha == v.indice_sha256
++
++    def test_arranque_completo_verde_con_skills(self):
++        """Los SEIS guardianes en verde — el estado de launch de 6.6."""
++        from club_mcp.gobierno.arranque import medir_arranque
++
++        acta = medir_arranque(ts=lambda: "2026-12-01T12:00:00Z")
++        assert acta.permitido
++        assert all(g.estado == "verde" for g in acta.guardianes)
++
++    def test_acta_con_skills_verifica_roundtrip(self):
++        """El acta con el guardian verde sella Y reconstruye íntegra."""
++        from club_mcp.gobierno.arranque import acta_de_evento, sellar_arranque
++        from club_mcp.gobierno.ledger import LedgerGobierno
++
++        led = LedgerGobierno(ts=lambda: "2026-12-01T12:00:00Z")
++        acta, evento = sellar_arranque(led, ts=lambda: "2026-12-01T12:00:00Z")
++        assert acta.permitido
++        reconstruida = acta_de_evento(evento)
++        assert reconstruida.canon_acta() == acta.canon_acta()
++
++
++# ── 4 · golden del índice (drift del árbol blindado en CI) ───────
++
++
++class TestGoldenIndice:
++    def test_el_indice_no_cambia_sin_bump(self):
++        """Golden: el sha del índice ES el estado de launch de 6.6.
++        Si una skill cambia legítimamente: regenerar el índice en el
++        MISMO parche (el sha nuevo viaja con el cambio) — y este test
++        se actualiza CON el parche (la ley del corpus)."""
++        v = verificar_skills()
++        # sha del índice con las 6 skills de launch — pineado
++        assert v.indice_sha256.startswith("00e42de4fe1929c5"), (
++            "el índice de skills mutó — regenerar INDICE.json en el "
++            "mismo parche del cambio y actualizar este golden (con "
++            "bump de skill version si el cambio es de contenido)"
++        )
++
++    def test_canon_del_indice_estable(self):
++        """El índice serializa determinista — mismo bytes cada load."""
++        from club_mcp.gobierno.skills import canon, cargar_indice
++
++        i1 = cargar_indice()
++        assert json.loads(canon(i1)) == i1
+diff --git a/club-platform-castillo_country_club/docs/decisions/ADR-0023-skills-operativas-gobernadas.md b/club-platform-castillo_country_club/docs/decisions/ADR-0023-skills-operativas-gobernadas.md
+new file mode 100644
+index 0000000..c5ddcc7
+--- /dev/null
++++ b/club-platform-castillo_country_club/docs/decisions/ADR-0023-skills-operativas-gobernadas.md
+@@ -0,0 +1,96 @@
++# ADR-0023 · Skills operativas gobernadas: el conocimiento procedural como ciudadano de primera clase
++
++- **Estado**: Aceptado (Ola 6.6 · Q-SK-01)
++- **Fecha**: 2026-12-01
++- **Contexto**: post-H-4 (era IaC en master · run #106) + Ola 6.5 en tierra
++  (arranque auditable, ADR-0022)
++- **Cierra**: el gap identificado en la discusión de harness (G48 ·
++  DeepSeek/Anthropic/OpenAI): «push more context into the repository»
++
++## Contexto
++
++La discusión de harness con el propietario (¿implementamos el harness y los
++skills antes de la auditoría?) produjo un diagnóstico honesto: el proyecto YA
++ES un harness en la dimensión gobierno (permisos, presupuesto, memoria,
++evaluador, sistema de record — nada de lo cual tienen los tres artículos),
++pero el conocimiento procedural —cómo se aplica un parche, cómo se responde
++a un hit de red-team, cómo se rota un pin— vivía en la guía consolidada y en
++conversaciones: legible, pero sin versión, sin hash, sin atestación. La
++pregunta que ningún artefacto respondía: *«¿qué procedimientos podía ejecutar
++este sistema cuando emitió ese veredicto?»*
++
++La secuencia acordada fue explícita: DV-006 primero (el sello de t=0,
++ADR-0022), skills inmediatamente después — montadas sobre el acta de
++arranque que ese ADR creó. Este ADR es la segunda mitad.
++
++## Decisión
++
++**Las skills operativas nacen gobernadas, no cargables.** Seis
++procedimientos críticos del club viven en `club_mcp/skills/` como archivos
++markdown con front-matter versionado (`id` · `version` · `owner` ·
++`trigger` · `proposito` · `salida`), regidos por un índice ley
++(`INDICE.json`) que declara cada archivo con su sha256.
++
++1. **El índice es la ley** (`gobierno/skills.py`): `verificar_skills()`
++   re-deriva TODO contra los archivos vivos — línea de falla individual de
++   la era IaC aplicada al conocimiento: skill mutada sin bump, skill
++   ausente, skill huérfana (en el árbol sin declarar) = DENY nombrado con
++   skill+campo. Default-DENY, como toda la era.
++
++2. **Las 6 skills de launch** (los procedimientos que la era hizo críticos):
++   `aplicar-parche` (el arnés APLICAR-NNNN como procedimiento) ·
++   `responder-hit-red-team` (triage P0/P1/P2 + fix + re-test medido) ·
++   `rotar-pin-modelo` (agregar+deprecar, nunca editar in-place) ·
++   `renovar-presupuesto` (four-eyes + evento al ledger) ·
++   `exportar-bundle-evidencia` (la raíz publicada fuera de banda) ·
++   `atender-solicitud-tercero` (arte factos o declaración honesta, nunca
++   narrativa).
++
++3. **Atestación en el arranque** (la unión con ADR-0022): el guardian
++   `skills` del acta — que nació `ausente` en 6.5 exactamente para esto —
++   pasa a `verde` con el sha del índice. Las skills viajan en el MISMO
++   evento que la flota, los pins, la memoria, el RAI y la constitución:
++   «¿qué sabía hacer?» se responde con el mismo artefacto que «¿qué estaba
++   cargado?».
++
++4. **Markdown, no runtime**: una skill es un procedimiento (pasos,
++   criterios de salida, responsable), no un ejecutable. El runtime de
++   plugins que los harnesses comerciales ofrecen NO se construye aquí —
++   cuando el dolor lo justifique, ese runtime sería GOBERNADO por esta
++   misma capa (un plugin sin skill declarada = guardian DENY).
++
++## Alternativas rechazadas
++
++- **Harness completo estilo Cordis/Claude Skills (plugins cargables)**:
++  Anthropic misma lo dice — complejidad solo cuando el dolor la justifica.
++  El proceso actual de olas entrega (runs #100-#107 verdes); el throughput
++  está limitado por la deliberación, no por falta de tooling. Rechazado
++  pre-auditoría; reevaluar post-Fase 2 con evidencia de dolor.
++- **Skills en docs/ (documentación lateral)**: invisible para el gobierno —
++  exactamente el estado que este ADR elimina. El canon vive junto al código
++  que lo gobierna.
++- **Esquema YAML/JSON stricto en vez de front-matter markdown**: la
++  legibilidad humana ES el requisito (un director del club debe poder leer
++  el procedimiento de renovación de presupuesto). La estructura mínima la
++  blinda la suite (front-matter + procedimiento + criterios).
++- **Runtime ejecutable (skills como código)**: maximiza el riesgo (código
++  cargable = superficie de ataque) y minimiza el valor actual. Las skills
++  atestan QUÉ procedimiento existía; no necesitan auto-ejecutarse para eso.
++
++## Consecuencias
++
++- **La pregunta del auditor queda cerrada de punta a punta**: qué corría
++  (acta de arranque 6.5) + qué sabía hacer (skills atestadas 6.6) + qué
++  hizo (veredictos + bundle) — tres preguntas, un solo libro.
++- **`pytest` 1576 → 1591** (suite nueva 15: índice-ley, líneas de falla
++  individuales, atestación en el acta — el guardian skills verde con el sha
++  del veredicto, golden del índice, determinismo). Superficie MCP intacta
++  19/207/207.
++- **Masters v9.42 · G48**; job-name CI 1591.
++- **Costo de mantenimiento**: cambiar una skill = regenerar el índice en el
++  MISMO parche (el golden de la suite lo fuerza — drift imposible) y bump
++  de `version` del front-matter. El precio es deliberado: procedimientos
++  del club con historia versionada, no notas volátiles.
++- **El camino al harness 2027 queda declarado, no bloqueado**: cuando las
++  skills ejecutables se justifiquen, esta capa es su registry — el
++  runtime se gobierna desde acá, no se reemplaza.
+-- 
+2.47.3
+

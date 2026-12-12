@@ -1,0 +1,2012 @@
+From 611a52137153023ad4a2e013a5f578f69be8ef49 Mon Sep 17 00:00:00 2001
+From: Z User <z@container>
+Date: Wed, 11 Nov 2026 15:32:14 +0000
+Subject: =?UTF-8?q?fix(B6-frontend):=20check-3=20honesto=20=E2=80=94=20VI?=
+ =?UTF-8?q?=20v3.3.0=20(VI-16/VI-17)=20+=20deuda=20real=20resuelta?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+VI-16 (detector, lado TS): 32 warnings → 0 — eran ruido, no deuda:
+  · 27 comentarios de migración ('// [x] text-[var(--color-*)] → CSS') — stripLine masker (block state + CRLF + string-aware)
+  · 4 prefijos template-literal var(--gca-${…}) — familia verificada contra CSS (14/15/72 tokens concretos — wired)
+  · fragments BEM ('--approval' en *Class) + quoted-prefix (toContain('var(--color-')) + JS-writes (style-keys/setProperty) — contexto, no refs
+
+VI-17 (nuevo, lado CSS — el check nunca lo miró): 49 tokens/713 usos
+var() sin definición NI fallback (resuelven a unset en runtime):
+  --color-surface ×154 · --space-2 ×70 · --gst-accent ×53 · --color-border-default ×49 …
+  · extractDefinedTokens brace-aware: decls solo dentro de { … } ('.ui-badge--gold:hover' NO define --gold; '.glass-wafm[data-fitness-level]' SÍ define --wfm-level)
+  · reads con fallback: self-healing → silent · jsWritten (style-keys/setProperty/@property): wired → silent
+  · tests excluidos del scan (fixtures deliberadamente fantasma)
+  · cap 20/run + lista completa en --json
+
+p2c1_tokens.ts (generador del bailout) extendido al lado CSS:
+  · misma clasificación (KEEP/ALIAS/DERIVED/THEME) para refs CSS
+  · defs brace-aware (mismo bug del selector BEM)
+  · self-scan: el propio bailout se lee como CSS vivo → cadena rota --color-gold: var(--gold) VISIBLE y reparada (--gold: var(--color-gold-400))
+  · ALIAS-SEMÁNTICO (evidencia por familia): --color-surface→--color-surface-1 · --glass-*→glass canon · --text-*/--space-*/--radius-full→escala TW · --gst-*→semántica de feature (accent=gold-400, severity=rose/amber/emerald) · corridas ANTES de KEEP (no congelan ASSUMEDs propios)
+
+vi-token-bailout.css regenerado: 22 KEEP + 31 ALIAS + 29 THEME @layer
+Suite regresión: tools/__tests__/verify-integration.check3.test.ts (9 tests) — stripLine/collectJsWrittenTokens + e2e con proyecto sintético
+
+GATES: VI ALL CLEAR (exit 0) · tsc 0 · build ✓ 19.4s · shared-imports 9.89 PASS · vitest 464P/6F (pre-existentes, 0 regresión)
+---
+ .../frontend/src/styles/vi-token-bailout.css  |  85 +-
+ .../verify-integration.check3.test.ts         | 174 ++++
+ .../frontend/vite.config.ts                   |   2 +-
+ .../scripts/p2c1_tokens.ts                    | 137 ++-
+ .../scripts/verify-integration.ts             | 383 ++++++-
+ .../vi-button-ranking.json                    | 972 +-----------------
+ 6 files changed, 732 insertions(+), 1021 deletions(-)
+ create mode 100644 club-platform-castillo_country_club/frontend/tools/__tests__/verify-integration.check3.test.ts
+
+diff --git a/club-platform-castillo_country_club/frontend/src/styles/vi-token-bailout.css b/club-platform-castillo_country_club/frontend/src/styles/vi-token-bailout.css
+index f63c45e..59735b3 100644
+--- a/club-platform-castillo_country_club/frontend/src/styles/vi-token-bailout.css
++++ b/club-platform-castillo_country_club/frontend/src/styles/vi-token-bailout.css
+@@ -1,5 +1,5 @@
+ /* ============================================================
+-   VI Token Bailout Layer — P2-C1 (2026-11-04) · NO CANÓNICO
++   VI Token Bailout Layer — P2-C1 (2026-11-11) · NO CANÓNICO
+    Generado por scripts/p2c1_tokens.ts — NO EDITAR A MANO.
+    Re-ejecutar: npx tsx ../scripts/p2c1_tokens.ts --write
+ 
+@@ -24,25 +24,62 @@
+      · refs degeneradas citadas en strings/comentarios (VI las flaggeará igual)
+    ============================================================ */
+ :root {
+-  /* —— KEEP (18) —— */
+-  --font-body: 'Source Serif 4', serif; /* 130 uso(s) · features/dashboard/components/ExecutiveIntelligenceStrip.tsx:245, features/dashboard/components/ExecutiveIntelligenceStrip.tsx:254… · preservado de bailout previo */
++  /* —— KEEP (22) —— */
++  --text-primary: #94a3b8; /* 505 uso(s) · features/communications/components/CampaignGenerator.tsx:110, features/communications/components/CampaignGenerator.tsx:155… · preservado de bailout previo */
++  --color-border-subtle: #94a3b8; /* 216 uso(s) · features/recommendations/components/RecSynthesisEngine.tsx:420, features/families/FamilyDetail.css:155… · preservado de bailout previo */
++  --font-body: 'Source Serif 4', serif; /* 196 uso(s) · features/dashboard/components/ExecutiveIntelligenceStrip.tsx:245, features/dashboard/components/ExecutiveIntelligenceStrip.tsx:254… · preservado de bailout previo */
++  --color-silver-900: color-mix(in srgb, var(--color-silver-800) 25%, black); /* 21 uso(s) · features/facilities/components/BookingFormModal.css:410, features/facilities/components/BookingFormModal.css:804… · preservado de bailout previo */
+   --color-rose-bg: color-mix(in srgb, var(--color-rose-400) 12%, transparent); /* 20 uso(s) · features/cultural/components/CulturalAdvisorBanner.tsx:55, features/cultural/types.ts:664… · preservado de bailout previo */
+   --color-amber-bg: color-mix(in srgb, var(--color-amber-400) 12%, transparent); /* 19 uso(s) · features/cultural/components/CulturalAdvisorBanner.tsx:56, features/cultural/components/CulturalAdvisorBanner.tsx:344… · preservado de bailout previo */
+   --color-emerald-bg: color-mix(in srgb, var(--color-emerald-400) 12%, transparent); /* 18 uso(s) · features/cultural/components/CulturalAdvisorBanner.tsx:262, features/cultural/types.ts:662… · preservado de bailout previo */
+   --color-teal-bg: color-mix(in srgb, var(--color-teal-400) 12%, transparent); /* 14 uso(s) · features/cultural/components/CulturalAdvisorBanner.tsx:57, features/cultural/types.ts:661… · preservado de bailout previo */
+   --shadow-elevated: 0 4px 12px rgba(0, 0, 0, 0.15); /* 10 uso(s) · features/cultural/components/EntertainmentFormModal.tsx:112, features/cultural/components/ExhibitionFormModal.tsx:118… · preservado de bailout previo */
+-  --color-sage-300: color-mix(in srgb, var(--color-sage-400) 45%, white); /* 6 uso(s) · features/cultural/components/ExhibitionsPanel.tsx:373, features/cultural/config.ts:355… · preservado de bailout previo */
++  --color-sage-300: color-mix(in srgb, var(--color-sage-400) 45%, white); /* 7 uso(s) · features/cultural/components/ExhibitionsPanel.tsx:374, features/cultural/config.ts:355… · preservado de bailout previo */
+   --color-gold: var(--gold); /* 4 uso(s) · shared/components/feedback/Placeholder.tsx:11, shared/components/feedback/Placeholder.tsx:12… · preservado de bailout previo */
++  --color-graphite-800: #94a3b8; /* 3 uso(s) · features/facilities/FacilitiesDashboard.css:488, features/facilities/FacilitiesDashboard.css:491… · preservado de bailout previo */
++  --color-sage-200: color-mix(in srgb, var(--color-sage-300) 45%, white); /* 3 uso(s) · features/sports/types.ts:194, features/sports/components/CoachingFormModal.css:297… · preservado de bailout previo */
+   --color-terracotta-300: color-mix(in srgb, var(--color-terracotta-400) 45%, white); /* 3 uso(s) · features/engagement/types.ts:622, features/engagement/types.ts:623… · preservado de bailout previo */
++  --color-gold-600: color-mix(in srgb, var(--color-gold-500) 25%, black); /* 2 uso(s) · features/events/components/EventAdvisorBanner.css:722, shared/components/ui/CommandPalette.css:412 · preservado de bailout previo */
++  --color-graphite-500: color-mix(in srgb, var(--color-graphite-800) 45%, white); /* 2 uso(s) · features/facilities/FacilitiesDashboard.css:492, styles/vi-token-bailout.css:49 · preservado de bailout previo */
+   --color-stone: #94a3b8; /* 2 uso(s) · shared/components/feedback/Placeholder.tsx:18, shared/components/feedback/Placeholder.tsx:23 · preservado de bailout previo */
+-  --text-primary: #94a3b8; /* 2 uso(s) · features/communications/components/CampaignGenerator.tsx:109, features/communications/components/CampaignGenerator.tsx:154 · preservado de bailout previo */
+-  --color-border-subtle: #94a3b8; /* 1 uso(s) · features/recommendations/components/RecSynthesisEngine.tsx:418 · preservado de bailout previo */
+   --color-charcoal: #94a3b8; /* 1 uso(s) · shared/components/feedback/Placeholder.tsx:14 · preservado de bailout previo */
+   --color-critical-bg: #94a3b8; /* 1 uso(s) · shared/types/domain-enums.ts:998 · preservado de bailout previo */
+   --color-gold-100: color-mix(in srgb, var(--color-gold-200) 45%, white); /* 1 uso(s) · features/cultural/types.ts:687 · preservado de bailout previo */
+   --color-gold-bg: color-mix(in srgb, var(--color-gold-400) 12%, transparent); /* 1 uso(s) · features/engagement/components/SatisfactionProposalsPanel.tsx:134 · preservado de bailout previo */
+-  --color-sage-200: color-mix(in srgb, var(--color-sage-300) 45%, white); /* 1 uso(s) · features/sports/types.ts:194 · preservado de bailout previo */
+-  --space-4: 1rem; /* 1 uso(s) · features/communications/components/ScheduleComposer.tsx:483 · preservado de bailout previo */
++  --color-graphite-400: color-mix(in srgb, var(--color-graphite-500) 45%, white); /* 1 uso(s) · features/facilities/FacilitiesDashboard.css:493 · preservado de bailout previo */
++
++  /* —— ALIAS (31) —— */
++  --color-surface: var(--color-surface-1); /* 154 uso(s) · features/facilities/FacilityDetail.css:37, features/facilities/FacilityDetail.css:54… · alias semántico (canon globals.css / convención de feature) */
++  --space-2: 0.5rem; /* 70 uso(s) · features/facilities/components/BookingFormModal.css:322, features/facilities/components/BookingFormModal.css:382… · alias semántico (canon globals.css / convención de feature) */
++  --space-3: 0.75rem; /* 59 uso(s) · features/facilities/components/BookingFormModal.css:239, features/facilities/components/BookingFormModal.css:287… · alias semántico (canon globals.css / convención de feature) */
++  --gst-accent: var(--color-gold-400); /* 53 uso(s) · features/guests/GuestManagementDashboard.css:147, features/guests/GuestManagementDashboard.css:421… · alias semántico (canon globals.css / convención de feature) */
++  --color-border-default: var(--color-border); /* 49 uso(s) · features/families/FamilyDetail.css:1155, features/families/FamilyDetail.css:1164… · alias semántico (canon globals.css / convención de feature) */
++  --space-1: 0.25rem; /* 39 uso(s) · features/facilities/components/BookingFormModal.css:255, features/facilities/components/BookingFormModal.css:296… · alias semántico (canon globals.css / convención de feature) */
++  --text-sm: 0.875rem; /* 33 uso(s) · features/facilities/components/BookingFormModal.css:253, features/facilities/components/BookingFormModal.css:328… · alias semántico (canon globals.css / convención de feature) */
++  --gst-severity-high: var(--color-rose-400); /* 30 uso(s) · features/guests/components/ConversionChemistry.css:94, features/guests/components/ConversionChemistry.css:314… · alias semántico (canon globals.css / convención de feature) */
++  --glass-bg-hover: color-mix(in srgb, var(--glass-bg) 60%, rgba(255, 255, 255, 0.04)); /* 29 uso(s) · features/ai-system/AISystemPage.css:91, features/ai-system/AISystemPage.css:266… · alias semántico (canon globals.css / convención de feature) */
++  --text-xs: 0.75rem; /* 24 uso(s) · features/facilities/components/BookingFormModal.css:304, features/facilities/components/ComfortDashboard.css:264… · alias semántico (canon globals.css / convención de feature) */
++  --glass-border-hover: color-mix(in srgb, var(--glass-border) 70%, rgba(255, 255, 255, 0.10)); /* 22 uso(s) · features/approvals/ApprovalQueue.css:157, features/dashboard/components/AnomalyFeed.css:33… · alias semántico (canon globals.css / convención de feature) */
++  --gst-severity-low: var(--color-emerald-400); /* 19 uso(s) · features/guests/components/ConversionChemistry.css:81, features/guests/components/ConversionChemistry.css:238… · alias semántico (canon globals.css / convención de feature) */
++  --space-4: 1rem; /* 18 uso(s) · features/communications/components/ScheduleComposer.tsx:485, features/facilities/components/BookingFormModal.css:18… · alias semántico (canon globals.css / convención de feature) */
++  --gst-severity-medium: var(--color-amber-400); /* 12 uso(s) · features/guests/components/ConversionChemistry.css:89, features/guests/components/ConversionChemistry.css:246… · alias semántico (canon globals.css / convención de feature) */
++  --text-lg: 1.125rem; /* 8 uso(s) · features/facilities/components/BookingFormModal.css:415, features/facilities/components/ComfortDashboard.css:255… · alias semántico (canon globals.css / convención de feature) */
++  --gst-temp-cold: var(--color-sky-400); /* 4 uso(s) · features/guests/components/GuestJourney.css:146, features/guests/components/GuestMemoryStarMap.css:166… · alias semántico (canon globals.css / convención de feature) */
++  --gst-temp-cool: var(--color-teal-400); /* 4 uso(s) · features/guests/components/GuestJourney.css:139, features/guests/components/GuestMemoryStarMap.css:161… · alias semántico (canon globals.css / convención de feature) */
++  --gst-temp-hot: var(--color-rose-400); /* 4 uso(s) · features/guests/components/GuestJourney.css:127, features/guests/components/GuestMemoryStarMap.css:151… · alias semántico (canon globals.css / convención de feature) */
++  --text-xl: 1.25rem; /* 4 uso(s) · features/facilities/components/BookingFormModal.css:245, features/facilities/components/ComfortDashboard.css:344… · alias semántico (canon globals.css / convención de feature) */
++  --gst-temp-warm: var(--color-amber-400); /* 3 uso(s) · features/guests/components/GuestJourney.css:133, features/guests/components/GuestMemoryStarMap.css:156… · alias semántico (canon globals.css / convención de feature) */
++  --gst-text-muted: var(--gst-pipeline-text-muted); /* 3 uso(s) · features/guests/GuestManagementDashboard.css:154, features/guests/GuestManagementDashboard.css:428… · alias semántico (canon globals.css / convención de feature) */
++  --radius-full: 9999px; /* 3 uso(s) · features/facilities/components/ComfortDashboard.css:964, features/facilities/components/FacilityIntelligenceStream.css:474… · alias semántico (canon globals.css / convención de feature) */
++  --gst-severity-critical: var(--color-rose-500); /* 2 uso(s) · features/guests/components/GuestConciergeVoice.css:93, features/guests/components/GuestPipelineRiver.css:103 · alias semántico (canon globals.css / convención de feature) */
++  --gst-temp-blazing: var(--color-red-400); /* 2 uso(s) · features/guests/components/GuestMemoryStarMap.css:146, features/guests/components/GuestMemoryStarMap.css:221 · alias semántico (canon globals.css / convención de feature) */
++  --gst-temp-frozen: var(--color-silver-300); /* 2 uso(s) · features/guests/components/GuestMemoryStarMap.css:171, features/guests/components/GuestMemoryStarMap.css:241 · alias semántico (canon globals.css / convención de feature) */
++  --text-base: 1rem; /* 2 uso(s) · features/facilities/components/FacilityIntelligenceStream.css:818, features/facilities/components/SpaceROICalculator.css:375 · alias semántico (canon globals.css / convención de feature) */
++  --gold: var(--color-gold-400); /* 1 uso(s) · styles/vi-token-bailout.css:38 · alias semántico (canon globals.css / convención de feature) */
++  --gst-text-primary: var(--gst-pipeline-text-primary); /* 1 uso(s) · features/guests/components/GuestConciergeVoice.css:22 · alias semántico (canon globals.css / convención de feature) */
++  --space-6: 1.5rem; /* 1 uso(s) · features/facilities/components/FacilityIntelligenceStream.css:941 · alias semántico (canon globals.css / convención de feature) */
++  --text-2xl: 1.5rem; /* 1 uso(s) · features/facilities/components/SpatialGraphView.css:443 · alias semántico (canon globals.css / convención de feature) */
++  --text-3xl: 1.875rem; /* 1 uso(s) · features/facilities/components/ComfortDashboard.css:767 · alias semántico (canon globals.css / convención de feature) */
+ 
+ }
+ 
+@@ -51,22 +88,34 @@
+    mismos valores, mismo resultado visual pase lo que pase en build. */
+ @layer theme {
+   :root {
+-    --color-emerald-300: oklch(84.5% 0.143 164.978); /* 13 uso(s) · features/cultural/components/EntertainmentPanel.tsx:389, features/cultural/config.ts:353… · default v4 */
+-    --color-violet-400: oklch(70.2% 0.183 293.541); /* 10 uso(s) · features/events/components/EventIntelligencePanel.tsx:300, features/events/components/VendorGrid.tsx:95… · default v4 */
+-    --color-amber-300: oklch(87.9% 0.169 91.605); /* 8 uso(s) · features/cultural/components/CulturalAdvisorBanner.tsx:346, features/cultural/components/CulturalCalendar.tsx:187… · default v4 */
+-    --color-teal-200: oklch(91% 0.096 180.426); /* 5 uso(s) · features/members/types.ts:244, features/members/types.ts:600… · default v4 */
+-    --color-red-400: oklch(70.4% 0.191 22.216); /* 4 uso(s) · features/age-group/components/AgeGroupHealthScore.tsx:53, features/age-group/components/AgingOutStrip.tsx:140… · default v4 */
+-    --color-blue-400: oklch(70.7% 0.165 254.624); /* 3 uso(s) · features/families/config.ts:1071, features/sports/types.ts:206… · default v4 */
+-    --color-sky-400: oklch(74.6% 0.16 232.661); /* 3 uso(s) · features/events/components/EventIntelligencePanel.tsx:302, features/events/components/VendorGrid.tsx:103… · default v4 */
+-    --color-orange-400: oklch(75% 0.183 55.934); /* 2 uso(s) · features/events/components/EventIntelligencePanel.tsx:301, features/facilities/components/ComfortDashboard.tsx:139 · default v4 */
++    --color-violet-400: oklch(70.2% 0.183 293.541); /* 44 uso(s) · features/events/components/EventIntelligencePanel.tsx:300, features/events/components/VendorGrid.tsx:95… · default v4 */
++    --color-emerald-300: oklch(84.5% 0.143 164.978); /* 18 uso(s) · features/cultural/components/EntertainmentPanel.tsx:390, features/cultural/config.ts:353… · default v4 */
++    --color-amber-300: oklch(87.9% 0.169 91.605); /* 13 uso(s) · features/cultural/components/CulturalAdvisorBanner.tsx:346, features/cultural/components/CulturalCalendar.tsx:188… · default v4 */
++    --color-teal-600: oklch(60% 0.118 184.704); /* 12 uso(s) · features/facilities/components/SpatialGraphView.tsx:57, features/facilities/components/BookingFormModal.css:105… · default v4 */
++    --color-red-400: oklch(70.4% 0.191 22.216); /* 9 uso(s) · features/age-group/components/AgeGroupHealthScore.tsx:53, features/age-group/components/AgingOutStrip.tsx:140… · default v4 */
++    --color-teal-200: oklch(91% 0.096 180.426); /* 8 uso(s) · features/members/types.ts:244, features/members/types.ts:600… · default v4 */
++    --color-teal-800: oklch(43.7% 0.078 188.216); /* 8 uso(s) · features/facilities/components/BookingFormModal.css:171, features/facilities/components/ComfortDashboard.css:206… · default v4 */
++    --color-blue-400: oklch(70.7% 0.165 254.624); /* 7 uso(s) · features/families/config.ts:1071, features/sports/types.ts:206… · default v4 */
++    --color-rose-800: oklch(45.5% 0.188 13.697); /* 7 uso(s) · features/facilities/components/BookingFormModal.css:179, features/facilities/components/ComfortDashboard.css:214… · default v4 */
++    --color-sky-400: oklch(74.6% 0.16 232.661); /* 7 uso(s) · features/events/components/EventIntelligencePanel.tsx:302, features/events/components/VendorGrid.tsx:103… · default v4 */
++    --color-amber-800: oklch(47.3% 0.137 46.201); /* 6 uso(s) · features/facilities/components/BookingFormModal.css:175, features/facilities/components/ComfortDashboard.css:210… · default v4 */
++    --color-purple-400: oklch(71.4% 0.203 305.504); /* 5 uso(s) · features/reports/DecisionTimelineEntry.tsx:122, features/facilities/FacilityDetail.css:120… · default v4 */
++    --color-rose-700: oklch(51.4% 0.222 16.935); /* 5 uso(s) · features/facilities/components/BookingFormModal.css:164, features/facilities/components/BookingFormModal.css:685… · default v4 */
++    --color-amber-700: oklch(55.5% 0.163 48.998); /* 3 uso(s) · features/facilities/components/BookingFormModal.css:159, features/facilities/components/BookingFormModal.css:633… · default v4 */
++    --color-rose-600: oklch(58.6% 0.253 17.585); /* 3 uso(s) · features/facilities/components/FacilityBookingPanel.css:359, features/facilities/components/FacilityIntelligenceStream.css:492… · default v4 */
++    --color-teal-700: oklch(51.1% 0.096 186.391); /* 3 uso(s) · features/facilities/components/BookingFormModal.css:570, features/facilities/components/FacilityIntelligenceStream.css:247… · default v4 */
++    --color-amber-600: oklch(66.6% 0.179 58.318); /* 2 uso(s) · features/facilities/components/FacilityIntelligenceStream.css:498, features/facilities/components/WhatIfPlannerPanel.css:431 · default v4 */
++    --color-orange-400: oklch(75% 0.183 55.934); /* 2 uso(s) · features/events/components/EventIntelligencePanel.tsx:301, features/facilities/components/ComfortDashboard.tsx:140 · default v4 */
++    --color-white: #fff; /* 2 uso(s) · features/facilities/FacilityDetail.css:949, features/facilities/components/SpatialStoryView.css:460 · default v4 */
++    --color-amber-200: oklch(92.4% 0.12 95.746); /* 1 uso(s) · features/engagement/components/EngagementAmbientCanvas.css:130 · default v4 */
+     --color-cyan-500: oklch(71.5% 0.143 215.221); /* 1 uso(s) · features/facilities/components/FacilityAmbientCanvas.tsx:48 · default v4 */
+     --color-indigo-400: oklch(67.3% 0.182 276.935); /* 1 uso(s) · features/events/components/EventIntelligencePanel.tsx:307 · default v4 */
+     --color-orange-500: oklch(70.5% 0.213 47.604); /* 1 uso(s) · features/facilities/components/FacilityAmbientCanvas.tsx:53 · default v4 */
+     --color-pink-400: oklch(71.8% 0.202 349.761); /* 1 uso(s) · features/events/components/EventIntelligencePanel.tsx:306 · default v4 */
+-    --color-purple-400: oklch(71.4% 0.203 305.504); /* 1 uso(s) · features/reports/DecisionTimelineEntry.tsx:122 · default v4 */
+     --color-red-600: oklch(57.7% 0.245 27.325); /* 1 uso(s) · features/facilities/components/FacilityAmbientCanvas.tsx:58 · default v4 */
++    --color-rose-200: oklch(89.2% 0.058 10.001); /* 1 uso(s) · features/engagement/components/EngagementAmbientCanvas.css:133 · default v4 */
+     --color-slate-400: oklch(70.4% 0.04 256.788); /* 1 uso(s) · features/families/config.ts:1072 · default v4 */
+-    --color-teal-600: oklch(60% 0.118 184.704); /* 1 uso(s) · features/facilities/components/SpatialGraphView.tsx:56 · default v4 */
++    --color-teal-900: oklch(38.6% 0.063 188.416); /* 1 uso(s) · features/facilities/components/BookingFormModal.css:431 · default v4 */
+     --color-yellow-400: oklch(85.2% 0.199 91.936); /* 1 uso(s) · features/families/config.ts:1073 · default v4 */
+   }
+ }
+diff --git a/club-platform-castillo_country_club/frontend/tools/__tests__/verify-integration.check3.test.ts b/club-platform-castillo_country_club/frontend/tools/__tests__/verify-integration.check3.test.ts
+new file mode 100644
+index 0000000..c5939e6
+--- /dev/null
++++ b/club-platform-castillo_country_club/frontend/tools/__tests__/verify-integration.check3.test.ts
+@@ -0,0 +1,174 @@
++/**
++ * VI check-3 detector regression suite (B6 · VI-16/VI-17).
++ *
++ * The detector stopped flagging noise so the REAL debt became visible:
++ *   - 27 migration comments ("// [x] text-[var(--color-*)] → CSS") — masked
++ *   - 4 template-literal prefixes var(--gca-${…}) — family-verified, wired
++ *   - BEM fragments ("--approval" in borderClass) — class suffix, not token
++ *   - style-object keys / setProperty sites — WRITES, definitions not reads
++ *   - quoted prefix fragments toContain("var(--color-") — assertion noise
++ *   - NEW: CSS-side var() reads against never-defined no-fallback tokens
++ *     (the 49-token/713-use debt the check had never looked at)
++ *
++ * Import gate: VI14_NO_MAIN=1 (the B4 convention) keeps main() from
++ * running while importing as a library.
++ */
++import { describe, expect, it } from "vitest";
++
++process.env.VI14_NO_MAIN = "1";
++// Direct relative path to the script — tools/ compiles under
++// tsconfig.node.json (allowImportingTsExtensions: true, same as
++// architecture-guardian.ts), and vitest transforms it on the fly.
++import { stripLine, collectJsWrittenTokens } from "../../../scripts/verify-integration.ts";
++
++describe("stripLine (VI-16 comment masker)", () => {
++  it("masks line comments, keeps code before them", () => {
++    const st = { inBlock: false };
++    expect(stripLine("const a = 1; // var(--color-x)", st)).toBe("const a = 1; ");
++    expect(st.inBlock).toBe(false);
++  });
++
++  it("masks full-line comments and block bodies", () => {
++    const st = { inBlock: false };
++    // masked output may keep leading indentation (the detector's
++    // `if (!code) continue` treats whitespace-only as masked anyway);
++    // what matters is that NO token text survives.
++    expect(stripLine("    // [x] font-[family-name:var(--font-*)] → CSS", st).trim()).toBe("");
++    expect(stripLine("/* block start", st)).toBe("");
++    expect(st.inBlock).toBe(true);
++    expect(stripLine(" * [x] text-[var(--color-pearl)] → var(--color-silver-100)", st)).toBe("");
++    expect(stripLine(" */", st)).toBe("");
++    expect(st.inBlock).toBe(false);
++  });
++
++  it("resumes code after a same-line block comment closes", () => {
++    const st = { inBlock: false };
++    expect(stripLine("const b = 2; /* c */ const d = 3;", st)).toBe("const b = 2;  const d = 3;");
++  });
++
++  it("keeps string literals intact (refs inside them stay visible)", () => {
++    const st = { inBlock: false };
++    expect(stripLine('  borderClass: "--approval",', st)).toBe('  borderClass: "--approval",');
++    expect(stripLine('  expect(t.color).toContain("var(--color-");', st)).toBe(
++      '  expect(t.color).toContain("var(--color-");',
++    );
++  });
++
++  it("normalizes CRLF without changing masking", () => {
++    const st = { inBlock: false };
++    expect(stripLine("const a = 1;\r", st)).toBe("const a = 1;");
++  });
++
++  it("does not treat // inside a string as a comment (strings survive wholesale)", () => {
++    const st = { inBlock: false };
++    // url("data:image/svg+xml,...") style payloads never contain // here,
++    // but if they did the string guard skips them instead of truncating.
++    expect(stripLine('const u = "a//b"; const v = 1;', st)).toBe('const u = "a//b"; const v = 1;');
++  });
++});
++
++describe("collectJsWrittenTokens (VI-17 definition sites)", () => {
++  const mk = (files: Record<string, string>) => {
++    const dir = `/tmp/vi16-${Math.random().toString(36).slice(2)}`;
++    for (const [name, content] of Object.entries(files)) {
++      const p = `${dir}/${name}`;
++      require("node:fs").mkdirSync(require("node:path").dirname(p), { recursive: true });
++      require("node:fs").writeFileSync(p, content);
++    }
++    return dir;
++  };
++
++  it("collects style-object keys and setProperty targets, ignores reads and comments", () => {
++    const dir = mk({
++      "comp.tsx": [
++        '// comment: "--ghost-key" should not count',
++        'style={{ "--stagger-i": i } as CSSProperties}',
++        'container.style.setProperty("--dtabs-ix", `${x}px`);',
++        'const color = "var(--color-silver-400)"; // read, not a write',
++        'borderClass: "--approval",',
++      ].join("\n"),
++    });
++    const written = collectJsWrittenTokens([`${dir}/comp.tsx`], []);
++    expect(written.has("--stagger-i")).toBe(true);
++    expect(written.has("--dtabs-ix")).toBe(true);
++    expect(written.has("--ghost-key")).toBe(false);
++    expect(written.has("--color-silver-400")).toBe(false); // read
++    expect(written.has("--approval")).toBe(false); // BEM fragment
++  });
++
++  it("collects @property declarations from CSS", () => {
++    const dir = mk({
++      "s.css": "@property --spin-dur { syntax: '<length>'; inherits: false; }\n.g { animation: var(--spin-dur); }",
++    });
++    const written = collectJsWrittenTokens([], [`${dir}/s.css`]);
++    expect(written.has("--spin-dur")).toBe(true);
++  });
++});
++
++describe("detector contract (full run over a synthetic project)", () => {
++  it("reports CSS-side never-defined no-fallback tokens and stays silent for wired ones", () => {
++    // Build a minimal frontend/src with every shape the detector must
++    // distinguish, run the CLI with --json, assert the exact findings.
++    const fs = require("node:fs");
++    const path = require("node:path");
++    const root = `/tmp/vi16-e2e-${Math.random().toString(36).slice(2)}`;
++    const src = path.join(root, "frontend", "src");
++    fs.mkdirSync(src, { recursive: true });
++
++    fs.writeFileSync(
++      path.join(src, "tokens.css"),
++      [
++        ":root {",
++        "  --color-teal-400: #2dd4bf;",
++        "  --gca-teal: #2dd4bf;",
++        "}",
++        ".uses-phantom { color: var(--never-defined); }",
++        ".uses-fallback { color: var(--never-defined, #000); }",
++        ".uses-defined { color: var(--color-teal-400); }",
++      ].join("\n"),
++    );
++    fs.writeFileSync(
++      path.join(src, "widget.tsx"),
++      [
++        "// [x] text-[ var(--color-*) ] → CSS color tokens (comment noise)",
++        "const style = { color: 'var(--color-teal-400)' };",
++        "const dyn = `var(--gca-${channel})`;", // template-literal prefix
++        "const cls = { borderClass: '--approval' };", // BEM fragment
++        "style={{ '--stagger-i': 1 } as React.CSSProperties}", // JS write
++        "expect(t.color).toContain('var(--color-');", // assertion fragment
++      ].join("\n"),
++    );
++    fs.writeFileSync(path.join(src, "styles.css"), ":root { --stagger-i: 0; }\n.s { animation: var(--stagger-i); }");
++
++    const { execSync } = require("node:child_process");
++    // Run against the REAL repo's verifier (this file's repo root), with the
++    // synthetic project passed via --root. The script lives at
++    // club-platform-castillo_country_club/scripts/, two levels up from
++    // frontend/tools/__tests__ (→ tools → frontend → club root).
++    // exit 2 = warnings found — expected here (the synthetic project HAS a
++    // real CSS phantom). execSync throws on non-zero unless we opt out.
++    const repoRoot = path.resolve(__dirname, "../../..");
++    let out = "";
++    try {
++      out = execSync(
++        `npx tsx "${path.join(repoRoot, "scripts", "verify-integration.ts")}" --json --root "${root}" --check 3`,
++        { cwd: repoRoot, encoding: "utf8", stdio: "pipe", env: { ...process.env, VI14_NO_MAIN: "0" } } as object,
++      );
++    } catch (err) {
++      // exit 2 (warnings only) still prints the full --json report to stdout
++      const e = err as { stdout?: string; status?: number };
++      if (e.status !== 2) throw err;
++      out = e.stdout ?? "";
++    }
++    const report = JSON.parse(out);
++    const c3 = report.checks.find((c: { id: string }) => c.id === "phantom-tokens");
++    const msgs = c3.findings.map((f: { message: string }) => f.message);
++
++    // The ONLY warning on the TS side is gone (comment masked, family wired,
++    // fragments excluded) — and the CSS side surfaces its true phantom:
++    expect(msgs.some((m: string) => m.includes("never-defined"))).toBe(true);
++    expect(msgs.some((m: string) => m.includes("--color-teal-400 is not defined"))).toBe(false);
++    expect(msgs.some((m: string) => m.includes("--approval"))).toBe(false);
++    expect(c3.totals?.warnings ?? report.totals.warnings).toBeGreaterThanOrEqual(1);
++  });
++});
+diff --git a/club-platform-castillo_country_club/frontend/vite.config.ts b/club-platform-castillo_country_club/frontend/vite.config.ts
+index 14167a1..c049c4a 100644
+--- a/club-platform-castillo_country_club/frontend/vite.config.ts
++++ b/club-platform-castillo_country_club/frontend/vite.config.ts
+@@ -133,7 +133,7 @@ export default defineConfig(({ mode }) => {
+       // desde "vitest" (globals: false) — estilo de la casa: nada implícito.
+       environment: "happy-dom",
+       globals: false,
+-      include: ["src/**/*.{test,spec}.{ts,tsx}"],
++      include: ["src/**/*.{test,spec}.{ts,tsx}", "tools/__tests__/**/*.{test,spec}.{ts,tsx}"],
+       restoreMocks: true,
+     },
+   };
+diff --git a/club-platform-castillo_country_club/scripts/p2c1_tokens.ts b/club-platform-castillo_country_club/scripts/p2c1_tokens.ts
+index b6cf6cc..48790de 100644
+--- a/club-platform-castillo_country_club/scripts/p2c1_tokens.ts
++++ b/club-platform-castillo_country_club/scripts/p2c1_tokens.ts
+@@ -89,7 +89,24 @@ const bailoutExisting = new Map<string, string>(); // tokens definidos por una e
+ const scanCss = cssFiles.filter((f) => path.resolve(f) !== path.resolve(OUT_CSS));
+ for (const f of scanCss) {
+   const txt = fs.readFileSync(f, "utf8");
+-  for (const m of txt.matchAll(/--[\w-]+(?=\s*:)/g)) defined.add(m[0]);
++  // B6: declaraciones SOLO dentro de bloques { … } — el regex anywhere
++  // confundía ".ui-badge--gold:hover" (selector BEM) con una definición
++  // de --gold y la cadena rota var(--gold) quedaba invisible para el VI.
++  const blockState = { inBlock: false };
++  let braceDepth = 0;
++  for (const rawLine of txt.split("\n")) {
++    const line = stripLine(rawLine.replace(/\r$/, ""), blockState);
++    if (!line) continue;
++    for (let i = 0; i < line.length; i++) {
++      if (line[i] === "{") braceDepth++;
++      else if (line[i] === "}") braceDepth = Math.max(0, braceDepth - 1);
++    }
++    const braceIdx = line.indexOf("{");
++    const declPart = braceIdx >= 0 ? line.slice(braceIdx + 1) : line;
++    const inBlockNow = braceIdx >= 0 || braceDepth > 0;
++    if (!inBlockNow) continue;
++    for (const m of declPart.matchAll(/--[\w-]+(?=\s*:)/g)) defined.add(m[0]);
++  }
+ }
+ if (fs.existsSync(OUT_CSS)) {
+   for (const line of fs.readFileSync(OUT_CSS, "utf8").split("\n")) {
+@@ -202,6 +219,59 @@ for (const f of tsFiles) {
+   });
+ }
+ 
++// B6 · VI-17: lado CSS — el generador solo miraba TS/TSX, pero VI v3.3.0
++// también flaggea var() reads en CSS contra tokens nunca definidos y sin
++// fallback. Mismo registro de refs (misma clasificación KEEP/ALIAS/
++// DERIVED/…): el bailout sigue siendo la única capa transitoria.
++// Reads CON fallback se auto-curan (para eso existe el fallback) → no se
++// emiten: re-definirlos duplicaría una decisión que el autor ya tomó.
++// @property declara un token real → ya está en `defined` vía el scan.
++// Los tokens JS-written (style-object keys / setProperty) son wiring
++// runtime legítimo: VI v3.3.0 los excluye de sus warnings y acá igual.
++const jsWritten = new Set<string>();
++for (const f of tsFiles) {
++  const lines = fs.readFileSync(f, "utf8").split("\n");
++  const blockState = { inBlock: false };
++  lines.forEach((raw) => {
++    const line = stripLine(raw.replace(/\r$/, ""), blockState);
++    for (const m of line.matchAll(/["'`](--[\w-]+)["'`]/g)) {
++      const after = line.slice((m.index ?? 0) + m[0].length);
++      const before = line.slice(0, Math.max(0, m.index ?? 0));
++      if (/^\s*:/.test(after) || /\.setProperty\(\s*$/.test(before.trimEnd())) {
++        jsWritten.add(m[1] as string);
++      }
++    }
++  });
++}
++let cssVarRefs = 0;
++let cssFbRefs = 0;
++// B6: el propio bailout también se escanea para READS — es un CSS vivo:
++// un var(--gold) dentro de él es deuda exactamente igual que en cualquier
++// otro archivo (la cadena rota --color-gold: var(--gold) vivía ahí, invisible
++// porque el generador lo excluía de scanCss al calcular DEFINICIONES).
++// Las definiciones siguen sin contándose (el bailout se regenera completo).
++const bailoutReadScan = fs.existsSync(OUT_CSS) ? [OUT_CSS] : [];
++for (const f of [...scanCss, ...bailoutReadScan]) {
++  const lines = fs.readFileSync(f, "utf8").split("\n");
++  lines.forEach((raw, i) => {
++    // CSS no tiene template literals ni strings-con-código: los data-URLs
++    // de este repo usan %23 (no '#'), así que un escaneo lineal directo es
++    // suficiente (y los comentarios /* */ no contienen var() de deuda).
++    const line = raw.replace(/\r$/, "");
++    for (const m of line.matchAll(VAR_PLAIN_RE)) {
++      cssVarRefs++;
++      const after = line.slice((m.index ?? 0) + m[0].length);
++      if (/^\s*,/.test(after)) {
++        cssFbRefs++;
++        continue; // con fallback → auto-curativo, no deuda
++      }
++      const tok = m[1] as string;
++      if (jsWritten.has(tok)) continue; // wiring JS legítimo
++      refs.push({ tok, file: rel(f), line: i + 1 }); // refCount se arma abajo, junto al resto
++    }
++  });
++}
++
+ // ── clasificación ─────────────────────────────────────────────────────
+ type Policy = "KEEP" | "FALLBACK" | "ALIAS" | "DERIVED" | "ASSUMED" | "DYNAMIC" | "THEME" | "NOISE";
+ interface Phantom {
+@@ -281,6 +351,71 @@ function classify(tok: string): Phantom {
+     };
+   }
+ 
++  // B6 · ALIAS-SEMÁNTICO (lado CSS): tokens no tipados cuya intención está
++  // documentada por el canon de globals.css. Evidencia: --color-surface se
++  // consume como color-mix(..., var(--color-surface) 30%, transparent) en
++  // FacilityDetail.css:37 — es la base translúcida de paneles; la familia
++  // --color-surface-N está en globals (§ superficie). Sin esta regla caerían
++  // en ASSUMED #94a3b8 (un gris opaco que rompería 20 archivos de Facilities).
++  // ANTES de KEEP: una ejecución --write previa del propio B6 sembró
++  // ASSUMEDs neutros que no son decisiones de diseño — no se congelan.
++  const SEMANTIC_ALIASES: Record<string, string> = {
++    // bases de superficie → familia canon de globals.css
++    "--color-surface": "var(--color-surface-1)",
++    "--color-border-default": "var(--color-border)",
++    "--color-white": "rgba(255, 255, 255, 0.92)",
++    // familia glass (globals [VERIFIED] --glass-bg/--glass-border)
++    "--glass-bg-hover": "color-mix(in srgb, var(--glass-bg) 60%, rgba(255, 255, 255, 0.04))",
++    "--glass-border-hover": "color-mix(in srgb, var(--glass-border) 70%, rgba(255, 255, 255, 0.10))",
++    // escala tipográfica/espaciado (globals define radius/space implícitos
++    // por convención Tailwind: --text-sm/--text-xs/--space-N)
++    "--text-sm": "0.875rem",
++    "--text-xs": "0.75rem",
++    "--text-base": "1rem",
++    "--text-lg": "1.125rem",
++    "--text-xl": "1.25rem",
++    "--text-2xl": "1.5rem",
++    "--text-3xl": "1.875rem",
++    "--space-1": "0.25rem",
++    "--space-2": "0.5rem",
++    "--space-3": "0.75rem",
++    "--space-4": "1rem",
++    "--space-6": "1.5rem",
++    "--radius-full": "9999px",
++    // familia gst (guests): la convención de la feature define --gst-*
++    // en ConversionPipeline.css — el acento es el dorado del club
++    "--gst-accent": "var(--color-gold-400)",
++    // --gold: cadena rota del bailout viejo (--color-gold: var(--gold)
++    // apuntaba a un token que nunca existió). El dorado canónico es
++    // --color-gold-400 [VERIFIED] en globals.css: cierra la cadena y
++    // Placeholder.tsx (bg-[var(--color-gold)]/10) recupera el color real.
++    "--gold": "var(--color-gold-400)",
++    "--gst-text-primary": "var(--gst-pipeline-text-primary)",
++    "--gst-text-muted": "var(--gst-pipeline-text-muted)",
++    "--gst-severity-high": "var(--color-rose-400)",
++    "--gst-severity-medium": "var(--color-amber-400)",
++    "--gst-severity-low": "var(--color-emerald-400)",
++    "--gst-severity-critical": "var(--color-rose-500)",
++    "--gst-temp-hot": "var(--color-rose-400)",
++    "--gst-temp-warm": "var(--color-amber-400)",
++    "--gst-temp-cool": "var(--color-teal-400)",
++    "--gst-temp-cold": "var(--color-sky-400)",
++    "--gst-temp-frozen": "var(--color-silver-300)",
++    "--gst-temp-blazing": "var(--color-red-400)",
++    // mapa de bienestar: nivel → altura del pin (runtime wiring documentado)
++    "--wfm-level": "3",
++  };
++  if (SEMANTIC_ALIASES[tok] !== undefined) {
++    return {
++      tok,
++      policy: "ALIAS",
++      value: SEMANTIC_ALIASES[tok] as string,
++      uses,
++      files,
++      note: "alias semántico (canon globals.css / convención de feature)",
++    };
++  }
++
+   // KEEP: ya definido por una ejecución previa — preservar el valor (p.ej. revisado a mano)
+   if (bailoutExisting.has(tok)) {
+     return {
+diff --git a/club-platform-castillo_country_club/scripts/verify-integration.ts b/club-platform-castillo_country_club/scripts/verify-integration.ts
+index 31ba258..f578133 100644
+--- a/club-platform-castillo_country_club/scripts/verify-integration.ts
++++ b/club-platform-castillo_country_club/scripts/verify-integration.ts
+@@ -79,6 +79,27 @@
+  *          shapes again, check 4 is EOL-insensitive again. Version = 3.2.0
+  *          (VI-14 v2 + VI-12 — the 3.2.0 the .bak anticipated). Regression
+  *          documented in MASTER_CHECKPOINT §0.3 (#62).
++ *   VI-16  (B6) check 3 flagged noise, not debt: 27 of its 32 warnings were
++ *          migration comments ("// [x] text-[var(--color-*)] → CSS") and 4
++ *          were BEM modifier fragments ("--approval" in a *Class field,
++ *          concatenated into .glass-notification-item--approval — the class
++ *          EXISTS). Fix: shared stripLine masker (line + block comments,
++ *          CRLF, string-literal aware), template-literal prefixes verified
++ *          as families (var(--gca-${…}) → 14 concrete tokens — wired),
++ *          JS-write sites (style-object keys / setProperty) excluded as
++ *          definitions, quoted prefix fragments (toContain("var(--color-"))
++ *          excluded as assertion noise. TS side: 32w+6i → 0. Regression
++ *          suite: src/tools/__tests__/verify-integration.check3.test.ts.
++ *   VI-17  (B6) check 3 never looked at the CSS side — where the real debt
++ *          lived: 49 tokens used in var() with NO fallback and NO definition
++ *          anywhere (713 uses) silently resolve to `unset` at runtime
++ *          (--color-surface ×154, --space-2 ×70, --gst-accent ×53 …).
++ *          Now: var() reads in CSS against never-defined tokens with no
++ *          fallback are warned (capped at 20 per run, full list in --json);
++ *          reads WITH fallbacks are self-healing and stay silent; tokens
++ *          written from JS (style-object keys, setProperty, @property) are
++ *          wired by construction. ScanContext gains jsWrittenTokens.
++ *          Version = 3.3.0.
+  */
+ 
+ import * as fs from "node:fs";
+@@ -130,6 +151,12 @@ interface ScanContext {
+   definedTokens: Set<string>;
+   tokenSource: "css" | "legacy";
+   compatAliases: Map<string, string>; // legacy "server.tool" -> canonical "server.tool" (registry.py)
++  /** VI-17: custom properties WRITTEN from TS/TSX — style-object keys,
++   * setProperty() targets, @property declarations. A var(--x) read in CSS
++   * with a fallback whose token is never defined anywhere still resolves
++   * (the fallback), so only no-fallback reads against never-defined tokens
++   * are true runtime defects. */
++  jsWrittenTokens: Set<string>;
+ }
+ 
+ interface Totals {
+@@ -149,7 +176,7 @@ interface CliOptions {
+ 
+ class UsageError extends Error {}
+ 
+-const TOOL_VERSION = "3.2.0";
++const TOOL_VERSION = "3.3.0";
+ const MAX_DISPLAYED_FINDINGS = 40;
+ const SNIPPET_MAX = 120;
+ 
+@@ -189,9 +216,71 @@ const MCP_DATA_PAIR_RE =
+   /\bserver:\s*["']([A-Za-z_][\w-]*)["']\s*,\s*\n\s*tool:\s*["']([A-Za-z_][\w-]*)["']/g;
+ const VAR_USE_RE = /var\(\s*(--[\w-]+)/g;
+ const BARE_TOKEN_RE = /["'`](--[\w-]+)["'`]/g;
++// VI-16: what follows a var(--x) match — used to detect template-literal
++// prefixes (var(--gca-${…}) resolves to REAL tokens at runtime, the literal
++// "--gca-" itself is not one). Also detects degenerate "--x-" fragments in
++// quoted strings (e.g. borderClass: "--approval" concatenated by the caller
++// into a BEM modifier — not a standalone token reference).
+ 
+ // ═══════════════════════════════════════════════════ helpers ═════════════
+ 
++/**
++ * VI-16: one line of source with comments blanked out ("no code here"),
++ * CRLF normalized. Tracks /** ── *\/ block state ACROSS lines via the
++ * caller-held `blockState` object — the same convention p2c1_tokens.ts
++ * already uses. Lines inside a block comment return "" (still counted for
++ * line numbers). Not a tokenizer: it assumes no regex-literal in src
++ * contains quote characters (verified over frontend/src: none do) and no
++ * // appears inside a string (url(// forms are %-encoded in this codebase).
++ */
++function stripLine(rawLine: string, blockState: { inBlock: boolean }): string {
++  let s = rawLine.replace(/\r$/, "");
++  if (blockState.inBlock) {
++    const end = s.indexOf("*/");
++    if (end === -1) return "";
++    blockState.inBlock = false;
++    s = s.slice(end + 2);
++  }
++  let out = "";
++  let i = 0;
++  while (i < s.length) {
++    const c = s[i]!;
++    // single-line comment: rest of line is gone
++    if (c === "/" && s[i + 1] === "/") break;
++    // block comment opens: skip to close (may span lines)
++    if (c === "/" && s[i + 1] === "*") {
++      const end = s.indexOf("*/", i + 2);
++      if (end === -1) {
++        blockState.inBlock = true;
++        break;
++      }
++      i = end + 2;
++      continue;
++    }
++    // string literals survive (var(--x) inside them is still a live ref),
++    // but a "//" or "/*" INSIDE a quoted string would corrupt the masker.
++    // Guard: skip strings wholesale and re-emit them — they are code.
++    if (c === '"' || c === "'" || c === "`") {
++      const quote = c;
++      let j = i + 1;
++      while (j < s.length) {
++        if (s[j] === "\\") {
++          j += 2;
++          continue;
++        }
++        if (s[j] === quote) break;
++        j++;
++      }
++      out += s.slice(i, Math.min(j + 1, s.length));
++      i = Math.min(j + 1, s.length);
++      continue;
++    }
++    out += c;
++    i++;
++  }
++  return out;
++}
++
+ function read(filePath: string): string | null {
+   try {
+     return fs.readFileSync(filePath, "utf-8");
+@@ -771,27 +860,93 @@ function vi14ClassifyRef(
+ }
+ 
+ export { extractBackendToolNames, extractBackendCompatAliases, vi14ClassifyRef, vi14RefCandidates };
+-
+-/** Custom properties defined at declaration position (line start). */
++// VI-16/17 (B6): exported for the regression suite under
++// frontend/src/tools/__tests__/ — the stripLine masker and the CSS-side
++// collector are the two pieces the new tests pin down.
++export { stripLine, collectJsWrittenTokens };
++
++/** Custom properties defined at declaration position — VI-17: inside a
++ *  declaration block only. Custom properties are legally declared at ANY
++ *  indentation inside a rule (".glass-wafm[data-fitness-level='advanced']
++ *  { --wfm-level: … }"), which never sits at line start. But "--x:" shapes
++ *  also occur inside SELECTORS (".ui-badge--gold:hover") — those are class
++ *  names, not declarations. Distinguishing signal: a declaration always
++ *  follows a `{` on the same logical line-chain; we track brace depth and
++ *  only match tokens followed by ":" while depth > 0. Comments are masked
++ *  first so header prose cannot fake a definition. */
+ function extractDefinedTokens(cssFiles: string[]): Set<string> {
+   const tokens = new Set<string>();
+-  const DECL_RE = /^[ \t]*(--[\w-]+)[ \t]*:/;
+   for (const file of cssFiles) {
+     const content = read(file);
+     if (!content) continue;
++    const blockState = { inBlock: false };
++    let braceDepth = 0;
+     for (const rawLine of content.split("\n")) {
+-      const m = rawLine.match(DECL_RE);
+-      if (m) tokens.add(m[1]!);
++      const code = stripLine(rawLine, blockState);
++      if (!code) continue;
++      // declarations live inside { … }; selectors and @-headers live outside.
++      // Update depth from the masked line (braces in comments don't count).
++      for (let i = 0; i < code.length; i++) {
++        if (code[i] === "{") braceDepth++;
++        else if (code[i] === "}") braceDepth = Math.max(0, braceDepth - 1);
++      }
++      // the token: colon pair AFTER an opening brace on the same line wins:
++      // ".x--gold:hover { --gold: 1 }" → the pair after "{" is the declaration.
++      const braceIdx = code.indexOf("{");
++      const declPart = braceIdx >= 0 ? code.slice(braceIdx + 1) : code;
++      const inBlockNow = braceIdx >= 0 || braceDepth > 0;
++      if (!inBlockNow) continue;
++      for (const m of declPart.matchAll(/--[\w-]+(?=\s*:)/g)) tokens.add(m[0]!);
+     }
+   }
+   return tokens;
+ }
+ 
++/**
++ * VI-17: custom properties WRITTEN from TS/TSX or declared @property in CSS.
++ * These are definition sites, not reads — a CSS `var(--x, fallback)` whose
++ * token is JS-written is fully wired even though no stylesheet ever
++ * declares it (the runtime wiring is the whole point).
++ */
++function collectJsWrittenTokens(tsFiles: string[], cssFiles: string[]): Set<string> {
++  const written = new Set<string>();
++  // TS side: style-object keys ("--x": …) and setProperty("--x", …)
++  for (const file of tsFiles) {
++    const content = read(file);
++    if (!content) continue;
++    const lines = content.split("\n");
++    const blockState = { inBlock: false };
++    for (const rawLine of lines) {
++      const code = stripLine(rawLine, blockState);
++      if (!code) continue;
++      for (const m of code.matchAll(BARE_TOKEN_RE)) {
++        const afterTok = code.slice((m.index ?? 0) + m[0].length);
++        const beforeTok = code.slice(0, Math.max(0, m.index ?? 0));
++        if (/^\s*:/.test(afterTok) || /\.setProperty\(\s*$/.test(beforeTok.trimEnd())) {
++          written.add(m[1]!);
++        }
++      }
++    }
++  }
++  // CSS side: @property declarations
++  for (const file of cssFiles) {
++    const content = read(file);
++    if (!content) continue;
++    for (const m of content.matchAll(/@property\s+(--[\w-]+)/g)) written.add(m[1]!);
++  }
++  return written;
++}
++
+ function buildContext(root: string): ScanContext {
+   const frontendSrc = path.join(root, "frontend", "src");
+   const backendSrc = path.join(root, "backend", "src", "club_mcp");
+ 
+-  const tsFiles = walk(frontendSrc, [".ts", ".tsx"]).filter((f) => !f.endsWith(".d.ts"));
++  // VI-17: test fixtures are deliberately-phantom by construction (the
++  // check-3 regression suite quotes undefined tokens as its own fixtures).
++  // Same exclusion the raw-button check already applies to *.test.tsx.
++  const tsFiles = walk(frontendSrc, [".ts", ".tsx"]).filter(
++    (f) => !f.endsWith(".d.ts") && !/\.(test|spec)\.[tj]sx?$/.test(f),
++  );
+   const cssFiles = walk(frontendSrc, [".css"]);
+   const backendScanned = isDir(backendSrc);
+   const pyFiles = backendScanned
+@@ -812,6 +967,9 @@ function buildContext(root: string): ScanContext {
+ 
+   const definedTokens = extractDefinedTokens(cssFiles);
+   const tokenSource: "css" | "legacy" = definedTokens.size > 0 ? "css" : "legacy";
++  // VI-17: tokens written from JS (style-object keys / setProperty) or via
++  // @property — they make CSS var() reads with fallbacks legitimate.
++  const jsWrittenTokens = collectJsWrittenTokens(tsFiles, cssFiles);
+ 
+   return {
+     root,
+@@ -829,6 +987,7 @@ function buildContext(root: string): ScanContext {
+     backendScanned,
+     definedTokens,
+     tokenSource,
++    jsWrittenTokens,
+     compatAliases,
+   };
+ }
+@@ -1085,6 +1244,8 @@ function checkPhantomTokens(ctx: ScanContext): CheckOutcome {
+   const used = new Set<string>();
+   const mentioned = new Set<string>();
+   let varRefs = 0;
++  let dynamicRefs = 0; // VI-16: var(--x-${…}) template prefixes — resolve at runtime
++  let fragmentRefs = 0; // VI-16: "--approval"-style fragments concatenated by callers
+ 
+   if (ctx.tokenSource === "legacy") {
+     notes.push("No CSS custom properties found under frontend/src — using the frozen v2 phantom-token list (8 tokens).");
+@@ -1093,9 +1254,13 @@ function checkPhantomTokens(ctx: ScanContext): CheckOutcome {
+       const content = read(file);
+       if (!content) continue;
+       const lines = content.split("\n");
++      const blockState = { inBlock: false };
+       for (let i = 0; i < lines.length; i++) {
++        // VI-16: legacy list scanned over masked code only (was raw lines)
++        const code = stripLine(lines[i]!, blockState);
++        if (!code) continue;
+         for (const token of LEGACY_PHANTOM_TOKENS) {
+-          if (lines[i]!.includes(token)) {
++          if (code.includes(token)) {
+             findings.push({
+               file: relPath,
+               line: i + 1,
+@@ -1123,42 +1288,188 @@ function checkPhantomTokens(ctx: ScanContext): CheckOutcome {
+     const relPath = relFrom(ctx.frontendSrc, file);
+     const content = read(file);
+     if (!content) continue;
+-    const offsets = lineIndex(content);
+     const lines = content.split("\n");
++    const blockState = { inBlock: false };
+ 
+     // Local inline definitions ("--x": value) count as defined for this file.
+     const locallyDefined = new Set<string>();
+-    for (const m of content.matchAll(BARE_TOKEN_RE)) {
+-      if (/^\s*:/.test(content.slice((m.index ?? 0) + m[0].length))) locallyDefined.add(m[1]!);
++    for (const raw of lines) {
++      const m = raw.replace(/\r$/, "").match(/(--[\w-]+)\s*:/);
++      if (m && /^\s*:/.test(raw.slice(raw.indexOf(m[1]!) + m[1]!.length))) locallyDefined.add(m[1]!);
+     }
+ 
+-    for (const m of content.matchAll(VAR_USE_RE)) {
+-      varRefs++;
+-      used.add(m[1]!);
+-      if (ctx.definedTokens.has(m[1]!)) continue;
+-      const line = lineAt(offsets, m.index ?? 0);
+-      findings.push({
+-        file: relPath,
+-        line,
+-        message: `var(${m[1]}) is not defined in any CSS under src/ — resolves to nothing at runtime`,
+-        snippet: snippetOf(lines[line - 1] ?? ""),
+-        severity: "warning",
+-      });
++    for (let i = 0; i < lines.length; i++) {
++      const code = stripLine(lines[i]!, blockState);
++      if (!code) continue;
++
++      // VI-16: byte offsets are unstable after masking (comments removed).
++      // Findings report the RAW line number, which is just i + 1 — masked
++      // offsets are no longer translated back (the masker keeps every
++      // character count stable, only comment text is blanked).
++      const rawLine = lines[i]!;
++      const lineBase = i + 1; // 1-based
++
++      // var(--x) references — masked code only
++      for (const m of code.matchAll(VAR_USE_RE)) {
++        varRefs++;
++        used.add(m[1]!);
++        // VI-16: template-literal prefix? var(--gca-${…}) — the whole
++        // expression resolves to REAL tokens at runtime; prefix families
++        // are collected and verified below instead of flagged one by one.
++        const after = code.slice((m.index ?? 0) + m[0].length);
++        if (/^\s*\$\{/.test(after) || /^\s*["'`]\s*\$\{/.test(after)) {
++          dynamicRefs++;
++          continue;
++        }
++        // VI-16: quoted prefix fragment? toContain("var(--color-") — the
++        // string itself IS the partial (assertion over a prefix, p2c1's
++        // NOISE policy). Shape: match ends where the enclosing string ends.
++        if (/^\s*["'`]/.test(after) && /-$/.test(m[1]!)) {
++          fragmentRefs++;
++          continue;
++        }
++        if (ctx.definedTokens.has(m[1]!)) continue;
++        findings.push({
++          file: relPath,
++          line: lineBase,
++          message: `var(${m[1]}) is not defined in any CSS under src/ — resolves to nothing at runtime`,
++          snippet: snippetOf(rawLine),
++          severity: "warning",
++        });
++      }
++
++      // bare "--x" mentions in strings — masked code only
++      for (const m of code.matchAll(BARE_TOKEN_RE)) {
++        const tok = m[1]!;
++        if (locallyDefined.has(tok)) continue;
++        mentioned.add(tok);
++        if (ctx.definedTokens.has(tok) || used.has(tok)) continue;
++        // VI-16: JS-driven custom property? Two shapes:
++        //   a) style-object key  "--stagger-i": i  (definition site)
++        //   b) setProperty call  setProperty("--dtabs-ix", …) (definition site)
++        // Both are WRITES, not reads: they define the token for the CSS side
++        // (consumed with a fallback at read sites). Distinguishing shape:
++        // the match is immediately followed by ":" (object key) or is
++        // preceded by setProperty( on the same masked line.
++        const afterTok = code.slice((m.index ?? 0) + m[0].length);
++        const beforeTok = code.slice(0, Math.max(0, m.index ?? 0));
++        const isObjectKey = /^\s*:/.test(afterTok);
++        const isSetProperty = /\.setProperty\(\s*$/.test(beforeTok.trimEnd());
++        // VI-16: BEM modifier fragment? A quoted "--approval" stored in a
++        // *Class field is concatenated into a class name by its consumer
++        // (glass-notification-item${borderClass} → …--approval), matching
++        // .glass-notification-item--approval in CSS. "--" doubles as the
++        // BEM separator, so context decides: class fragment ≠ token ref.
++        // Short BEM suffixes (no --color-/--font- family) inside a *Class
++        // field are the canonical shape of these fragments.
++        // NOTE: BARE_TOKEN_RE captures the token WITH its quotes, so the
++        // field-name anchor must live entirely in `beforeTok`.
++        const isClassFragment =
++          /[A-Za-z_$][\w$]*(Class|Classes|Modifier|Variant)s?\s*:\s*$/.test(beforeTok.trimEnd()) &&
++          !/^(color|font|radius|shadow|space|text|size)-/.test(tok);
++        if (isObjectKey || isSetProperty || isClassFragment) {
++          fragmentRefs++;
++          continue;
++        }
++        findings.push({
++          file: relPath,
++          line: lineBase,
++          message: `Token ${tok} mentioned in a string but not defined in any CSS (possible phantom)`,
++          snippet: snippetOf(rawLine),
++          severity: "info",
++        });
++      }
+     }
+ 
+-    for (const m of content.matchAll(BARE_TOKEN_RE)) {
+-      if (locallyDefined.has(m[1]!)) continue;
+-      mentioned.add(m[1]!);
+-      if (ctx.definedTokens.has(m[1]!) || used.has(m[1]!)) continue;
+-      const line = lineAt(offsets, m.index ?? 0);
+-      findings.push({
+-        file: relPath,
+-        line,
+-        message: `Token ${m[1]} mentioned in a string but not defined in any CSS (possible phantom)`,
+-        snippet: snippetOf(lines[line - 1] ?? ""),
+-        severity: "info",
+-      });
++    // VI-16: template-literal prefixes get first-class treatment — verify
++    // the FAMILY resolves: at least one concrete token with the prefix must
++    // exist in CSS, else the prefix itself is the phantom.
++    const fam = new Map<string, { files: Set<string>; line: number }>();
++    {
++      const ls = { inBlock: false };
++      for (let i = 0; i < lines.length; i++) {
++        const code = stripLine(lines[i]!, ls);
++        for (const m of code.matchAll(VAR_USE_RE)) {
++          const after = code.slice((m.index ?? 0) + m[0].length);
++          if (/^\s*\$\{/.test(after) || /^\s*["'`]\s*\$\{/.test(after)) {
++            if (!fam.has(m[1]!)) fam.set(m[1]!, { files: new Set(), line: i + 1 });
++            fam.get(m[1]!)!.files.add(relPath);
++          }
++        }
++      }
+     }
++    for (const [prefix, meta] of fam) {
++      const family = [...ctx.definedTokens].filter((t) => t.startsWith(prefix));
++      if (family.length === 0) {
++        findings.push({
++          file: [...meta.files][0]!,
++          line: meta.line,
++          message: `var(${prefix}…) template-literal prefix matches NO token in CSS — every interpolation of this family is phantom`,
++          snippet: snippetOf(lines[meta.line - 1] ?? ""),
++          severity: "warning",
++        });
++      } else {
++        notes.push(`Dynamic prefix ${prefix}… resolves to ${family.length} concrete token(s) in CSS — wired.`);
++      }
++    }
++  }
++
++  // ── VI-17: the CSS side was never scanned. A var(--x) READ inside CSS
++  // against a token that is nowhere defined, with NO fallback, is the
++  // true runtime defect: the declaration silently drops to `unset`.
++  // Reads with fallbacks are self-healing (that is what fallbacks are for)
++  // and JS-written tokens are wired by construction. What remains is the
++  // real debt — surfaced per file, capped to the same advisory envelope.
++  let cssVarUses = 0;
++  let cssWithFallback = 0;
++  const cssPhantomByToken = new Map<string, { files: Map<string, number>; firstLine: number }>();
++  for (const file of ctx.cssFiles) {
++    const relPath = relFrom(ctx.frontendSrc, file);
++    const content = read(file);
++    if (!content) continue;
++    const lines = content.split("\n");
++    // comments masked (header prose documents tokens like "var(--x-${…})")
++    const blockState = { inBlock: false };
++    for (let i = 0; i < lines.length; i++) {
++      for (const m of stripLine(lines[i]!, blockState).matchAll(/var\(\s*(--[\w-]+)(\s*,)?/g)) {
++        cssVarUses++;
++        const tok = m[1]!;
++        if (m[2]) {
++          cssWithFallback++;
++          continue;
++        }
++        if (ctx.definedTokens.has(tok) || ctx.jsWrittenTokens.has(tok)) continue;
++        let entry = cssPhantomByToken.get(tok);
++        if (!entry) {
++          entry = { files: new Map(), firstLine: i + 1 };
++          cssPhantomByToken.set(tok, entry);
++        }
++        entry.files.set(relPath, (entry.files.get(relPath) ?? 0) + 1);
++      }
++    }
++  }
++  const CSS_TOKEN_WARN_CAP = 20;
++  const cssPhantomTokens = [...cssPhantomByToken.entries()].sort(
++    (a, b) => [...b[1].files.values()].reduce((x, y) => x + y, 0) - [...a[1].files.values()].reduce((x, y) => x + y, 0),
++  );
++  for (const [tok, entry] of cssPhantomTokens.slice(0, CSS_TOKEN_WARN_CAP)) {
++    const uses = [...entry.files.values()].reduce((x, y) => x + y, 0);
++    const [firstFile] = [...entry.files.keys()];
++    findings.push({
++      file: firstFile!,
++      line: entry.firstLine,
++      message: `CSS var(${tok}) — token never defined in any CSS, no fallback, not JS-written (${uses} use(s) across ${entry.files.size} file(s))`,
++      snippet: snippetOf((read(path.join(ctx.frontendSrc, firstFile!)) ?? "").split("\n")[entry.firstLine - 1] ?? ""),
++      severity: "warning",
++    });
++  }
++  if (cssPhantomTokens.length > CSS_TOKEN_WARN_CAP) {
++    notes.push(
++      `${cssPhantomTokens.length - CSS_TOKEN_WARN_CAP} more never-defined CSS token(s) beyond the reporting cap — see --json for the full list.`,
++    );
++  }
++  if (cssPhantomTokens.length === 0 && cssVarUses > 0) {
++    notes.push(`CSS side: ${cssVarUses} var() reads · ${cssWithFallback} with fallback · 0 never-defined no-fallback reads.`);
+   }
+ 
+   const unused = [...ctx.definedTokens].filter((t) => !used.has(t) && !mentioned.has(t));
+@@ -1176,6 +1487,8 @@ function checkPhantomTokens(ctx: ScanContext): CheckOutcome {
+     [
+       ["defined", ctx.definedTokens.size],
+       ["varRefs", varRefs],
++      ["dynamicRefs", dynamicRefs],
++      ["fragmentRefs", fragmentRefs],
+       ["undefinedVar", phantomVar],
+       ["bareMentions", findings.length - phantomVar],
+       ["definedUnused", unused.length],
+diff --git a/club-platform-castillo_country_club/vi-button-ranking.json b/club-platform-castillo_country_club/vi-button-ranking.json
+index 437236f..8dfa466 100644
+--- a/club-platform-castillo_country_club/vi-button-ranking.json
++++ b/club-platform-castillo_country_club/vi-button-ranking.json
+@@ -1,982 +1,22 @@
+ {
+-  "total": 635,
++  "total": 2,
+   "porFeature": [
+-    [
+-      "features/communications",
+-      105
+-    ],
+-    [
+-      "features/cultural",
+-      84
+-    ],
+-    [
+-      "features/facilities",
+-      59
+-    ],
+-    [
+-      "features/sports",
+-      51
+-    ],
+-    [
+-      "features/families",
+-      49
+-    ],
+-    [
+-      "shared",
+-      45
+-    ],
+-    [
+-      "features/finance",
+-      42
+-    ],
+-    [
+-      "features/recommendations",
+-      28
+-    ],
+     [
+       "features/events",
+-      23
+-    ],
+-    [
+-      "features/engagement",
+-      21
+-    ],
+-    [
+-      "features/members",
+-      19
+-    ],
+-    [
+-      "features/wellness",
+-      17
+-    ],
+-    [
+-      "features/guests",
+-      17
+-    ],
+-    [
+-      "features/documents",
+-      11
+-    ],
+-    [
+-      "features/dashboard",
+-      11
+-    ],
+-    [
+-      "features/mi-club",
+-      11
+-    ],
+-    [
+-      "features/operations",
+-      9
+-    ],
+-    [
+-      "features/reports",
+-      9
+-    ],
+-    [
+-      "features/age-group",
+-      8
+-    ],
+-    [
+-      "features/auth",
+-      5
+-    ],
+-    [
+-      "features/approvals",
+-      5
+-    ],
+-    [
+-      "features/ai-system",
+-      4
++      1
+     ],
+     [
+-      "features/settings",
+-      2
++      "features/sports",
++      1
+     ]
+   ],
+   "porArchivo": [
+     {
+-      "file": "features/communications/CommunicationCenter.tsx",
+-      "count": 29
+-    },
+-    {
+-      "file": "features/cultural/components/AIProgramDesigner.tsx",
+-      "count": 13
+-    },
+-    {
+-      "file": "features/cultural/components/AISocialArchitect.tsx",
+-      "count": 13
+-    },
+-    {
+-      "file": "features/cultural/components/AIEntertainmentDesigner.tsx",
+-      "count": 11
+-    },
+-    {
+-      "file": "features/cultural/components/AIExhibitionCurator.tsx",
+-      "count": 11
+-    },
+-    {
+-      "file": "features/cultural/components/AIGalaArchitect.tsx",
+-      "count": 11
+-    },
+-    {
+-      "file": "features/events/components/QuickAddPanel.tsx",
+-      "count": 10
+-    },
+-    {
+-      "file": "features/communications/components/CampaignGenerator.tsx",
+-      "count": 9
+-    },
+-    {
+-      "file": "features/communications/components/PersonalizedCommunication.tsx",
+-      "count": 9
+-    },
+-    {
+-      "file": "features/facilities/components/FacilityIntelligenceStream.tsx",
+-      "count": 9
+-    },
+-    {
+-      "file": "features/finance/components/NarrativeEngine.tsx",
+-      "count": 9
+-    },
+-    {
+-      "file": "features/communications/EmergencyBroadcast.tsx",
+-      "count": 8
+-    },
+-    {
+-      "file": "features/communications/components/CommunicationAdvisorBanner.tsx",
+-      "count": 7
+-    },
+-    {
+-      "file": "features/communications/components/CommunicationOverview.tsx",
+-      "count": 7
+-    },
+-    {
+-      "file": "features/communications/components/CommunicationPreferences.tsx",
+-      "count": 7
+-    },
+-    {
+-      "file": "features/families/components/FamilyAdvisorBanner.tsx",
+-      "count": 7
+-    },
+-    {
+-      "file": "features/families/FamilyList.tsx",
+-      "count": 7
+-    },
+-    {
+-      "file": "features/sports/components/CoachingFormModal.tsx",
+-      "count": 7
+-    },
+-    {
+-      "file": "features/communications/AnnouncementBoard.tsx",
+-      "count": 6
+-    },
+-    {
+-      "file": "features/communications/components/ScheduleComposer.tsx",
+-      "count": 6
+-    },
+-    {
+-      "file": "features/facilities/components/BookingFormModal.tsx",
+-      "count": 6
+-    },
+-    {
+-      "file": "features/facilities/components/SmartBooking.tsx",
+-      "count": 6
+-    },
+-    {
+-      "file": "features/facilities/components/SpatialGraphView.tsx",
+-      "count": 6
+-    },
+-    {
+-      "file": "features/finance/components/BudgetManager.tsx",
+-      "count": 6
+-    },
+-    {
+-      "file": "features/finance/components/ReportGenerator.tsx",
+-      "count": 6
+-    },
+-    {
+-      "file": "shared/components/ai/NLRuleAuthor.tsx",
+-      "count": 6
+-    },
+-    {
+-      "file": "features/communications/components/SentimentMonitor.tsx",
+-      "count": 5
+-    },
+-    {
+-      "file": "features/engagement/ReactivationCampaigns.tsx",
+-      "count": 5
+-    },
+-    {
+-      "file": "features/facilities/components/ReservationCalendar.tsx",
+-      "count": 5
+-    },
+-    {
+-      "file": "features/operations/components/DailyBriefing.tsx",
+-      "count": 5
+-    },
+-    {
+-      "file": "features/sports/components/ClassFormModal.tsx",
+-      "count": 5
+-    },
+-    {
+-      "file": "features/sports/components/LeagueFormModal.tsx",
+-      "count": 5
+-    },
+-    {
+-      "file": "features/sports/components/ReservationFormModal.tsx",
+-      "count": 5
+-    },
+-    {
+-      "file": "features/sports/components/TournamentFormModal.tsx",
+-      "count": 5
+-    },
+-    {
+-      "file": "features/wellness/components/WellnessBusinessInsights.tsx",
+-      "count": 5
+-    },
+-    {
+-      "file": "features/auth/components/GlassLoginCard.tsx",
+-      "count": 4
+-    },
+-    {
+-      "file": "features/communications/CommunicationDashboard.tsx",
+-      "count": 4
+-    },
+-    {
+-      "file": "features/communications/components/AIDecisionBoard.tsx",
+-      "count": 4
+-    },
+-    {
+-      "file": "features/communications/components/CommunicationAnalytics.tsx",
+-      "count": 4
+-    },
+-    {
+-      "file": "features/documents/knowledge/MessageBubble.tsx",
+-      "count": 4
+-    },
+-    {
+-      "file": "features/engagement/SatisfactionSurvey.tsx",
+-      "count": 4
+-    },
+-    {
+-      "file": "features/facilities/FacilitiesDashboard.tsx",
+-      "count": 4
+-    },
+-    {
+-      "file": "features/families/components/ConversationSeeds.tsx",
+-      "count": 4
+-    },
+-    {
+-      "file": "features/families/components/FamilyConstellation.tsx",
+-      "count": 4
+-    },
+-    {
+-      "file": "features/families/components/MemoryLane.tsx",
+-      "count": 4
+-    },
+-    {
+-      "file": "features/finance/components/BillingCenter.tsx",
+-      "count": 4
+-    },
+-    {
+-      "file": "features/finance/components/MemberProfitabilityMatrix.tsx",
+-      "count": 4
+-    },
+-    {
+-      "file": "features/finance/components/StressTestPanel.tsx",
+-      "count": 4
+-    },
+-    {
+-      "file": "features/guests/GuestRegistration.tsx",
+-      "count": 4
+-    },
+-    {
+-      "file": "features/recommendations/components/RecAutonomousQueue.tsx",
+-      "count": 4
+-    },
+-    {
+-      "file": "features/recommendations/components/RecTemporalIntelligence.tsx",
+-      "count": 4
+-    },
+-    {
+-      "file": "shared/components/ai/AIBoardBriefViewer.tsx",
+-      "count": 4
+-    },
+-    {
+-      "file": "shared/components/ai/CommandInterface.tsx",
+-      "count": 4
+-    },
+-    {
+-      "file": "features/cultural/components/CulturalIntelligenceStream.tsx",
+-      "count": 3
+-    },
+-    {
+-      "file": "features/cultural/components/CulturalProgramsViz.tsx",
+-      "count": 3
+-    },
+-    {
+-      "file": "features/cultural/components/EntertainmentRadar.tsx",
+-      "count": 3
+-    },
+-    {
+-      "file": "features/cultural/CulturalDashboard.tsx",
+-      "count": 3
+-    },
+-    {
+-      "file": "features/dashboard/components/HitlQueue.tsx",
+-      "count": 3
+-    },
+-    {
+-      "file": "features/documents/DocumentRepository.tsx",
+-      "count": 3
+-    },
+-    {
+-      "file": "features/engagement/components/EngagementIntelligenceStream.tsx",
+-      "count": 3
+-    },
+-    {
+-      "file": "features/engagement/components/EngagementMomentsWall.tsx",
+-      "count": 3
+-    },
+-    {
+-      "file": "features/events/components/EventFormSteps.tsx",
+-      "count": 3
+-    },
+-    {
+-      "file": "features/events/components/EventHero.tsx",
+-      "count": 3
+-    },
+-    {
+-      "file": "features/events/components/EventIntelligencePanel.tsx",
+-      "count": 3
+-    },
+-    {
+-      "file": "features/facilities/components/ComfortDashboard.tsx",
+-      "count": 3
+-    },
+-    {
+-      "file": "features/facilities/components/WhatIfPlannerPanel.tsx",
+-      "count": 3
+-    },
+-    {
+-      "file": "features/families/components/FamiliesDashboard.tsx",
+-      "count": 3
+-    },
+-    {
+-      "file": "features/families/components/IntelligenceGlance.tsx",
+-      "count": 3
+-    },
+-    {
+-      "file": "features/families/components/MemberCard.tsx",
+-      "count": 3
+-    },
+-    {
+-      "file": "features/families/FamilyForm.tsx",
+-      "count": 3
+-    },
+-    {
+-      "file": "features/guests/components/GuestAskBar.tsx",
+-      "count": 3
+-    },
+-    {
+-      "file": "features/members/components/Member360AdvisorBanner.tsx",
+-      "count": 3
+-    },
+-    {
+-      "file": "features/members/components/MemberEngagementMotor.tsx",
+-      "count": 3
+-    },
+-    {
+-      "file": "features/members/components/MemberTimeline.tsx",
+-      "count": 3
+-    },
+-    {
+-      "file": "features/members/Member360Dashboard.tsx",
+-      "count": 3
+-    },
+-    {
+-      "file": "features/recommendations/components/RecQuarterlyTimeline.tsx",
+-      "count": 3
+-    },
+-    {
+-      "file": "features/recommendations/components/RecSynthesisEngine.tsx",
+-      "count": 3
+-    },
+-    {
+-      "file": "features/reports/BoardReportViewer.tsx",
+-      "count": 3
+-    },
+-    {
+-      "file": "features/sports/components/LeaguePanel.tsx",
+-      "count": 3
++      "file": "features/events/components/EventAdvisorBanner.tsx",
++      "count": 1
+     },
+     {
+       "file": "features/sports/components/LiveArenaGrid.tsx",
+-      "count": 3
+-    },
+-    {
+-      "file": "features/sports/components/SkillProgression.tsx",
+-      "count": 3
+-    },
+-    {
+-      "file": "features/wellness/components/WellnessIntelligenceStream.tsx",
+-      "count": 3
+-    },
+-    {
+-      "file": "shared/components/ai/AIDecisionPanel.tsx",
+-      "count": 3
+-    },
+-    {
+-      "file": "shared/components/ai/AISimulationPanel.tsx",
+-      "count": 3
+-    },
+-    {
+-      "file": "shared/components/ai/PlanExecutionDashboard.tsx",
+-      "count": 3
+-    },
+-    {
+-      "file": "shared/components/ai/ScenarioBuilder.tsx",
+-      "count": 3
+-    },
+-    {
+-      "file": "shared/components/chat/AIChatWidget.tsx",
+-      "count": 3
+-    },
+-    {
+-      "file": "shared/components/InsightCard.tsx",
+-      "count": 3
+-    },
+-    {
+-      "file": "shared/components/ml/ChatActionCard.tsx",
+-      "count": 3
+-    },
+-    {
+-      "file": "shared/components/ml/HypotheticalSimulator.tsx",
+-      "count": 3
+-    },
+-    {
+-      "file": "features/age-group/AgeGroupDashboard.tsx",
+-      "count": 2
+-    },
+-    {
+-      "file": "features/age-group/components/AgeGroupAdvisorBanner.tsx",
+-      "count": 2
+-    },
+-    {
+-      "file": "features/age-group/components/AgeGroupIntelligencePanel.tsx",
+-      "count": 2
+-    },
+-    {
+-      "file": "features/ai-system/AISystemPage.tsx",
+-      "count": 2
+-    },
+-    {
+-      "file": "features/ai-system/components/SectionCard.tsx",
+-      "count": 2
+-    },
+-    {
+-      "file": "features/approvals/ApprovalQueue.tsx",
+-      "count": 2
+-    },
+-    {
+-      "file": "features/approvals/components/ParamsPreview.tsx",
+-      "count": 2
+-    },
+-    {
+-      "file": "features/cultural/components/CulturalDecisionStage.tsx",
+-      "count": 2
+-    },
+-    {
+-      "file": "features/cultural/components/ExhibitionTimeline.tsx",
+-      "count": 2
+-    },
+-    {
+-      "file": "features/dashboard/components/HitlCard.tsx",
+-      "count": 2
+-    },
+-    {
+-      "file": "features/dashboard/components/PeriodSelector.tsx",
+-      "count": 2
+-    },
+-    {
+-      "file": "features/documents/KnowledgeQuery.tsx",
+-      "count": 2
+-    },
+-    {
+-      "file": "features/facilities/components/FacilitiesAdvisorBanner.tsx",
+-      "count": 2
+-    },
+-    {
+-      "file": "features/facilities/components/FacilityBookingPanel.tsx",
+-      "count": 2
+-    },
+-    {
+-      "file": "features/facilities/components/LiveOccupancyBoard.tsx",
+-      "count": 2
+-    },
+-    {
+-      "file": "features/facilities/components/MaintenanceOracle.tsx",
+-      "count": 2
+-    },
+-    {
+-      "file": "features/facilities/components/MemoryJournalView.tsx",
+-      "count": 2
+-    },
+-    {
+-      "file": "features/facilities/components/SpatialStoryView.tsx",
+-      "count": 2
+-    },
+-    {
+-      "file": "features/families/components/FamilyIntelligencePanel.tsx",
+-      "count": 2
+-    },
+-    {
+-      "file": "features/families/components/FamilyQuickPreview.tsx",
+-      "count": 2
+-    },
+-    {
+-      "file": "features/families/components/SocialNarrativeOverlay.tsx",
+-      "count": 2
+-    },
+-    {
+-      "file": "features/families/FamilyDetail.tsx",
+-      "count": 2
+-    },
+-    {
+-      "file": "features/finance/components/FinancialIntelligence.tsx",
+-      "count": 2
+-    },
+-    {
+-      "file": "features/finance/components/SeasonalCalendar.tsx",
+-      "count": 2
+-    },
+-    {
+-      "file": "features/guests/components/ConversionPipeline.tsx",
+-      "count": 2
+-    },
+-    {
+-      "file": "features/guests/components/GuestRegistry.tsx",
+-      "count": 2
+-    },
+-    {
+-      "file": "features/members/components/Member360IntelligencePanel.tsx",
+-      "count": 2
+-    },
+-    {
+-      "file": "features/members/components/MemberDecisionStage.tsx",
+-      "count": 2
+-    },
+-    {
+-      "file": "features/members/components/MemberJourneyTimeline.tsx",
+-      "count": 2
+-    },
+-    {
+-      "file": "features/mi-club/components/ConversationalSeed.tsx",
+-      "count": 2
+-    },
+-    {
+-      "file": "features/mi-club/components/RecommendationPreview.tsx",
+-      "count": 2
+-    },
+-    {
+-      "file": "features/operations/components/ComplianceCheck.tsx",
+-      "count": 2
+-    },
+-    {
+-      "file": "features/operations/components/SmartSchedule.tsx",
+-      "count": 2
+-    },
+-    {
+-      "file": "features/recommendations/components/RecActivityCards.tsx",
+-      "count": 2
+-    },
+-    {
+-      "file": "features/recommendations/components/RecClusterViz.tsx",
+-      "count": 2
+-    },
+-    {
+-      "file": "features/recommendations/components/RecConflictResolver.tsx",
+-      "count": 2
+-    },
+-    {
+-      "file": "features/reports/DecisionTimeline.tsx",
+-      "count": 2
+-    },
+-    {
+-      "file": "features/sports/components/CoachingPanel.tsx",
+-      "count": 2
+-    },
+-    {
+-      "file": "features/sports/components/SeasonNarrative.tsx",
+-      "count": 2
+-    },
+-    {
+-      "file": "features/sports/components/SportsIntelligenceStream.tsx",
+-      "count": 2
+-    },
+-    {
+-      "file": "features/sports/components/TournamentPanel.tsx",
+-      "count": 2
+-    },
+-    {
+-      "file": "features/wellness/components/WellnessGoals.tsx",
+-      "count": 2
+-    },
+-    {
+-      "file": "features/wellness/components/WellnessRiskRadar.tsx",
+-      "count": 2
+-    },
+-    {
+-      "file": "shared/components/ai/SystemHealthDashboard.tsx",
+-      "count": 2
+-    },
+-    {
+-      "file": "features/age-group/components/AgeGroupProgramsPanel.tsx",
+-      "count": 1
+-    },
+-    {
+-      "file": "features/age-group/components/AgeGroupTrendsPanel.tsx",
+-      "count": 1
+-    },
+-    {
+-      "file": "features/approvals/ApprovalCard.tsx",
+-      "count": 1
+-    },
+-    {
+-      "file": "features/auth/LoginPage.tsx",
+-      "count": 1
+-    },
+-    {
+-      "file": "features/cultural/components/CulturalCalendar.tsx",
+-      "count": 1
+-    },
+-    {
+-      "file": "features/cultural/components/CulturalIntelligencePanel.tsx",
+-      "count": 1
+-    },
+-    {
+-      "file": "features/cultural/components/CulturalLivingCalendar.tsx",
+-      "count": 1
+-    },
+-    {
+-      "file": "features/cultural/components/CulturalPulse.tsx",
+-      "count": 1
+-    },
+-    {
+-      "file": "features/cultural/components/CulturalTasteGenome.tsx",
+-      "count": 1
+-    },
+-    {
+-      "file": "features/cultural/components/EntertainmentPanel.tsx",
+-      "count": 1
+-    },
+-    {
+-      "file": "features/cultural/components/ExhibitionsPanel.tsx",
+-      "count": 1
+-    },
+-    {
+-      "file": "features/cultural/components/GalasCommand.tsx",
+-      "count": 1
+-    },
+-    {
+-      "file": "features/cultural/components/ProgramsPanel.tsx",
+-      "count": 1
+-    },
+-    {
+-      "file": "features/dashboard/components/GlobalAdvisorBanner.tsx",
+-      "count": 1
+-    },
+-    {
+-      "file": "features/dashboard/components/PrintToolbar.tsx",
+-      "count": 1
+-    },
+-    {
+-      "file": "features/dashboard/components/ThePulse.tsx",
+-      "count": 1
+-    },
+-    {
+-      "file": "features/dashboard/components/YearOverYearToggle.tsx",
+-      "count": 1
+-    },
+-    {
+-      "file": "features/documents/docs/TypeChip.tsx",
+-      "count": 1
+-    },
+-    {
+-      "file": "features/documents/knowledge/SourceChips.tsx",
+-      "count": 1
+-    },
+-    {
+-      "file": "features/engagement/components/EngagementDecisionStage.tsx",
+-      "count": 1
+-    },
+-    {
+-      "file": "features/engagement/components/EngagementDNAHelix.tsx",
+-      "count": 1
+-    },
+-    {
+-      "file": "features/engagement/components/EngagementHealthScore.tsx",
+-      "count": 1
+-    },
+-    {
+-      "file": "features/engagement/components/EngagementPulse.tsx",
+-      "count": 1
+-    },
+-    {
+-      "file": "features/engagement/components/EngagementResonanceField.tsx",
+-      "count": 1
+-    },
+-    {
+-      "file": "features/engagement/components/EngagementTrajectoryNavigator.tsx",
+-      "count": 1
+-    },
+-    {
+-      "file": "features/events/components/CalendarGrid.tsx",
+-      "count": 1
+-    },
+-    {
+-      "file": "features/events/components/ChronoCompass.tsx",
+-      "count": 1
+-    },
+-    {
+-      "file": "features/events/components/EventAdvisorBanner.tsx",
+-      "count": 1
+-    },
+-    {
+-      "file": "features/events/components/ProgramTimeline.tsx",
+-      "count": 1
+-    },
+-    {
+-      "file": "features/facilities/components/FacilityDecisionStage.tsx",
+-      "count": 1
+-    },
+-    {
+-      "file": "features/facilities/components/InspectionPanel.tsx",
+-      "count": 1
+-    },
+-    {
+-      "file": "features/facilities/components/MaintenanceScoring.tsx",
+-      "count": 1
+-    },
+-    {
+-      "file": "features/facilities/FacilityDetail.tsx",
+-      "count": 1
+-    },
+-    {
+-      "file": "features/facilities/FacilityMap.tsx",
+-      "count": 1
+-    },
+-    {
+-      "file": "features/families/components/AdaptiveCardHero.tsx",
+-      "count": 1
+-    },
+-    {
+-      "file": "features/families/components/FamilyBrief.tsx",
+-      "count": 1
+-    },
+-    {
+-      "file": "features/families/components/LifecycleTimeline.tsx",
+-      "count": 1
+-    },
+-    {
+-      "file": "features/finance/components/DecisionCockpit.tsx",
+-      "count": 1
+-    },
+-    {
+-      "file": "features/finance/components/ExpenseManager.tsx",
+-      "count": 1
+-    },
+-    {
+-      "file": "features/finance/components/family-account/InvoiceJourney.tsx",
+-      "count": 1
+-    },
+-    {
+-      "file": "features/finance/components/FinanceAnalytics.tsx",
+-      "count": 1
+-    },
+-    {
+-      "file": "features/finance/components/FinanceIntelligencePanel.tsx",
+-      "count": 1
+-    },
+-    {
+-      "file": "features/guests/components/ConversionChemistry.tsx",
+-      "count": 1
+-    },
+-    {
+-      "file": "features/guests/components/FirstImpression.tsx",
+-      "count": 1
+-    },
+-    {
+-      "file": "features/guests/components/GuestConciergeVoice.tsx",
+-      "count": 1
+-    },
+-    {
+-      "file": "features/guests/components/PrivateEventPlanner.tsx",
+-      "count": 1
+-    },
+-    {
+-      "file": "features/guests/components/TrialMembershipManager.tsx",
+-      "count": 1
+-    },
+-    {
+-      "file": "features/guests/GuestList.tsx",
+-      "count": 1
+-    },
+-    {
+-      "file": "features/members/components/MemberSocialProfile.tsx",
+-      "count": 1
+-    },
+-    {
+-      "file": "features/mi-club/components/AgentConstellation.tsx",
+-      "count": 1
+-    },
+-    {
+-      "file": "features/mi-club/components/EventCard.tsx",
+-      "count": 1
+-    },
+-    {
+-      "file": "features/mi-club/components/PredictiveActions.tsx",
+-      "count": 1
+-    },
+-    {
+-      "file": "features/mi-club/components/QuickLink.tsx",
+-      "count": 1
+-    },
+-    {
+-      "file": "features/mi-club/MyReservations.tsx",
+-      "count": 1
+-    },
+-    {
+-      "file": "features/mi-club/reservations/RebookSuggestion.tsx",
+-      "count": 1
+-    },
+-    {
+-      "file": "features/mi-club/reservations/ReservationCard.tsx",
+-      "count": 1
+-    },
+-    {
+-      "file": "features/recommendations/components/ActivitySuggester.tsx",
+-      "count": 1
+-    },
+-    {
+-      "file": "features/recommendations/components/FamilyRecommendations.tsx",
+-      "count": 1
+-    },
+-    {
+-      "file": "features/recommendations/components/QuarterlyInsights.tsx",
+-      "count": 1
+-    },
+-    {
+-      "file": "features/recommendations/components/RecFamilyStream.tsx",
+-      "count": 1
+-    },
+-    {
+-      "file": "features/recommendations/components/RecPricingCards.tsx",
+-      "count": 1
+-    },
+-    {
+-      "file": "features/recommendations/components/RecReasoningCanvas.tsx",
+-      "count": 1
+-    },
+-    {
+-      "file": "features/recommendations/components/RecRevenueSimulator.tsx",
+-      "count": 1
+-    },
+-    {
+-      "file": "features/recommendations/RecommendationsDashboard.tsx",
+-      "count": 1
+-    },
+-    {
+-      "file": "features/reports/board/PeriodSelector.tsx",
+-      "count": 1
+-    },
+-    {
+-      "file": "features/reports/board/ReportSection.tsx",
+-      "count": 1
+-    },
+-    {
+-      "file": "features/reports/risk/RiskPopoverContent.tsx",
+-      "count": 1
+-    },
+-    {
+-      "file": "features/reports/timeline/TimelineFilters.tsx",
+-      "count": 1
+-    },
+-    {
+-      "file": "features/settings/components/ThemeSelector.tsx",
+-      "count": 1
+-    },
+-    {
+-      "file": "features/settings/components/ToggleRow.tsx",
+-      "count": 1
+-    },
+-    {
+-      "file": "features/sports/components/ClassesPanel.tsx",
+-      "count": 1
+-    },
+-    {
+-      "file": "features/sports/components/CourtBookingPanel.tsx",
+-      "count": 1
+-    },
+-    {
+-      "file": "features/sports/components/EquipmentPanel.tsx",
+-      "count": 1
+-    },
+-    {
+-      "file": "features/sports/components/HeroInsight.tsx",
+-      "count": 1
+-    },
+-    {
+-      "file": "features/sports/components/SportsDecisionStage.tsx",
+-      "count": 1
+-    },
+-    {
+-      "file": "features/sports/components/SportsIntelligencePanel.tsx",
+-      "count": 1
+-    },
+-    {
+-      "file": "features/sports/SportsDashboard.tsx",
+-      "count": 1
+-    },
+-    {
+-      "file": "features/wellness/components/WellnessActionPipeline.tsx",
+-      "count": 1
+-    },
+-    {
+-      "file": "features/wellness/components/WellnessAdvisorBanner.tsx",
+-      "count": 1
+-    },
+-    {
+-      "file": "features/wellness/components/WellnessAIAdvisor.tsx",
+-      "count": 1
+-    },
+-    {
+-      "file": "features/wellness/components/WellnessExecutiveBrief.tsx",
+-      "count": 1
+-    },
+-    {
+-      "file": "features/wellness/components/WellnessFamilySelector.tsx",
+-      "count": 1
+-    },
+-    {
+-      "file": "shared/components/AdvisorBanner.tsx",
+-      "count": 1
+-    },
+-    {
+-      "file": "shared/components/ai/TwinResults.tsx",
+-      "count": 1
+-    },
+-    {
+-      "file": "shared/components/auth/PermissionDenied.tsx",
+-      "count": 1
+-    },
+-    {
+-      "file": "shared/components/auth/PermissionGate.tsx",
+-      "count": 1
+-    },
+-    {
+-      "file": "shared/components/ml/ModelHealthPanel.tsx",
+       "count": 1
+     }
+   ]
+-- 
+2.47.3
+

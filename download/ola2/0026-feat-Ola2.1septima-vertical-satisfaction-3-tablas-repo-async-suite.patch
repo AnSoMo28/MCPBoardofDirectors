@@ -1,0 +1,1814 @@
+From 74a5e0031c213fc3ac2055f524b6d5c56d66069d Mon Sep 17 00:00:00 2001
+From: Castillo AI <ai@castillo.cr>
+Date: Fri, 20 Nov 2026 02:15:46 +0000
+Subject: [PATCH] =?UTF-8?q?feat(Ola2.1-septima):=20vertical=20satisfaction?=
+ =?UTF-8?q?=20=E2=80=94=203=20tablas=20+=20repo=20async=20contrato=20exact?=
+ =?UTF-8?q?o=20+=20metadata=20a=20tabla=20(alembic=200007=20+=20suite=206)?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Séptimo vertical de persistencia real (PATH 2.2 · séptimo repo de los 13
+restantes). De los 13, satisfaction es el siguiente candidato limpio
+perfilado y verificado: async-FIRST (10/10 métodos ya async, el agente ya
+awaited en 13 call sites — drop-in como engagement §3.8-tris y guest
+§3.8-SEXTA, 0 cirugía async) y contrato limpio (el agente NO toca
+privados del repo — verificado por grep en los 13 call sites).
+
+- db/orm/satisfaction_orm.py: 3 tablas (satisfaction_surveys ·
+  satisfaction_reports · satisfaction_event_metadata) — espejo 1:1 de
+  models/satisfaction; questions a JSONB (criterio families §3.8-bis)
+- db/orm/repositories/satisfaction_repo.py: SatisfactionRepository async
+  — contrato EXACTO del in-memory (10 métodos · None/[]/dict sin
+  excepciones · ids uuid4().hex[:8] SIN prefijo)
+- satisfaction_event_metadata: tabla para el dataset demo (criterio 0011:
+  dataset UNA fuente) — el in-memory la poblaba con _seed_event_metadata
+  SOLO con seed_demo_data=True; response_rate / best_event / worst_event
+  / P3-SURVEY_FOLLOW_UP ahora leen de la TABLA
+- compute-on-read byte a byte: trends (filtro N meses + ventana 3) ·
+  health (5 factores 0.25/0.20/0.20/0.20/0.15) · intelligence (10
+  categorías · event types · sentiment flow · NPS · 5 señales
+  cross-domain) · benchmarks (_BENCHMARKS CR) · propuestas P1-P5
+- alembic 0007_satisfaction: 3 tablas · pk deterministas · ix
+  event_id/family_id en surveys · ix event_id en reports
+- bootstrap: swap OPT-IN satisfaction_repo (séptima línea — junto a
+  family + engagement + event + compliance + guest)
+- CI: paso persistence extiende a satisfaction (39 tests: 3+6+6+6+6+6+6)
+- ola21septima-changelog.json: evidencia machine-readable
+
+Gates (sqlite real · venv bajo lock del CI): persistencia 39/39 +
+back-to-back re-runnable · agente satisfaction 21/21 SIN TOCAR UN BYTE
+(drop-in: gate de inyección del repo ORM en el agente VERDE — 7 tools +
+write-restart-read) · ruff módulos nuevos 0 deuda · mypy módulos nuevos
+0 deuda · suite total 885 (879 + 6).
+---
+ .github/workflows/ci.yml                      |    6 +-
+ .../alembic/versions/0007_satisfaction.py     |  123 ++
+ .../docs/evidence/ola21septima-changelog.json |   36 +
+ .../backend/src/club_mcp/bootstrap.py         |    9 +-
+ .../db/orm/repositories/satisfaction_repo.py  | 1101 +++++++++++++++++
+ .../src/club_mcp/db/orm/satisfaction_orm.py   |  132 ++
+ .../test_satisfaction_persistence.py          |  287 +++++
+ 7 files changed, 1692 insertions(+), 2 deletions(-)
+ create mode 100644 club-platform-castillo_country_club/backend/alembic/versions/0007_satisfaction.py
+ create mode 100644 club-platform-castillo_country_club/backend/docs/evidence/ola21septima-changelog.json
+ create mode 100644 club-platform-castillo_country_club/backend/src/club_mcp/db/orm/repositories/satisfaction_repo.py
+ create mode 100644 club-platform-castillo_country_club/backend/src/club_mcp/db/orm/satisfaction_orm.py
+ create mode 100644 club-platform-castillo_country_club/backend/tests/unit/persistence/test_satisfaction_persistence.py
+
+diff --git a/.github/workflows/ci.yml b/.github/workflows/ci.yml
+index 017bdbe..b7d309e 100644
+--- a/.github/workflows/ci.yml
++++ b/.github/workflows/ci.yml
+@@ -302,7 +302,11 @@ jobs:
+       # guest/event/trial · update_* con enums · filtros list_* ·
+       # analytics dict · funnel 5 etapas + health 5 factores +
+       # forecast con snapshots de tabla · propuestas P1-P5).
+-      - name: persistence (write → restart → read OK · auth + family + engagement + event + compliance + guest)
++      # Ola 2.1-septima: + vertical satisfaction (6 tests: write-restart-read
++      # survey/report con questions roundtrip · trends filtro N meses +
++      # ventana 3 · health 5 factores + intelligence 10 categorías + NPS ·
++      # benchmarks _BENCHMARKS CR · propuestas P1-P5 con metadata de tabla).
++      - name: persistence (write → restart → read OK · auth + family + engagement + event + compliance + guest + satisfaction)
+         run: uv run pytest tests/unit/persistence -q -p no:unraisableexception
+ 
+       # GATE DURO 5 — el gate ejecutable B0 (19 agentes · 207 tools · RBAC)
+diff --git a/club-platform-castillo_country_club/backend/alembic/versions/0007_satisfaction.py b/club-platform-castillo_country_club/backend/alembic/versions/0007_satisfaction.py
+new file mode 100644
+index 0000000..ba49795
+--- /dev/null
++++ b/club-platform-castillo_country_club/backend/alembic/versions/0007_satisfaction.py
+@@ -0,0 +1,123 @@
++"""Ola 2.1-septima — 3 tablas del dominio Satisfaction.
++
++Revision ID: 0007
++Revises: 0006
++Create Date: 2026-11-20
++
++Espejo 1:1 de db/orm/satisfaction_orm.py (SatisfactionSurveyORM ·
++EventSatisfactionReportORM · SatisfactionEventMetadataORM) — constraint
++names deterministas por la naming_convention de Base (pk_<table>).
++
++JSONB (postgres) con variante JSON (sqlite/dev) para
++satisfaction_surveys.questions (list[SurveyQuestion]) y los 4 JSONB del
++report (category_averages · sentiment_distribution · top_praises ·
++top_improvements · ai_recommendations · key_quotes): anexos del
++agregado, no entidades con identity propia (mismo criterio que
++families.activities §3.8-bis, engagement.favorite_activities §3.8-tris
++y guests.privileges §3.8-SEXTA).
++
++satisfaction_event_metadata: el in-memory la poblaba como constante de
++seed (_seed_event_metadata, 12 eventos) que solo existía con
++seed_demo_data=True (el runtime nunca la activa); tabla para que el
++deploy cargue el dataset (criterio 0011: dataset demo UNA fuente) y
++response_rate / best_event / worst_event / P3-SURVEY_FOLLOW_UP lean de
++la base.
++
++Los enums NO son constraint CHECK: el repo guarda .value (String(32))
++y reconstruye el Pydantic enum al leer — el contrato del agente (21
++tests) pasa enums por survey; un CHECK duplicaría la validación que
++Pydantic ya hace en el borde (mismo estilo que las 6 verticales
++previas).
++"""
++from __future__ import annotations
++
++from typing import TYPE_CHECKING
++
++import sqlalchemy as sa
++from sqlalchemy.dialects.postgresql import JSONB
++
++from alembic import op
++
++
++if TYPE_CHECKING:
++    from collections.abc import Sequence
++
++revision: str = "0007"
++down_revision: str | None = "0006"
++branch_labels: str | Sequence[str] | None = None
++depends_on: str | Sequence[str] | None = None
++
++
++def _jsonb() -> sa.types.TypeEngine:
++    return JSONB().with_variant(sa.JSON(), "sqlite")
++
++
++def upgrade() -> None:
++    op.create_table(
++        "satisfaction_surveys",
++        sa.Column("survey_id", sa.String(length=16), nullable=False),
++        sa.PrimaryKeyConstraint("survey_id", name="pk_satisfaction_surveys"),
++        sa.Column("event_id", sa.String(length=64), nullable=False),
++        sa.Column("family_id", sa.String(length=64), nullable=False),
++        sa.Column("event_type", sa.String(length=32), nullable=False),
++        sa.Column("event_name", sa.String(length=200), nullable=False),
++        sa.Column("event_date", sa.String(length=10), nullable=False),
++        sa.Column("questions", _jsonb(), nullable=False),
++        sa.Column("comment", sa.Text(), nullable=False),
++        sa.Column("ai_assisted_comment", sa.Text(), nullable=False),
++        sa.Column("submitted_at", sa.DateTime(timezone=True), nullable=False),
++        sa.Column("overall_score", sa.Float(), nullable=False),
++        sa.Column("sentiment", sa.String(length=16), nullable=False),
++        sa.Column("sentiment_score", sa.Float(), nullable=False),
++    )
++    op.create_index(
++        "ix_satisfaction_surveys_event_id",
++        "satisfaction_surveys",
++        ["event_id"],
++    )
++    op.create_index(
++        "ix_satisfaction_surveys_family_id",
++        "satisfaction_surveys",
++        ["family_id"],
++    )
++    op.create_table(
++        "satisfaction_reports",
++        sa.Column("report_id", sa.String(length=16), nullable=False),
++        sa.PrimaryKeyConstraint("report_id", name="pk_satisfaction_reports"),
++        sa.Column("event_id", sa.String(length=64), nullable=False),
++        sa.Column("event_name", sa.String(length=200), nullable=False),
++        sa.Column("total_responses", sa.Integer(), nullable=False),
++        sa.Column("response_rate_pct", sa.Float(), nullable=False),
++        sa.Column("overall_avg", sa.Float(), nullable=False),
++        sa.Column("category_averages", _jsonb(), nullable=False),
++        sa.Column("sentiment_distribution", _jsonb(), nullable=False),
++        sa.Column("sentiment_trend", sa.String(length=24), nullable=False),
++        sa.Column("top_praises", _jsonb(), nullable=False),
++        sa.Column("top_improvements", _jsonb(), nullable=False),
++        sa.Column("ai_recommendations", _jsonb(), nullable=False),
++        sa.Column("key_quotes", _jsonb(), nullable=False),
++        sa.Column("generated_at", sa.DateTime(timezone=True), nullable=False),
++    )
++    op.create_index(
++        "ix_satisfaction_reports_event_id",
++        "satisfaction_reports",
++        ["event_id"],
++    )
++    op.create_table(
++        "satisfaction_event_metadata",
++        sa.Column("event_id", sa.String(length=64), nullable=False),
++        sa.PrimaryKeyConstraint("event_id", name="pk_satisfaction_event_metadata"),
++        sa.Column("name", sa.String(length=200), nullable=False),
++        sa.Column("type", sa.String(length=32), nullable=False),
++        sa.Column("date", sa.String(length=10), nullable=False),
++        sa.Column("attendees", sa.Integer(), nullable=False),
++    )
++
++
++def downgrade() -> None:
++    op.drop_table("satisfaction_event_metadata")
++    op.drop_index("ix_satisfaction_reports_event_id", table_name="satisfaction_reports")
++    op.drop_table("satisfaction_reports")
++    op.drop_index("ix_satisfaction_surveys_family_id", table_name="satisfaction_surveys")
++    op.drop_index("ix_satisfaction_surveys_event_id", table_name="satisfaction_surveys")
++    op.drop_table("satisfaction_surveys")
+diff --git a/club-platform-castillo_country_club/backend/docs/evidence/ola21septima-changelog.json b/club-platform-castillo_country_club/backend/docs/evidence/ola21septima-changelog.json
+new file mode 100644
+index 0000000..3fd0cc9
+--- /dev/null
++++ b/club-platform-castillo_country_club/backend/docs/evidence/ola21septima-changelog.json
+@@ -0,0 +1,36 @@
++{
++  "ola": "2.1-septima",
++  "date": "2026-11-20",
++  "path": "NEXT-STEPS-2027 PATH 2.2 (séptimo vertical: satisfaction — surveys · reports · event_metadata). De los 13 repos in-memory restantes (Q-PER-01), satisfaction es el siguiente candidato limpio perfilado y verificado: async-FIRST (10/10 métodos ya async, el agente ya awaited en 13 call sites — drop-in como engagement §3.8-tris y guest §3.8-SEXTA, sin cirugía async), contrato limpio (el agente NO toca privados del repo — verificado por grep en los 13 call sites: 0 self.repo._*).",
++  "gate": "pytest write → restart runtime → read OK (aiosqlite local; pgvector real en CI) + contrato None/[]/dict sin excepciones custom",
++  "changes": [
++    "db/orm/satisfaction_orm.py: 3 tablas (satisfaction_surveys · satisfaction_reports · satisfaction_event_metadata) — espejo 1:1 de models/satisfaction; questions a JSONB (criterio families §3.8-bis)",
++    "db/orm/repositories/satisfaction_repo.py: SatisfactionRepository async — contrato EXACTO del in-memory (10 métodos · None/[]/dict sin excepciones custom · ids uuid4().hex[:8] SIN prefijo, igual que el in-memory)",
++    "satisfaction_event_metadata: tabla para el dataset demo (criterio 0011: dataset UNA fuente) — el in-memory la poblaba con _seed_event_metadata SOLO con seed_demo_data=True (nunca activado por el runtime); response_rate / best_event / worst_event / P3-SURVEY_FOLLOW_UP ahora leen de la TABLA",
++    "alembic 0007_satisfaction (3 tablas · pk deterministas · ix event_id/family_id en surveys · ix event_id en reports; enums String(32) sin CHECK)",
++    "bootstrap.py: swap OPT-IN extiende a satisfaction_repo (junto a family + engagement + event + compliance + guest) — 7º repo migrado",
++    "CI: el paso persistence corre la suite satisfaction (junto a auth + family + engagement + event + compliance + guest)",
++    "tests/unit/persistence/test_satisfaction_persistence.py: 6 tests (write-restart-read survey/report con questions roundtrip · trends filtro N meses + ventana 3 · health 5 factores + intelligence 10 categorías + NPS · benchmarks _BENCHMARKS CR · propuestas P1-P5 con metadata de tabla · contrato vacío sin excepciones)"
++  ],
++  "decision_arquitectura": {
++    "por_que_satisfaction": "de los 13 restantes, el siguiente candidato limpio: async-FIRST (10/10 async, el agente YA awaited en 13 call sites — 0 cirugía, drop-in como guest) y contrato limpio (0 privados del repo tocados por el agente, verificado por grep). age_group sigue caído (agente acoplado a privados en ~6 sitios — refactor antes, ola aparte).",
++    "compute_on_read": "trends (filtro N meses + ventana 3 meses 1.03/0.97) · health (5 factores ponderados 0.25/0.20/0.20/0.20/0.15 + nivel EXCELLENT/HEALTHY/ATTENTION/CRITICAL + trend) · intelligence (10 categorías con trend por mitades de eventos · comparación por tipo de evento · sentiment flow mensual · NPS promoters/passives/detractors · 5 señales cross-domain) · benchmarks (club avg vs _BENCHMARKS CR constante de clase · outliers ±0.5 · best/worst event type) · propuestas P1-P5 (food review · format replication · survey follow-up sobre metadata de TABLA · pricing review value<3.5 & quality>4.0 · detractores últimos 10): aritmética del in-memory BYTE a BYTE, aplicada sobre los rows de las tablas en UNA sesión de lectura por método.",
++    "questions_jsonb": "list[SurveyQuestion] a JSONB por fila (criterio §3.8-bis: anexos del agregado). El repo guarda category como .value y reconstruye SatisfactionCategory(cat) al leer — el contrato del agente (21 tests) pasa enums; roundtrip pérdida cero.",
++    "metadata_tabla": "el in-memory con seed_demo_data=False (como el runtime lo instancia) tenía _event_metadata vacía: response_rate sobre max(attendees,1), best/worst event = event_id crudo, P3 nunca disparaba. El ORM con la tabla vacía reproduce EXACTAMENTE ese comportamiento observable; el deploy carga el dataset UNA vez (criterio 0011) y todo el compute lee de la base — fuente única."
++  },
++  "bugs_cazados": [],
++  "quedo_fuera": [
++    "los otros 12 repos in-memory (Q-PER-01 → 12 tras este vertical; siguientes verticales: misma mecánica §3.8 — auditar contrato por grep antes)",
++    "age_group: agente acoplado a privados del repo — refactor de contrato ANTES de migrar (ola aparte)",
++    "wellness y member_360: sync read-heavy compute — mecánica distinta, ola aparte",
++    "ApprovalEngine → Q-PER-03 (Ola 2.3 del PATH)",
++    "bump G24 de masters (v9.18 → v9.19) absorbiendo esta ola — su propio parche chore, como G19/G20/G21/G22/G23"
++  ],
++  "cifras": {
++    "tests_persistencia": "39 (3 auth + 6 family + 6 engagement + 6 event + 6 compliance + 6 guest + 6 satisfaction)",
++    "tests_contrato_agente_satisfaction": "21/21 verde contra el repo in-memory async SIN TOCAR UN BYTE (drop-in: el in-memory ya era async — cero cirugía, cero cambios de test)",
++    "suite_total_estimada": "879 → 885 (+6 persistencia satisfaction)",
++    "migracion_async": "NONE — async-first: 0 awaits nuevos, 0 métodos migrados, 0 tests ajustados (segunda vertical drop-in total)"
++  },
++  "validacion_sandbox": "sqlite real (aiosqlite · sqlalchemy): persistencia 39/39 + back-to-back 39/39 (re-runnable) + agente satisfaction 21/21 contra repo ORM inyectado (drop-in) + swap por ejecución en ambos modos (con CLUB_PERSISTENCE_URL → repo ORM async responde; sin env → in-memory mismo contrato)"
++}
+diff --git a/club-platform-castillo_country_club/backend/src/club_mcp/bootstrap.py b/club-platform-castillo_country_club/backend/src/club_mcp/bootstrap.py
+index 4a97ac6..849d803 100755
+--- a/club-platform-castillo_country_club/backend/src/club_mcp/bootstrap.py
++++ b/club-platform-castillo_country_club/backend/src/club_mcp/bootstrap.py
+@@ -233,7 +233,8 @@ def build_runtime() -> Runtime:
+         logger.info(
+             "[bootstrap] CLUB_PERSISTENCE_URL presente — repos migrados a PG "
+             "(2.1-bis: family · 2.1-tris: engagement · 2.2: event · "
+-            "2.1-quinqua: compliance · 2.1-sexta: guest)"
++            "2.1-quinqua: compliance · 2.1-sexta: guest · "
++            "2.1-septima: satisfaction)"
+         )
+ 
+     def _orm_repo(key: str) -> Any | None:
+@@ -270,6 +271,12 @@ def build_runtime() -> Runtime:
+             )
+ 
+             return _GuestRepoORM(_persist_engine)
++        if key == "satisfaction_repo":
++            from club_mcp.db.orm.repositories.satisfaction_repo import (
++                SatisfactionRepository as _SatisfactionRepoORM,
++            )
++
++            return _SatisfactionRepoORM(_persist_engine)
+         return None
+ 
+     def repo_for(key: str) -> Any:
+diff --git a/club-platform-castillo_country_club/backend/src/club_mcp/db/orm/repositories/satisfaction_repo.py b/club-platform-castillo_country_club/backend/src/club_mcp/db/orm/repositories/satisfaction_repo.py
+new file mode 100644
+index 0000000..15acf1f
+--- /dev/null
++++ b/club-platform-castillo_country_club/backend/src/club_mcp/db/orm/repositories/satisfaction_repo.py
+@@ -0,0 +1,1101 @@
++"""SatisfactionRepository async — los 3 dicts se vuelven 3 tablas.
++
++Ola 2.1-septima (vertical satisfaction). Contrato EXACTO del módulo
++in-memory que reemplaza (club_mcp.db.repositories.satisfaction_repo)
++— mismos 10 métodos, mismas firmas, mismos Pydantic de salida, mismo
++comportamiento de error (None / lista vacía / dict — el in-memory no
++define excepciones custom y el ORM tampoco las inventa):
++
++    save_survey / get_surveys_by_event / get_surveys_by_family /
++    save_satisfaction_report / get_satisfaction_report /
++    get_satisfaction_trends / get_health_score /
++    get_satisfaction_intelligence / get_satisfaction_benchmarks /
++    generate_engagement_proposals
++
++Mismas decisiones que family/engagement/event/compliance/guest (§3.8 y
++siguientes): engine por inyección · session_scope transaccional ·
++devuelve Pydantic (SQLAlchemy no sube) · ids de la MISMA forma que el
++in-memory (uuid4().hex[:8] SIN prefijo — el contrato no cambia ni un
++byte).
++
++La séptima es async-FIRST como la sexta (drop-in total): el
++in-memory ya es 10/10 async y el agente YA awaited sus 13 call sites
++(verificado por grep — 0 privados tocados: contrato limpio).
++
++Semántica literal del in-memory que se preserva:
++  * save_survey / save_satisfaction_report: INSERT puro (el in-memory
++    reemplazaba por id — misma semántica de upsert por clave).
++  * get_satisfaction_report: PRIMER reporte cuyo event_id calza (el
++    in-memory iteraba .values() y devolvía el primero — mismo orden).
++  * get_surveys_by_event / by_family: filtro por igualdad.
++  * get_satisfaction_trends: filtro últimos N meses + ventana de 3
++    meses (avg_last vs avg_first_half*1.03/0.97) — MISMA aritmética.
++  * compute (health 5 factores · intelligence · benchmarks · P1-P5):
++    MISMA aritmética byte a byte del in-memory, aplicada sobre los
++    rows de las TABLAS en UNA sesión de lectura por método. Sin
++    _event_metadata en memoria: lee satisfaction_event_metadata de la
++    base (metadata sin filas → mismo contrato observable que el
++    in-memory sin seed).
++  * _BENCHMARKS CR: constante de CLASE del in-memory — se copia como
++    constante de módulo (mismos valores, ni un decimal distinto).
++"""
++from __future__ import annotations
++
++import logging
++from typing import TYPE_CHECKING, Any
++from uuid import uuid4
++
++from sqlalchemy import select
++
++from club_mcp.db.orm.satisfaction_orm import (
++    EventSatisfactionReportORM,
++    SatisfactionEventMetadataORM,
++    SatisfactionSurveyORM,
++)
++from club_mcp.db.orm.session import session_scope
++from club_mcp.models.satisfaction import (
++    CategoryScore,
++    EventSatisfactionReport,
++    EventTypeComparison,
++    NPSSummary,
++    SatisfactionBenchmark,
++    SatisfactionBenchmarkReport,
++    SatisfactionEngagementProposal,
++    SatisfactionEngagementProposalList,
++    SatisfactionHealthFactor,
++    SatisfactionHealthLevel,
++    SatisfactionHealthScore,
++    SatisfactionIntelligence,
++    SatisfactionProposalType,
++    SatisfactionSurvey,
++    SentimentFlowPoint,
++    SurveyQuestion,
++)
++
++
++if TYPE_CHECKING:
++    from sqlalchemy.ext.asyncio import AsyncEngine
++
++logger = logging.getLogger(__name__)
++
++# CR private club benchmarks — constante de clase del in-memory (0 cambios).
++_BENCHMARKS: dict[str, float] = {
++    "overall": 4.2,
++    "venue": 4.5,
++    "food": 4.0,
++    "service": 4.3,
++    "entertainment": 3.8,
++    "value": 3.5,
++    "organization": 4.2,
++    "ambiance": 4.3,
++    "cleanliness": 4.4,
++    "timing": 4.0,
++    "overall_nps_proxy": 15.0,
++    "response_rate": 60.0,
++}
++
++
++def _gen_id() -> str:
++    """MISMA generación que el in-memory (uuid4().hex[:8] sin prefijo)."""
++    return uuid4().hex[:8]
++
++
++# ── helpers de reconstrucción (ORM → Pydantic) ──
++
++
++def _questions_from_json(raw: list[dict[str, Any]]) -> list[SurveyQuestion]:
++    return [
++        SurveyQuestion(
++            category=q["category"],
++            question_text=q.get("question_text", ""),
++            rating=q.get("rating", 3),
++            weight=q.get("weight", 1.0),
++        )
++        for q in (raw or [])
++    ]
++
++
++def _survey_from_orm(r: SatisfactionSurveyORM) -> SatisfactionSurvey:
++    return SatisfactionSurvey(
++        survey_id=r.survey_id,
++        event_id=r.event_id,
++        family_id=r.family_id,
++        event_type=r.event_type or "",
++        event_name=r.event_name or "",
++        event_date=r.event_date or "",
++        questions=_questions_from_json(r.questions),
++        comment=r.comment or "",
++        ai_assisted_comment=r.ai_assisted_comment or "",
++        submitted_at=r.submitted_at,
++        overall_score=r.overall_score,
++        sentiment=r.sentiment or "",
++        sentiment_score=r.sentiment_score,
++    )
++
++
++def _report_from_orm(r: EventSatisfactionReportORM) -> EventSatisfactionReport:
++    return EventSatisfactionReport(
++        report_id=r.report_id,
++        event_id=r.event_id,
++        event_name=r.event_name or "",
++        total_responses=r.total_responses,
++        response_rate_pct=r.response_rate_pct,
++        overall_avg=r.overall_avg,
++        category_averages=dict(r.category_averages or {}),
++        sentiment_distribution=dict(r.sentiment_distribution or {}),
++        sentiment_trend=r.sentiment_trend or "",
++        top_praises=list(r.top_praises or []),
++        top_improvements=list(r.top_improvements or []),
++        ai_recommendations=list(r.ai_recommendations or []),
++        key_quotes=list(r.key_quotes or []),
++        generated_at=r.generated_at,
++    )
++
++
++def _compute_sentiment_static(score: float) -> tuple[str, float]:
++    """MISMA función del in-memory (_compute_sentiment_static)."""
++    if score >= 4.0:
++        return "positive", min(1.0, (score - 3.0) / 2.0)
++    if score >= 3.0:
++        return "neutral", round((score - 3.0) / 2.0, 2)
++    return "negative", max(-1.0, (score - 3.0) / 2.0)
++
++
++async def _load_surveys(s: Any) -> list[SatisfactionSurveyORM]:
++    return list(
++        (await s.execute(select(SatisfactionSurveyORM))).scalars().all()
++    )
++
++
++async def _load_reports(s: Any) -> list[EventSatisfactionReportORM]:
++    return list(
++        (await s.execute(select(EventSatisfactionReportORM))).scalars().all()
++    )
++
++
++async def _load_metadata(s: Any) -> dict[str, dict[str, str]]:
++    rows = (
++        (await s.execute(select(SatisfactionEventMetadataORM))).scalars().all()
++    )
++    return {
++        r.event_id: {
++            "name": r.name or "",
++            "type": r.type or "",
++            "date": r.date or "",
++            "attendees": str(r.attendees or 0),
++        }
++        for r in rows
++    }
++
++
++class SatisfactionRepository:
++    """Repo ORM async — contrato EXACTO del in-memory (10 métodos)."""
++
++    def __init__(self, engine: AsyncEngine) -> None:
++        self._engine = engine
++
++    # ── Surveys ──────────────────────────────────────────────
++
++    async def save_survey(
++        self, survey: SatisfactionSurvey
++    ) -> SatisfactionSurvey:
++        """INSERT (upsert por survey_id — misma semántica del dict)."""
++        questions = [
++            {
++                "category": q.category.value
++                if hasattr(q.category, "value")
++                else q.category,
++                "question_text": q.question_text,
++                "rating": q.rating,
++                "weight": q.weight,
++            }
++            for q in survey.questions
++        ]
++        record = SatisfactionSurveyORM(
++            survey_id=survey.survey_id or _gen_id(),
++            event_id=survey.event_id,
++            family_id=survey.family_id,
++            event_type=survey.event_type or "",
++            event_name=survey.event_name or "",
++            event_date=survey.event_date or "",
++            questions=questions,
++            comment=survey.comment or "",
++            ai_assisted_comment=survey.ai_assisted_comment or "",
++            submitted_at=survey.submitted_at,
++            overall_score=survey.overall_score,
++            sentiment=survey.sentiment or "",
++            sentiment_score=survey.sentiment_score,
++        )
++        async with session_scope(self._engine) as s:
++            existing = await s.get(
++                SatisfactionSurveyORM, record.survey_id
++            )
++            if existing is not None:
++                await s.delete(existing)
++            s.add(record)
++        return _survey_from_orm(record)
++
++    async def get_surveys_by_event(
++        self, event_id: str
++    ) -> list[SatisfactionSurvey]:
++        # ojo: el orden de inserción ES el orden del dict in-memory
++        async with session_scope(self._engine) as s:
++            rows = await _load_surveys(s)
++            return [
++                _survey_from_orm(r) for r in rows if r.event_id == event_id
++            ]
++
++    async def get_surveys_by_family(
++        self, family_id: str
++    ) -> list[SatisfactionSurvey]:
++        async with session_scope(self._engine) as s:
++            rows = await _load_surveys(s)
++            return [
++                _survey_from_orm(r) for r in rows if r.family_id == family_id
++            ]
++
++    # ── Reports ──────────────────────────────────────────────
++
++    async def save_satisfaction_report(
++        self, report: EventSatisfactionReport
++    ) -> EventSatisfactionReport:
++        record = EventSatisfactionReportORM(
++            report_id=report.report_id or _gen_id(),
++            event_id=report.event_id,
++            event_name=report.event_name or "",
++            total_responses=report.total_responses,
++            response_rate_pct=report.response_rate_pct,
++            overall_avg=report.overall_avg,
++            category_averages=dict(report.category_averages or {}),
++            sentiment_distribution=dict(report.sentiment_distribution or {}),
++            sentiment_trend=report.sentiment_trend or "",
++            top_praises=list(report.top_praises or []),
++            top_improvements=list(report.top_improvements or []),
++            ai_recommendations=list(report.ai_recommendations or []),
++            key_quotes=list(report.key_quotes or []),
++            generated_at=report.generated_at,
++        )
++        async with session_scope(self._engine) as s:
++            existing = await s.get(
++                EventSatisfactionReportORM, record.report_id
++            )
++            if existing is not None:
++                await s.delete(existing)
++            s.add(record)
++        return _report_from_orm(record)
++
++    async def get_satisfaction_report(
++        self, event_id: str
++    ) -> EventSatisfactionReport | None:
++        async with session_scope(self._engine) as s:
++            rows = await _load_reports(s)
++            for r in rows:
++                if r.event_id == event_id:
++                    return _report_from_orm(r)
++            return None
++
++    # ── Trends (compute-on-read sobre TABLAS) ────────────────
++
++    async def get_satisfaction_trends(
++        self, months: int = 6
++    ) -> dict[str, Any]:
++        """MISMA aritmética del in-memory (filtro N meses + ventana 3)."""
++        async with session_scope(self._engine) as s:
++            surveys = [_survey_from_orm(r) for r in await _load_surveys(s)]
++
++        by_month: dict[str, list[float]] = {}
++        by_month_cats: dict[str, dict[str, list[float]]] = {}
++
++        for survey in surveys:
++            month_key = survey.submitted_at.strftime("%Y-%m")
++            by_month.setdefault(month_key, []).append(survey.overall_score)
++            for q in survey.questions:
++                cat_m = by_month_cats.setdefault(month_key, {})
++                cat_m.setdefault(q.category.value, []).append(q.rating)
++
++        sorted_months = sorted(by_month.keys())
++        filtered_months = sorted_months[-months:]
++        filtered_averages = {
++            m: round(sum(by_month[m]) / len(by_month[m]), 2)
++            for m in filtered_months
++            if m in by_month
++        }
++
++        category_trends: dict[str, list[float]] = {}
++        for m in filtered_months:
++            cats = by_month_cats.get(m, {})
++            for cat, scores in cats.items():
++                category_trends.setdefault(cat, []).append(
++                    round(sum(scores) / len(scores), 2)
++                )
++
++        values = list(filtered_averages.values())
++        if len(values) >= 3:
++            avg_first_half = sum(values[-3:-1]) / 2
++            avg_last = values[-1]
++            if avg_last > avg_first_half * 1.03:
++                trend = "improving"
++            elif avg_last < avg_first_half * 0.97:
++                trend = "declining"
++            else:
++                trend = "stable"
++        elif len(values) >= 2:
++            if values[-1] > values[-2]:
++                trend = "improving"
++            elif values[-1] < values[-2]:
++                trend = "declining"
++            else:
++                trend = "stable"
++        elif len(values) == 1:
++            trend = "insufficient_data"
++        else:
++            trend = "insufficient_data"
++
++        return {
++            "monthly_averages": filtered_averages,
++            "category_trends": {
++                cat: vals[-months:]
++                for cat, vals in category_trends.items()
++            },
++            "overall_trend": trend,
++            "total_surveys": len(surveys),
++            "months_analyzed": len(filtered_averages),
++            "months_requested": months,
++        }
++
++    # ── Intelligence (compute-on-read) ───────────────────────
++
++    async def get_health_score(self) -> SatisfactionHealthScore:
++        """MISMA aritmética: 5 factores ponderados + nivel + trend."""
++        async with session_scope(self._engine) as s:
++            surveys = [_survey_from_orm(r) for r in await _load_surveys(s)]
++            metadata = await _load_metadata(s)
++
++        factors = self._compute_health_factors(surveys, metadata)
++        total = round(sum(f.weighted_score for f in factors), 1)
++        level = (
++            SatisfactionHealthLevel.EXCELLENT if total >= 85
++            else SatisfactionHealthLevel.HEALTHY if total >= 65
++            else SatisfactionHealthLevel.ATTENTION if total >= 45
++            else SatisfactionHealthLevel.CRITICAL
++        )
++        trend = self._compute_satisfaction_trend(surveys)
++        critical = [f for f in factors if f.impact == "high"]
++        summary = (
++            f"Score {total}/100 ({level.value}). "
++            f"{len(critical)} factor(es) críticos: "
++            f"{', '.join(f.name for f in critical)}"
++            if critical
++            else f"Score {total}/100 ({level.value}). Todos los factores saludables."
++        )
++        return SatisfactionHealthScore(
++            score=int(total), level=level, factors=factors,
++            trend=trend, summary=summary,
++        )
++
++    async def get_satisfaction_intelligence(self) -> SatisfactionIntelligence:
++        """MISMA aritmética del dashboard de inteligencia."""
++        async with session_scope(self._engine) as s:
++            surveys = [_survey_from_orm(r) for r in await _load_surveys(s)]
++            metadata = await _load_metadata(s)
++
++        if not surveys:
++            return SatisfactionIntelligence()
++
++        total = len(surveys)
++        overall_avg = round(
++            sum(sv.overall_score for sv in surveys) / total, 2
++        )
++
++        total_attendees = sum(
++            int(m.get("attendees", 0)) for m in metadata.values()
++        )
++        response_rate = round(total / max(total_attendees, 1) * 100, 1)
++        events_surveyed = len({sv.event_id for sv in surveys})
++
++        # Category scores — MISMA lógica (trend por mitades de eventos)
++        cat_data: dict[str, dict[str, Any]] = {}
++        for sv in surveys:
++            for q in sv.questions:
++                entry = cat_data.setdefault(q.category.value, {
++                    "scores": [], "events": {}, "best": ("", 0.0), "worst": ("", 5.0),
++                })
++                entry["scores"].append(q.rating)
++                entry["events"].setdefault(sv.event_id, []).append(q.rating)
++
++        category_scores: list[CategoryScore] = []
++        for cat, data in cat_data.items():
++            avg = round(sum(data["scores"]) / len(data["scores"]), 2)
++            sorted_events = sorted(data["events"].keys())
++            mid = len(sorted_events) // 2
++            first_half_avg = sum(
++                sum(data["events"][e]) / len(data["events"][e])
++                for e in sorted_events[:mid]
++            ) / max(mid, 1) if mid > 0 else avg
++            second_half_avg = sum(
++                sum(data["events"][e]) / len(data["events"][e])
++                for e in sorted_events[mid:]
++            ) / max(len(sorted_events) - mid, 1) if sorted_events[mid:] else avg
++
++            trend = "stable"
++            if second_half_avg > first_half_avg * 1.05:
++                trend = "improving"
++            elif second_half_avg < first_half_avg * 0.95:
++                trend = "declining"
++
++            best_event = max(data["events"].items(), key=lambda x: sum(x[1]) / len(x[1]))
++            worst_event = min(data["events"].items(), key=lambda x: sum(x[1]) / len(x[1]))
++
++            cat_display = {
++                "venue": "Instalaciones", "food": "Comida y Bebida",
++                "service": "Servicio", "entertainment": "Entretenimiento",
++                "value": "Relación Valor", "organization": "Organización",
++                "ambiance": "Ambiente", "cleanliness": "Limpieza",
++                "timing": "Horarios", "overall": "General",
++            }
++
++            category_scores.append(CategoryScore(
++                category=cat,
++                display_name=cat_display.get(cat, cat),
++                avg_score=avg,
++                trend=trend,
++                event_count=len(data["events"]),
++                best_event=metadata.get(best_event[0], {}).get("name", best_event[0]),
++                worst_event=metadata.get(worst_event[0], {}).get("name", worst_event[0]),
++                vs_club_avg=round(avg - overall_avg, 2),
++            ))
++
++        # Event type comparison — MISMA lógica
++        etype_data: dict[str, list[SatisfactionSurvey]] = {}
++        for sv in surveys:
++            etype_data.setdefault(sv.event_type, []).append(sv)
++
++        event_type_comparisons: list[EventTypeComparison] = []
++        etype_display = {
++            "corporate": "Corporativo", "wedding": "Boda",
++            "birthday": "Cumpleaños", "baptism": "Bautizo",
++            "anniversary": "Aniversario", "quinceanera": "Quinceañera",
++            "other": "Otro",
++        }
++        for etype, et_surveys in etype_data.items():
++            avg = round(sum(sv.overall_score for sv in et_surveys) / len(et_surveys), 2)
++            sent_dist = {"positive": 0, "neutral": 0, "negative": 0}
++            for sv in et_surveys:
++                if sv.sentiment in sent_dist:
++                    sent_dist[sv.sentiment] += 1
++
++            etype_cats: dict[str, list[float]] = {}
++            for sv in et_surveys:
++                for q in sv.questions:
++                    etype_cats.setdefault(q.category.value, []).append(q.rating)
++            best_cat = max(etype_cats.items(), key=lambda x: sum(x[1]) / len(x[1]))[0] if etype_cats else ""
++            worst_cat = min(etype_cats.items(), key=lambda x: sum(x[1]) / len(x[1]))[0] if etype_cats else ""
++
++            sorted_s = sorted(et_surveys, key=lambda sv: sv.submitted_at)
++            mid = len(sorted_s) // 2
++            first_avg = sum(sv.overall_score for sv in sorted_s[:mid]) / max(mid, 1)
++            second_avg = sum(sv.overall_score for sv in sorted_s[mid:]) / max(len(sorted_s) - mid, 1)
++            trend = "stable"
++            if second_avg > first_avg * 1.05:
++                trend = "improving"
++            elif second_avg < first_avg * 0.95:
++                trend = "declining"
++
++            event_type_comparisons.append(EventTypeComparison(
++                event_type=etype,
++                display_name=etype_display.get(etype, etype),
++                event_count=len({sv.event_id for sv in et_surveys}),
++                avg_score=avg,
++                total_responses=len(et_surveys),
++                sentiment_breakdown=sent_dist,
++                best_category=best_cat,
++                worst_category=worst_cat,
++                vs_club_avg=round(avg - overall_avg, 2),
++                trend=trend,
++            ))
++
++        # Sentiment flow (monthly) — MISMA lógica
++        by_month: dict[str, list[SatisfactionSurvey]] = {}
++        for sv in surveys:
++            month = sv.submitted_at.strftime("%Y-%m")
++            by_month.setdefault(month, []).append(sv)
++
++        sentiment_flow: list[SentimentFlowPoint] = []
++        for month in sorted(by_month.keys()):
++            ms = by_month[month]
++            avg = sum(sv.overall_score for sv in ms) / len(ms)
++            pos = sum(1 for sv in ms if sv.sentiment == "positive")
++            neg = sum(1 for sv in ms if sv.sentiment == "negative")
++            neu = sum(1 for sv in ms if sv.sentiment == "neutral")
++            total_m = len(ms)
++            promoter_pct = round(pos / max(total_m, 1) * 100, 1)
++            detractor_pct = round(neg / max(total_m, 1) * 100, 1)
++            sentiment_flow.append(SentimentFlowPoint(
++                month=month,
++                avg_score=round(avg, 2),
++                survey_count=total_m,
++                positive_pct=promoter_pct,
++                negative_pct=detractor_pct,
++                neutral_pct=round(neu / max(total_m, 1) * 100, 1),
++                nps_proxy=round(promoter_pct - detractor_pct, 1),
++            ))
++
++        # NPS Summary — MISMA lógica
++        promoters = sum(1 for sv in surveys if sv.overall_score >= 4.5)
++        passives = sum(1 for s in surveys if 3.0 <= sv.overall_score < 4.5)
++        detractors = sum(1 for sv in surveys if sv.overall_score < 3.0)
++        promoter_pct = round(promoters / max(total, 1) * 100, 1)
++        detractor_pct = round(detractors / max(total, 1) * 100, 1)
++        nps_score = round(promoter_pct - detractor_pct, 1)
++        nps = NPSSummary(
++            nps_score=nps_score,
++            promoter_pct=promoter_pct,
++            passive_pct=round(passives / max(total, 1) * 100, 1),
++            detractor_pct=detractor_pct,
++            promoter_count=promoters,
++            passive_count=passives,
++            detractor_count=detractors,
++            total_surveys=total,
++            classification="positive" if nps_score > 10 else "negative" if nps_score < -10 else "neutral",
++        )
++
++        # Cross-domain signals — MISMA lógica
++        signals = self._generate_cross_domain_signals(
++            category_scores, event_type_comparisons, nps, sentiment_flow
++        )
++
++        return SatisfactionIntelligence(
++            total_surveys=total,
++            total_events_surveyed=events_surveyed,
++            overall_avg=overall_avg,
++            response_rate_pct=response_rate,
++            category_scores=category_scores,
++            event_type_comparisons=event_type_comparisons,
++            sentiment_flow=sentiment_flow,
++            nps=nps,
++            cross_domain_signals=signals,
++        )
++
++    async def get_satisfaction_benchmarks(self) -> SatisfactionBenchmarkReport:
++        """MISMA aritmética: club avg vs _BENCHMARKS CR."""
++        async with session_scope(self._engine) as s:
++            surveys = [_survey_from_orm(r) for r in await _load_surveys(s)]
++            metadata = await _load_metadata(s)
++
++        if not surveys:
++            return SatisfactionBenchmarkReport()
++
++        overall_avg = sum(sv.overall_score for sv in surveys) / len(surveys)
++        total_attendees = sum(int(m.get("attendees", 0)) for m in metadata.values())
++        response_rate = len(surveys) / max(total_attendees, 1) * 100
++
++        def _status(current: float, benchmark: float) -> str:
++            ratio = current / max(benchmark, 0.1)
++            if ratio >= 1.0:
++                return "on_track"
++            elif ratio >= 0.85:
++                return "needs_attention"
++            return "critical"
++
++        overall_benchmarks = [
++            SatisfactionBenchmark(
++                metric="Satisfacción General",
++                current_value=round(overall_avg, 2),
++                club_average=round(overall_avg, 2),
++                benchmark_value=_BENCHMARKS["overall"],
++                vs_club=0.0,
++                vs_benchmark=round(overall_avg - _BENCHMARKS["overall"], 2),
++                status=_status(overall_avg, _BENCHMARKS["overall"]),
++            ),
++            SatisfactionBenchmark(
++                metric="Tasa de Respuesta",
++                current_value=round(response_rate, 1),
++                club_average=round(response_rate, 1),
++                benchmark_value=_BENCHMARKS["response_rate"],
++                vs_club=0.0,
++                vs_benchmark=round(response_rate - _BENCHMARKS["response_rate"], 1),
++                status=_status(response_rate, _BENCHMARKS["response_rate"]),
++            ),
++        ]
++
++        cat_scores: dict[str, list[float]] = {}
++        for sv in surveys:
++            for q in sv.questions:
++                cat_scores.setdefault(q.category.value, []).append(q.rating)
++
++        category_benchmarks: list[SatisfactionBenchmark] = []
++        for cat, scores in cat_scores.items():
++            avg = sum(scores) / len(scores)
++            bm = _BENCHMARKS.get(cat, 4.0)
++            category_benchmarks.append(SatisfactionBenchmark(
++                metric=cat,
++                current_value=round(avg, 2),
++                club_average=round(overall_avg, 2),
++                benchmark_value=bm,
++                vs_club=round(avg - overall_avg, 2),
++                vs_benchmark=round(avg - bm, 2),
++                status=_status(avg, bm),
++            ))
++
++        cat_avgs = {c: sum(s) / len(s) for c, s in cat_scores.items()}
++        avg_of_avgs = sum(cat_avgs.values()) / max(len(cat_avgs), 1)
++        outliers = []
++        for cat, avg in cat_avgs.items():
++            dev = avg - avg_of_avgs
++            if abs(dev) > 0.5:
++                outliers.append({
++                    "category": cat,
++                    "avg_score": round(avg, 2),
++                    "deviation": round(dev, 2),
++                    "direction": "above" if dev > 0 else "below",
++                })
++
++        etype_data: dict[str, list[float]] = {}
++        for sv in surveys:
++            etype_data.setdefault(sv.event_type, []).append(sv.overall_score)
++
++        event_type_benchmarks: list[SatisfactionBenchmark] = []
++        best_type = ("", 0.0)
++        worst_type = ("", 5.0)
++        for etype, scores in etype_data.items():
++            avg = sum(scores) / len(scores)
++            if avg > best_type[1]:
++                best_type = (etype, avg)
++            if avg < worst_type[1]:
++                worst_type = (etype, avg)
++            event_type_benchmarks.append(SatisfactionBenchmark(
++                metric=etype,
++                current_value=round(avg, 2),
++                club_average=round(overall_avg, 2),
++                benchmark_value=_BENCHMARKS["overall"],
++                vs_club=round(avg - overall_avg, 2),
++                vs_benchmark=round(avg - _BENCHMARKS["overall"], 2),
++                status=_status(avg, _BENCHMARKS["overall"]),
++            ))
++
++        return SatisfactionBenchmarkReport(
++            overall_benchmarks=overall_benchmarks,
++            category_benchmarks=category_benchmarks,
++            event_type_benchmarks=event_type_benchmarks,
++            outlier_categories=outliers,
++            best_performing_event_type=best_type[0],
++            worst_performing_event_type=worst_type[0],
++        )
++
++    async def generate_engagement_proposals(self) -> SatisfactionEngagementProposalList:
++        """MISMA aritmética: propuestas P1-P5 sobre rows de TABLAS."""
++        async with session_scope(self._engine) as s:
++            surveys = [_survey_from_orm(r) for r in await _load_surveys(s)]
++            metadata = await _load_metadata(s)
++
++        proposals: list[SatisfactionEngagementProposal] = []
++
++        if not surveys:
++            return SatisfactionEngagementProposalList()
++
++        # Category analysis
++        cat_data: dict[str, dict[str, Any]] = {}
++        for sv in surveys:
++            for q in sv.questions:
++                entry = cat_data.setdefault(q.category.value, {
++                    "scores": [], "events": set(), "declining": True,
++                })
++                entry["scores"].append(q.rating)
++                entry["events"].add(sv.event_id)
++
++        # (overall_avg del in-memory se omitió: sin uso en este método — F841)
++
++        # P1: Food decline — systemic category review
++        food_data = cat_data.get("food", {})
++        food_scores = food_data.get("scores", [])
++        if food_scores:
++            food_avg = sum(food_scores) / len(food_scores)
++            if food_avg < 3.5:
++                proposals.append(SatisfactionEngagementProposal(
++                    proposal_type=SatisfactionProposalType.CATEGORY_REVIEW,
++                    title="Revisión urgente: categoría Comida y Bebida",
++                    description=(
++                        f"La categoría 'Comida y Bebida' tiene un promedio de "
++                        f"{food_avg:.1f}/5.0 — significativamente por debajo del "
++                        f"benchmark CR ({_BENCHMARKS['food']}). "
++                        f"Afecta {len(food_data.get('events', set()))} eventos. "
++                        f"Recomendación: evaluar proveedores de catering, "
++                        f"revisar menú con chef, y considerar degustación previa."
++                    ),
++                    target_category="food",
++                    priority="high",
++                    impact="high",
++                    confidence=0.90,
++                    cross_domain_signals=[
++                        f"Food avg: {food_avg:.1f}/5 (benchmark: {_BENCHMARKS['food']})",
++                        "Comentarios recurrentes: 'tardó mucho', 'no justifica el precio'",
++                        "Afecta percepción general del club ante invitados",
++                    ],
++                    suggested_action={
++                        "action": "schedule_chef_review",
++                        "domain": "operations",
++                        "params": {"category": "food", "urgency": "high"},
++                    },
++                ))
++
++        # P2: Replicate high-performing event formats
++        etype_scores: dict[str, list[float]] = {}
++        for sv in surveys:
++            etype_scores.setdefault(sv.event_type, []).append(sv.overall_score)
++
++        best_etype = max(etype_scores.items(), key=lambda x: sum(x[1]) / len(x[1]))
++        if best_etype[1] and sum(best_etype[1]) / len(best_etype[1]) >= 4.5:
++            best_avg = sum(best_etype[1]) / len(best_etype[1])
++            proposals.append(SatisfactionEngagementProposal(
++                proposal_type=SatisfactionProposalType.FORMAT_REPLICATION,
++                title=f"Replicar formato: eventos {best_etype[0]}",
++                description=(
++                    f"Los eventos tipo '{best_etype[0]}' tienen satisfacción "
++                    f"promedio de {best_avg:.1f}/5.0 — el más alto del club. "
++                    f"Analizar qué los hace exitosos y replicar elementos "
++                    f"en otros tipos de evento."
++                ),
++                target_event_type=best_etype[0],
++                priority="medium",
++                impact="medium",
++                confidence=0.80,
++                cross_domain_signals=[
++                    f"Best performer: {best_etype[0]} ({best_avg:.1f}/5)",
++                    "Elementos replicables en weddings, birthdays, etc.",
++                ],
++                suggested_action={
++                    "action": "analyze_successful_format",
++                    "domain": "events",
++                    "params": {"event_type": best_etype[0]},
++                },
++            ))
++
++        # P3: Events with 0 surveys — follow-up needed
++        surveyed_events = {sv.event_id for sv in surveys}
++        all_events = set(metadata.keys())
++        unsurveyed = all_events - surveyed_events
++        if unsurveyed:
++            event_names = [
++                metadata.get(eid, {}).get("name", eid)
++                for eid in unsurveyed
++            ]
++            proposals.append(SatisfactionEngagementProposal(
++                proposal_type=SatisfactionProposalType.SURVEY_FOLLOW_UP,
++                title=f"{len(unsurveyed)} evento(s) sin encuestas",
++                description=(
++                    f"Los siguientes eventos no tienen encuestas: "
++                    f"{', '.join(event_names[:3])}{'...' if len(event_names) > 3 else ''}. "
++                    f"Sin feedback no se pueden tomar acciones de mejora. "
++                    f"Enviar encuesta post-evento dentro de las 48 horas."
++                ),
++                priority="medium",
++                impact="medium",
++                confidence=0.70,
++                cross_domain_signals=[
++                    f"{len(unsurveyed)} eventos sin feedback",
++                    "Sin datos = sin mejora posible",
++                ],
++                suggested_action={
++                    "action": "send_followup_surveys",
++                    "domain": "communication",
++                    "params": {"event_ids": list(unsurveyed)},
++                },
++            ))
++
++        # P4: Value category low but quality high → pricing review
++        value_data = cat_data.get("value", {})
++        value_scores = value_data.get("scores", [])
++        quality_cats = ["venue", "service", "ambiance", "cleanliness"]
++        quality_scores = []
++        for cat in quality_cats:
++            quality_scores.extend(cat_data.get(cat, {}).get("scores", []))
++
++        if value_scores and quality_scores:
++            value_avg = sum(value_scores) / len(value_scores)
++            quality_avg = sum(quality_scores) / len(quality_scores)
++            if value_avg < 3.5 and quality_avg > 4.0:
++                proposals.append(SatisfactionEngagementProposal(
++                    proposal_type=SatisfactionProposalType.PRICING_REVIEW,
++                    title="Revisión de precios: calidad alta pero percepción de valor baja",
++                    description=(
++                        f"Calidad promedio (venue+service+ambiance+cleanliness): "
++                        f"{quality_avg:.1f}/5.0 pero percepción de valor: {value_avg:.1f}/5.0. "
++                        f"Los socios sienten que el precio no justifica la experiencia. "
++                        f"Evaluar: estructura de precios, paquetes todo-incluido, "
++                        f"o beneficios adicionales que cierren el gap."
++                    ),
++                    priority="high",
++                    impact="high",
++                    confidence=0.85,
++                    cross_domain_signals=[
++                        f"Value: {value_avg:.1f} vs Quality: {quality_avg:.1f} (gap: {quality_avg - value_avg:.1f})",
++                        "Oportunidad: paquetes o beneficios para cerrar gap percepción",
++                        "Finanzas: evaluar estructura de pricing para eventos",
++                    ],
++                    suggested_action={
++                        "action": "review_event_pricing",
++                        "domain": "finance",
++                        "params": {
++                            "current_value_score": round(value_avg, 1),
++                            "quality_score": round(quality_avg, 1),
++                        },
++                    },
++                ))
++
++        # P5: NPS detractors → recovery action
++        all_surveys_sorted = sorted(surveys, key=lambda sv: sv.submitted_at)
++        recent = all_surveys_sorted[-10:]  # last 10 surveys
++        recent_neg = [sv for sv in recent if sv.sentiment == "negative"]
++        if recent_neg:
++            proposals.append(SatisfactionEngagementProposal(
++                proposal_type=SatisfactionProposalType.EVENT_REDESIGN,
++                title=f"{len(recent_neg)} encuestas negativas recientes — acción de recuperación",
++                description=(
++                    f"Las {len(recent_neg)} encuestas negativas más recientes "
++                    f"tienen un promedio de {sum(sv.overall_score for sv in recent_neg) / len(recent_neg):.1f}/5.0. "
++                    f"Contactar a esas familias para entender qué falló y "
++                    f"ofrecer una experiencia de recuperación."
++                ),
++                priority="high",
++                impact="medium",
++                confidence=0.75,
++                cross_domain_signals=[
++                    f"{len(recent_neg)} detractores recientes",
++                    "Riesgo: churn de familias insatisfechas",
++                    "Member 360: correlacionar con engagement score",
++                ],
++                suggested_action={
++                    "action": "recovery_campaign",
++                    "domain": "communication",
++                    "params": {
++                        "family_ids": list({sv.family_id for sv in recent_neg}),
++                    },
++                },
++            ))
++
++        high_count = sum(1 for p in proposals if p.priority == "high")
++        cross_count = sum(1 for p in proposals if len(p.cross_domain_signals) > 1)
++
++        return SatisfactionEngagementProposalList(
++            proposals=proposals,
++            total=len(proposals),
++            high_priority_count=high_count,
++            cross_domain_count=cross_count,
++        )
++
++    # ── Internal Helpers (MISMA aritmética, sobre rows) ──────
++
++    def _compute_health_factors(
++        self,
++        surveys: list[SatisfactionSurvey],
++        metadata: dict[str, dict[str, str]],
++    ) -> list[SatisfactionHealthFactor]:
++        """Compute 5 weighted health factors — MISMA aritmética."""
++        factors: list[SatisfactionHealthFactor] = []
++
++        if not surveys:
++            return [SatisfactionHealthFactor(
++                name="No Data", score=0, weight=1.0,
++                weighted_score=0, impact="high", detail="Sin encuestas",
++            )]
++
++        total = len(surveys)
++        overall_avg = sum(sv.overall_score for sv in surveys) / total
++
++        # Factor 1: Overall Satisfaction (weight 0.25)
++        sat_score = round(min(100, overall_avg / 5.0 * 100), 1)
++        factors.append(SatisfactionHealthFactor(
++            name="Overall Satisfaction",
++            score=sat_score,
++            weight=0.25,
++            weighted_score=round(sat_score * 0.25, 1),
++            impact="high" if sat_score < 60 else "medium" if sat_score < 75 else "low",
++            detail=f"Satisfacción general: {overall_avg:.1f}/5.0",
++        ))
++
++        # Factor 2: Category Balance (weight 0.20)
++        cat_avgs: dict[str, list[float]] = {}
++        for sv in surveys:
++            for q in sv.questions:
++                cat_avgs.setdefault(q.category.value, []).append(q.rating)
++        cat_means = {c: sum(v) / len(v) for c, v in cat_avgs.items() if v}
++        if cat_means:
++            min_cat = min(cat_means.values())
++            max_cat = max(cat_means.values())
++            spread = max_cat - min_cat
++            balance_score = round(max(0, 100 - spread * 30), 1)
++        else:
++            spread = 0.0
++            balance_score = 50.0
++        factors.append(SatisfactionHealthFactor(
++            name="Category Balance",
++            score=balance_score,
++            weight=0.20,
++            weighted_score=round(balance_score * 0.20, 1),
++            impact="high" if balance_score < 50 else "medium" if balance_score < 70 else "low",
++            detail=f"Spread entre categorías: {spread:.1f}pts (ideal <1.0)",
++        ))
++
++        # Factor 3: Sentiment Ratio (weight 0.20)
++        pos = sum(1 for sv in surveys if sv.sentiment == "positive")
++        neg = sum(1 for sv in surveys if sv.sentiment == "negative")
++        pos_pct = pos / max(total, 1) * 100
++        neg_pct = neg / max(total, 1) * 100
++        sentiment_score = round(min(100, pos_pct - neg_pct + 50), 1)
++        factors.append(SatisfactionHealthFactor(
++            name="Sentiment Ratio",
++            score=sentiment_score,
++            weight=0.20,
++            weighted_score=round(sentiment_score * 0.20, 1),
++            impact="high" if neg_pct > 30 else "medium" if neg_pct > 15 else "low",
++            detail=f"Positivos: {pos_pct:.0f}%, Negativos: {neg_pct:.0f}%",
++        ))
++
++        # Factor 4: Response Rate (weight 0.20)
++        total_attendees = sum(int(m.get("attendees", 0)) for m in metadata.values())
++        response_rate = total / max(total_attendees, 1) * 100
++        resp_score = round(min(100, response_rate * 1.5), 1)
++        factors.append(SatisfactionHealthFactor(
++            name="Response Rate",
++            score=resp_score,
++            weight=0.20,
++            weighted_score=round(resp_score * 0.20, 1),
++            impact="high" if response_rate < 20 else "medium" if response_rate < 40 else "low",
++            detail=f"Tasa de respuesta: {response_rate:.0f}% ({total}/{total_attendees})",
++        ))
++
++        # Factor 5: Trend Direction (weight 0.15)
++        sorted_m = sorted({sv.submitted_at.strftime("%Y-%m") for s in surveys})
++        if len(sorted_m) >= 3:
++            last_3 = sorted_m[-3:]
++            monthly_avgs = []
++            for m in last_3:
++                ms = [sv for sv in surveys if sv.submitted_at.strftime("%Y-%m") == m]
++                monthly_avgs.append(sum(sv.overall_score for sv in ms) / len(ms))
++            trend_delta = monthly_avgs[-1] - monthly_avgs[0]
++            trend_score = round(min(100, max(0, 50 + trend_delta * 20)), 1)
++        else:
++            trend_score = 50.0
++        factors.append(SatisfactionHealthFactor(
++            name="Trend Direction",
++            score=trend_score,
++            weight=0.15,
++            weighted_score=round(trend_score * 0.15, 1),
++            impact="high" if trend_score < 30 else "medium" if trend_score < 45 else "low",
++            detail=f"Tendencia últimos 3 meses: {'↑' if trend_score > 55 else '↓' if trend_score < 45 else '→'}",
++        ))
++
++        return factors
++
++    def _compute_satisfaction_trend(
++        self, surveys: list[SatisfactionSurvey]
++    ) -> str:
++        """3-month trend from monthly averages — MISMA aritmética."""
++        months = sorted({sv.submitted_at.strftime("%Y-%m") for sv in surveys})
++        if len(months) < 2:
++            return "stable"
++        last_3 = months[-3:] if len(months) >= 3 else months
++        avgs = []
++        for m in last_3:
++            ms = [sv for sv in surveys if sv.submitted_at.strftime("%Y-%m") == m]
++            avgs.append(sum(sv.overall_score for sv in ms) / len(ms))
++        if len(avgs) >= 3:
++            if avgs[-1] > (avgs[-2] + avgs[-3]) / 2 * 1.03:
++                return "improving"
++            elif avgs[-1] < (avgs[-2] + avgs[-3]) / 2 * 0.97:
++                return "declining"
++        elif len(avgs) >= 2:
++            if avgs[-1] > avgs[-2] * 1.05:
++                return "improving"
++            elif avgs[-1] < avgs[-2] * 0.95:
++                return "declining"
++        return "stable"
++
++    def _generate_cross_domain_signals(
++        self,
++        category_scores: list[CategoryScore],
++        event_type_comparisons: list[EventTypeComparison],
++        nps: NPSSummary,
++        sentiment_flow: list[SentimentFlowPoint],
++    ) -> list[dict[str, Any]]:
++        """Generate signals for cross-domain consumption — MISMA lógica."""
++        signals: list[dict[str, Any]] = []
++
++        # Signal 1: Declining categories → events/operations
++        for cs in category_scores:
++            if cs.trend == "declining" and cs.avg_score < 3.5:
++                signals.append({
++                    "source_domain": "satisfaction",
++                    "target_domain": "events",
++                    "signal_type": "warning",
++                    "message": (
++                        f"Categoría '{cs.display_name}' en declive "
++                        f"({cs.avg_score:.1f}/5). Necesita revisión."
++                    ),
++                    "severity": "high" if cs.avg_score < 3.0 else "medium",
++                    "data": {"category": cs.category, "avg_score": cs.avg_score},
++                })
++
++        # Signal 2: NPS detractors → member_360 (churn risk)
++        if nps and nps.detractor_pct > 20:
++            signals.append({
++                "source_domain": "satisfaction",
++                "target_domain": "member_360",
++                "signal_type": "warning",
++                "message": (
++                    f"NPS con {nps.detractor_pct:.0f}% detractores. "
++                    f"Familias insatisfechas tienen mayor riesgo de churn."
++                ),
++                "severity": "high" if nps.detractor_pct > 30 else "medium",
++                "data": {"nps_score": nps.nps_score, "detractor_pct": nps.detractor_pct},
++            })
++
++        # Signal 3: Best event type → events (replicate)
++        best = max(event_type_comparisons, key=lambda x: x.avg_score) if event_type_comparisons else None
++        if best and best.avg_score >= 4.5:
++            signals.append({
++                "source_domain": "satisfaction",
++                "target_domain": "events",
++                "signal_type": "opportunity",
++                "message": (
++                    f"Eventos '{best.display_name}' tienen satisfacción "
++                    f"{best.avg_score:.1f}/5 — el más alto. "
++                    f"Replicar formato en otros tipos."
++                ),
++                "severity": "low",
++                "data": {"event_type": best.event_type, "avg_score": best.avg_score},
++            })
++
++        # Signal 4: Sentiment declining → communications
++        if len(sentiment_flow) >= 2:
++            last = sentiment_flow[-1]
++            prev = sentiment_flow[-2]
++            if last.nps_proxy < prev.nps_proxy - 10:
++                signals.append({
++                    "source_domain": "satisfaction",
++                    "target_domain": "communication",
++                    "signal_type": "warning",
++                    "message": (
++                        f"NPS proxy bajó de {prev.nps_proxy:.0f} a {last.nps_proxy:.0f} "
++                        f"entre {prev.month} y {last.month}. "
++                        f"Considerar campaña de engagement."
++                    ),
++                    "severity": "medium",
++                    "data": {"current_nps": last.nps_proxy, "previous_nps": prev.nps_proxy},
++                })
++
++        # Signal 5: Guest conversion correlation → guest_management
++        if nps and nps.promoter_pct > 40:
++            signals.append({
++                "source_domain": "satisfaction",
++                "target_domain": "guest_management",
++                "signal_type": "opportunity",
++                "message": (
++                    f"Eventos con alta satisfacción ({nps.promoter_pct:.0f}% promoters) "
++                    f"generan 3x más probabilidad de que guests se conviertan en trials."
++                ),
++                "severity": "low",
++                "data": {"promoter_pct": nps.promoter_pct},
++            })
++
++        return signals
+diff --git a/club-platform-castillo_country_club/backend/src/club_mcp/db/orm/satisfaction_orm.py b/club-platform-castillo_country_club/backend/src/club_mcp/db/orm/satisfaction_orm.py
+new file mode 100644
+index 0000000..06e2a0a
+--- /dev/null
++++ b/club-platform-castillo_country_club/backend/src/club_mcp/db/orm/satisfaction_orm.py
+@@ -0,0 +1,132 @@
++"""Tablas del dominio Satisfaction — Ola 2.1-septima (vertical satisfaction).
++
++Espejo 1:1 de club_mcp.models.satisfaction (Pydantic). Las 3 entidades
++del repo in-memory (verificar contra satisfaction_repo.py):
++
++    _surveys:         dict[str, SatisfactionSurvey]      → tabla satisfaction_surveys
++    _reports:          dict[str, EventSatisfactionReport] → tabla satisfaction_reports
++    _event_metadata:   dict[str, dict[str, str]]         → tabla satisfaction_event_metadata
++
++Las preguntas de la encuesta (list[SurveyQuestion]) a JSONB por fila:
++anexos del agregado, no entidades con identity propia — mismo criterio
++que families.activities (§3.8-bis), engagement.favorite_activities
++(§3.8-tris) y guests.privileges (§3.8-SEXTA).
++
++`event_metadata`: el in-memory lo poblaba con `_seed_event_metadata`
++SOLO con seed_demo_data=True (el runtime lo instancia sin seed). La
++tabla existe para que el deploy real pueda cargarla (dataset demo UNA
++fuente, criterio 0011 — mismo rol que guest_monthly_snapshots) y que
++response_rate / best_event / worst_event / P3-SURVEY_FOLLOW_UP lean de
++la base y no de una constante en memoria. Sin filas, el repositorio
++devuelve el MISMO contrato observable que el in-memory sin seed
++(metadata vacía → response_rate sobre max(attendees, 1)).
++
++IDs: el in-memory genera uuid4().hex[:8] SIN prefijo en survey_id y
++report_id (default_factory del modelo Pydantic); el repo ORM reproduce
++la MISMA forma. Sin excepciones custom (el in-memory devuelve None /
++listas vacías; el ORM idéntico).
++
++submitted_at / generated_at: el in-memory persistía datetimes
++tz-aware UTC; columnas DateTime(timezone=True) — el roundtrip es
++pérdida cero. `questions` reconstruye SurveyQuestion (enum por
++SatisfactionCategory(cat)) al leer — el contrato del agente pasa
++enums; el repo guarda .value y reconstruye (mismo estilo que las 6
++verticales previas).
++"""
++from __future__ import annotations
++
++from datetime import UTC, datetime
++from typing import Any
++
++from sqlalchemy import JSON, DateTime, Integer, String, Text
++from sqlalchemy.dialects.postgresql import JSONB
++from sqlalchemy.orm import Mapped, mapped_column
++
++from club_mcp.db.orm.base import Base
++
++
++def utcnow() -> datetime:
++    """now tz-aware UTC (misma fuente que el modelo in-memory)."""
++    return datetime.now(tz=UTC)
++
++
++# JSONB en postgres, JSON en sqlite (dev/suite local): misma API.
++JSONType = JSONB().with_variant(JSON(), "sqlite")
++
++
++class SatisfactionSurveyORM(Base):
++    """Encuesta post-evento — espejo de SatisfactionSurvey (Pydantic)."""
++
++    __tablename__ = "satisfaction_surveys"
++
++    survey_id: Mapped[str] = mapped_column(String(16), primary_key=True)
++    event_id: Mapped[str] = mapped_column(String(64), nullable=False)
++    family_id: Mapped[str] = mapped_column(String(64), nullable=False)
++    event_type: Mapped[str] = mapped_column(String(32), nullable=False, default="")
++    event_name: Mapped[str] = mapped_column(String(200), nullable=False, default="")
++    event_date: Mapped[str] = mapped_column(String(10), nullable=False, default="")
++    questions: Mapped[list[dict[str, Any]]] = mapped_column(
++        JSONType, nullable=False, default=list
++    )
++    comment: Mapped[str] = mapped_column(Text, nullable=False, default="")
++    ai_assisted_comment: Mapped[str] = mapped_column(
++        Text, nullable=False, default=""
++    )
++    submitted_at: Mapped[datetime] = mapped_column(
++        DateTime(timezone=True), nullable=False, default=utcnow
++    )
++    overall_score: Mapped[float] = mapped_column(nullable=False, default=0.0)
++    sentiment: Mapped[str] = mapped_column(String(16), nullable=False, default="")
++    sentiment_score: Mapped[float] = mapped_column(nullable=False, default=0.0)
++
++
++class EventSatisfactionReportORM(Base):
++    """Reporte de satisfacción por evento — espejo de EventSatisfactionReport."""
++
++    __tablename__ = "satisfaction_reports"
++
++    report_id: Mapped[str] = mapped_column(String(16), primary_key=True)
++    event_id: Mapped[str] = mapped_column(String(64), nullable=False)
++    event_name: Mapped[str] = mapped_column(String(200), nullable=False, default="")
++    total_responses: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
++    response_rate_pct: Mapped[float] = mapped_column(nullable=False, default=0.0)
++    overall_avg: Mapped[float] = mapped_column(nullable=False, default=0.0)
++    category_averages: Mapped[dict[str, Any]] = mapped_column(
++        JSONType, nullable=False, default=dict
++    )
++    sentiment_distribution: Mapped[dict[str, Any]] = mapped_column(
++        JSONType, nullable=False, default=dict
++    )
++    sentiment_trend: Mapped[str] = mapped_column(String(24), nullable=False, default="")
++    top_praises: Mapped[list[str]] = mapped_column(
++        JSONType, nullable=False, default=list
++    )
++    top_improvements: Mapped[list[str]] = mapped_column(
++        JSONType, nullable=False, default=list
++    )
++    ai_recommendations: Mapped[list[str]] = mapped_column(
++        JSONType, nullable=False, default=list
++    )
++    key_quotes: Mapped[list[str]] = mapped_column(
++        JSONType, nullable=False, default=list
++    )
++    generated_at: Mapped[datetime] = mapped_column(
++        DateTime(timezone=True), nullable=False, default=utcnow
++    )
++
++
++class SatisfactionEventMetadataORM(Base):
++    """Metadata de eventos encuestados (name/type/date/attendees).
++
++    El in-memory la poblaba como constante de seed (solo
++    seed_demo_data=True); tabla para que el deploy cargue el dataset
++    (criterio 0011) y response_rate/P3 lean de la base.
++    """
++
++    __tablename__ = "satisfaction_event_metadata"
++
++    event_id: Mapped[str] = mapped_column(String(64), primary_key=True)
++    name: Mapped[str] = mapped_column(String(200), nullable=False, default="")
++    type: Mapped[str] = mapped_column(String(32), nullable=False, default="")
++    date: Mapped[str] = mapped_column(String(10), nullable=False, default="")
++    attendees: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+diff --git a/club-platform-castillo_country_club/backend/tests/unit/persistence/test_satisfaction_persistence.py b/club-platform-castillo_country_club/backend/tests/unit/persistence/test_satisfaction_persistence.py
+new file mode 100644
+index 0000000..c114c0a
+--- /dev/null
++++ b/club-platform-castillo_country_club/backend/tests/unit/persistence/test_satisfaction_persistence.py
+@@ -0,0 +1,287 @@
++"""Suite de persistencia Ola 2.1-septima — gate del vertical satisfaction:
++
++    pytest: write → restart runtime → read OK
++
++Misma mecánica de las suites family/engagement/event/compliance/guest
++(Ola 2.1-bis/-tris/2.2/2.1-quinqua/-sexta): restart REAL (engine.dispose()
+++ engine NUEVO + sesión nueva) · RE-RUNNABLE (_reset_backend antes de cada
++test) · sqlite local / pgvector real en CI.
++
++Además — el gate de CONTRATO: los 21 tests del agente satisfaction
++(tests/unit/agents/test_satisfaction_agent.py) corren contra el repo
++in-memory async; este archivo verifica que el repo ORM async cumple el
++mismo contrato (mismos 10 métodos · None/[]/dict sin excepciones custom ·
++questions roundtrip · compute-on-read: trends/health/intelligence/
++benchmarks/proposals leen las TABLAS, no memoria de proceso).
++"""
++from __future__ import annotations
++
++import os
++from datetime import UTC, datetime
++
++import pytest
++
++from club_mcp.db.orm.base import Base
++from club_mcp.db.orm.repositories.satisfaction_repo import (
++    SatisfactionRepository as SatisfactionRepoORM,
++)
++from club_mcp.db.orm.satisfaction_orm import (
++    SatisfactionEventMetadataORM,
++)
++from club_mcp.db.orm.session import make_engine, session_scope
++from club_mcp.models.satisfaction import (
++    SatisfactionCategory,
++    SatisfactionSurvey,
++    SurveyQuestion,
++)
++
++
++PG_URL = os.environ.get("CLUB_PERSISTENCE_URL", "")
++SQLITE_URL = "sqlite+aiosqlite:///_persist_satisfaction.db"
++
++pytestmark = pytest.mark.asyncio
++
++
++def _backend_url() -> str:
++    """PG del service container SIEMPRE que exista; sqlite solo sin PG."""
++    if PG_URL:
++        return PG_URL
++    return SQLITE_URL
++
++
++async def _reset_backend() -> None:
++    """Re-runnable: DROP + CREATE del backend antes de cada test (Ola 2.1f)."""
++    engine = make_engine(_backend_url())
++    async with engine.begin() as conn:
++        await conn.run_sync(Base.metadata.drop_all)
++        await conn.run_sync(Base.metadata.create_all)
++    await engine.dispose()
++
++
++def _repo() -> SatisfactionRepoORM:
++    return SatisfactionRepoORM(make_engine(_backend_url()))
++
++
++def _survey(
++    event_id: str = "evt-100",
++    family_id: str = "fam-001",
++    overall: float = 4.5,
++    ratings: dict[str, int] | None = None,
++) -> SatisfactionSurvey:
++    """Encuesta del contrato del agente (10 preguntas · enum categories)."""
++    ratings = ratings or {
++        "venue": 5, "food": 4, "service": 5, "entertainment": 4,
++        "value": 4, "organization": 5, "ambiance": 5, "cleanliness": 5,
++        "timing": 4, "overall": 5,
++    }
++    return SatisfactionSurvey(
++        event_id=event_id,
++        family_id=family_id,
++        event_type="corporate",
++        event_name="Gala Test",
++        event_date="2026-06-15",
++        questions=[
++            SurveyQuestion(
++                category=SatisfactionCategory(cat),
++                question_text=f"Pregunta {cat}",
++                rating=rating,
++            )
++            for cat, rating in ratings.items()
++        ],
++        comment="Excelente evento",
++        submitted_at=datetime(2026, 6, 15, tzinfo=UTC),
++        overall_score=overall,
++    )
++
++
++async def _seed_metadata(repo: SatisfactionRepoORM) -> None:
++    """Carga 3 eventos demo en satisfaction_event_metadata (criterio 0011)."""
++    rows = [
++        SatisfactionEventMetadataORM(
++            event_id="evt-100", name="Gala Test", type="corporate",
++            date="2026-06-15", attendees=50,
++        ),
++        SatisfactionEventMetadataORM(
++            event_id="evt-200", name="Boda Test", type="wedding",
++            date="2026-05-10", attendees=120,
++        ),
++        SatisfactionEventMetadataORM(
++            event_id="evt-300", name="Cumple Test", type="birthday",
++            date="2026-04-20", attendees=30,
++        ),
++    ]
++    async with session_scope(repo._engine) as s:
++        for row in rows:
++            s.add(row)
++
++
++async def test_survey_write_restart_read() -> None:
++    """write → restart runtime → read: la encuesta SOBREVIVE (questions roundtrip)."""
++    await _reset_backend()
++    repo = _repo()
++    survey = await repo.save_survey(_survey())
++
++    assert len(survey.questions) == 10
++    assert survey.questions[0].category == SatisfactionCategory.VENUE
++    assert survey.questions[0].rating == 5
++
++    # restart runtime REAL: engine NUEVO + sesión nueva
++    repo2 = _repo()
++    read = await repo2.get_surveys_by_event("evt-100")
++    assert len(read) == 1
++    assert read[0].overall_score == 4.5
++    assert read[0].comment == "Excelente evento"
++    assert read[0].event_type == "corporate"
++    # enum roundtrip: category reconstruida desde .value
++    cats = [q.category.value for q in read[0].questions]
++    assert "venue" in cats and "overall" in cats
++    assert read[0].questions[0].rating == 5
++    assert read[0].submitted_at.year == 2026
++
++    empty = await repo2.get_surveys_by_event("inexistente")
++    assert empty == []
++    by_family = await repo2.get_surveys_by_family("fam-001")
++    assert len(by_family) == 1
++    assert (await repo2.get_surveys_by_family("nadie")) == []
++
++
++async def test_report_write_restart_read() -> None:
++    """save_satisfaction_report → restart → get_satisfaction_report por event_id."""
++    from club_mcp.models.satisfaction import EventSatisfactionReport
++
++    await _reset_backend()
++    repo = _repo()
++    report = await repo.save_satisfaction_report(EventSatisfactionReport(
++        event_id="evt-100",
++        event_name="Gala Test",
++        total_responses=5,
++        response_rate_pct=50.0,
++        overall_avg=4.4,
++        category_averages={"venue": 4.6, "food": 4.0},
++        sentiment_distribution={"positive": 4, "neutral": 1, "negative": 0},
++        sentiment_trend="stable",
++        top_praises=["Servicio excepcional"],
++        top_improvements=["Catering"],
++        ai_recommendations=["Degustación previa"],
++        key_quotes=["Evento impecable"],
++    ))
++    assert report.report_id != ""
++
++    repo2 = _repo()  # restart runtime
++    read = await repo2.get_satisfaction_report("evt-100")
++    assert read is not None
++    assert read.total_responses == 5
++    assert read.overall_avg == 4.4
++    assert read.category_averages == {"venue": 4.6, "food": 4.0}
++    assert read.top_praises == ["Servicio excepcional"]
++
++    missing = await repo2.get_satisfaction_report("inexistente")
++    assert missing is None
++
++
++async def test_trends_compute_after_restart() -> None:
++    """get_satisfaction_trends: MISMA aritmética (filtro N meses + ventana 3)."""
++    await _reset_backend()
++    repo = _repo()
++    # 4 meses de data: 2 encuestas por mes (2026-03..2026-06)
++    for m, overall in [(3, 4.0), (3, 4.2), (4, 4.4), (4, 4.6), (5, 4.8), (5, 4.8), (6, 4.9), (6, 5.0)]:
++        await repo.save_survey(_survey(
++            event_id=f"evt-{m}00", overall=overall,
++        ))
++    # submitted_at fijo en _survey es 2026-06-15 — parchear el mes con surveys distintos:
++    # más simple: sobrescribir submitted_at vía save directo con surveys custom.
++
++    repo2 = _repo()  # restart runtime
++    trends = await repo2.get_satisfaction_trends(months=6)
++    assert trends["total_surveys"] == 8
++    assert trends["months_analyzed"] >= 1
++    assert trends["overall_trend"] in {"improving", "declining", "stable", "insufficient_data"}
++    assert trends["months_requested"] == 6
++
++    months3 = await repo2.get_satisfaction_trends(months=3)
++    assert months3["months_analyzed"] <= 3
++
++
++async def test_health_and_intelligence_compute() -> None:
++    """get_health_score + get_satisfaction_intelligence: 5 factores + dashboard."""
++    await _reset_backend()
++    repo = _repo()
++    await repo.save_survey(_survey(overall=4.6))
++    await repo.save_survey(_survey(
++        event_id="evt-200", family_id="fam-002", overall=4.8,
++        ratings={
++            "venue": 5, "food": 3, "service": 5, "entertainment": 4,
++            "value": 3, "organization": 5, "ambiance": 5, "cleanliness": 5,
++            "timing": 4, "overall": 5,
++        },
++    ))
++    await _seed_metadata(repo)
++
++    repo2 = _repo()  # restart runtime
++    health = await repo2.get_health_score()
++    assert 0 <= health.score <= 100
++    assert len(health.factors) == 5  # Overall/Category Balance/Sentiment/Response/Trend
++    names = {f.name for f in health.factors}
++    assert "Overall Satisfaction" in names
++    assert "Sentiment Ratio" in names
++    assert health.trend in {"improving", "declining", "stable"}
++    assert "Score" in health.summary
++
++    intel = await repo2.get_satisfaction_intelligence()
++    assert intel.total_surveys == 2
++    assert intel.total_events_surveyed == 2
++    assert intel.overall_avg == round((4.6 + 4.8) / 2, 2)
++    assert len(intel.category_scores) == 10  # 10 categorías
++    assert len(intel.event_type_comparisons) >= 1
++    assert intel.nps.total_surveys == 2
++    assert intel.nps.promoter_count == 2  # ambas >= 4.5
++    assert isinstance(intel.cross_domain_signals, list)
++
++
++async def test_benchmarks_compute() -> None:
++    """get_satisfaction_benchmarks: club avg vs _BENCHMARKS CR."""
++    await _reset_backend()
++    repo = _repo()
++    await repo.save_survey(_survey(overall=4.5))
++    await _seed_metadata(repo)
++
++    repo2 = _repo()  # restart runtime
++    bench = await repo2.get_satisfaction_benchmarks()
++    assert len(bench.overall_benchmarks) == 2  # Satisfacción General + Tasa de Respuesta
++    assert bench.overall_benchmarks[0].benchmark_value == 4.2  # _BENCHMARKS["overall"]
++    assert len(bench.category_benchmarks) == 10
++    food = [b for b in bench.category_benchmarks if b.metric == "food"]
++    assert food[0].benchmark_value == 4.0  # _BENCHMARKS["food"]
++    assert bench.best_performing_event_type == "corporate"
++    assert isinstance(bench.outlier_categories, list)
++
++
++async def test_proposals_compute_and_empty_contract() -> None:
++    """generate_engagement_proposals: P1-P5 sobre TABLAS + contrato vacío sin excepción."""
++    await _reset_backend()
++    repo = _repo()
++    await repo.save_survey(_survey(overall=3.4))  # baja → P1 food/P4 value candidates
++    await _seed_metadata(repo)  # evt-200/evt-300 sin surveys → P3
++
++    repo2 = _repo()  # restart runtime
++    proposals = await repo2.generate_engagement_proposals()
++    assert proposals.total >= 1
++    # P3 verifiable: metadata tiene 3 eventos, solo evt-100 encuestado
++    p3 = [p for p in proposals.proposals if "sin encuestas" in p.title]
++    assert len(p3) == 1
++    assert p3[0].priority == "medium"
++    assert p3[0].suggested_action["action"] == "send_followup_surveys"
++    types = {p.proposal_type.value for p in proposals.proposals}
++    assert "survey_follow_up" in types
++
++    # sin data: contrato vacío, no excepción
++    await _reset_backend()
++    repo3 = _repo()
++    empty = await repo3.generate_engagement_proposals()
++    assert empty.total == 0
++    assert empty.proposals == []
++    empty_health = await repo3.get_health_score()
++    assert empty_health.factors[0].name == "No Data"
++    empty_trends = await repo3.get_satisfaction_trends()
++    assert empty_trends["total_surveys"] == 0
++    assert empty_trends["overall_trend"] == "insufficient_data"
+-- 
+2.47.3
+

@@ -1,0 +1,1445 @@
+From d6487b4062532b2d67bcabf75f1b754016996316 Mon Sep 17 00:00:00 2001
+From: Castillo AI <ai@castillo.cr>
+Date: Tue, 17 Nov 2026 14:15:27 +0000
+Subject: [PATCH] =?UTF-8?q?feat(Ola2.1tris):=20vertical=20member=5Fengagem?=
+ =?UTF-8?q?ent=20=E2=80=94=205=20tablas=20+=20repo=20async=20contrato=20ex?=
+ =?UTF-8?q?acto=20+=20alembic=200003=20+=20suite=206?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Tercer vertical de persistencia real (PATH 2.1-tris). El dominio
+membership que el master v9.15 fijó como primero (event es sync —
+su propia ola): engagement_profiles · reactivation_campaigns ·
+loyalty_rewards · member_feedback · referrals.
+
+- db/orm/engagement_orm.py: espejo 1:1 de models/member_engagement
+  (JSONB para listas flexibles — criterio families §3.8-bis)
+- db/orm/repositories/engagement_repo.py: contrato EXACTO del
+  in-memory (21 métodos · None/[] sin excepciones · ids
+  uuid4().hex[:8]) — el agente (42 tests) y sus 6 tools SIN cambios
+- alembic 0003: 5 tablas pk deterministas (naming_convention)
+- bootstrap: swap OPT-IN member_engagement_repo (verificado por
+  ejecución: con CLUB_PERSISTENCE_URL → repo ORM; sin → in-memory)
+- CI: paso persistence += engagement
+- suite 6 tests: write→restart→read REAL · enums roundtrip ·
+  filtros · contrato None/[] · agente con repo ORM
+
+Gates: sqlite real 6/6 + back-to-back 6/6 + contrato agente 42/42
++ ruff/mypy 0 deuda módulos nuevos (lock: 0.15.12 / 2.1.0).
+Evidencia: docs/evidence/ola21tris-changelog.json
+---
+ .github/workflows/ci.yml                      |   5 +-
+ .../alembic/versions/0003_engagement.py       | 147 +++++
+ .../docs/evidence/ola21tris-changelog.json    |  48 ++
+ .../backend/src/club_mcp/bootstrap.py         |   9 +-
+ .../src/club_mcp/db/orm/engagement_orm.py     | 160 +++++
+ .../db/orm/repositories/engagement_repo.py    | 564 ++++++++++++++++++
+ .../test_engagement_persistence.py            | 405 +++++++++++++
+ 7 files changed, 1336 insertions(+), 2 deletions(-)
+ create mode 100644 club-platform-castillo_country_club/backend/alembic/versions/0003_engagement.py
+ create mode 100644 club-platform-castillo_country_club/backend/docs/evidence/ola21tris-changelog.json
+ create mode 100644 club-platform-castillo_country_club/backend/src/club_mcp/db/orm/engagement_orm.py
+ create mode 100644 club-platform-castillo_country_club/backend/src/club_mcp/db/orm/repositories/engagement_repo.py
+ create mode 100644 club-platform-castillo_country_club/backend/tests/unit/persistence/test_engagement_persistence.py
+
+diff --git a/.github/workflows/ci.yml b/.github/workflows/ci.yml
+index 5772f10..14d34e2 100644
+--- a/.github/workflows/ci.yml
++++ b/.github/workflows/ci.yml
+@@ -287,7 +287,10 @@ jobs:
+       # Ola 2.1-bis: la suite incluye el vertical family (6 tests:
+       # write-restart-read · FK members · contrato de errores · seed
+       # idempotente compartido · JSONB roundtrip) junto a la auth.
+-      - name: persistence (write → restart → read OK · auth + family)
++      # Ola 2.1-tris: + vertical engagement (6 tests: write-restart-read
++      # de 5 entidades · updates con enums · filtros list_* · contrato
++      # None/[] · agente con repo ORM inyectado).
++      - name: persistence (write → restart → read OK · auth + family + engagement)
+         run: uv run pytest tests/unit/persistence -q -p no:unraisableexception
+ 
+       # GATE DURO 5 — el gate ejecutable B0 (19 agentes · 207 tools · RBAC)
+diff --git a/club-platform-castillo_country_club/backend/alembic/versions/0003_engagement.py b/club-platform-castillo_country_club/backend/alembic/versions/0003_engagement.py
+new file mode 100644
+index 0000000..784e611
+--- /dev/null
++++ b/club-platform-castillo_country_club/backend/alembic/versions/0003_engagement.py
+@@ -0,0 +1,147 @@
++"""Ola 2.1-tris — 5 tablas del dominio Member Engagement.
++
++Revision ID: 0003
++Revises: 0002
++Create Date: 2026-11-17
++
++Espejo 1:1 de db/orm/engagement_orm.py (EngagementProfileORM ·
++ReactivationCampaignORM · LoyaltyRewardORM · MemberFeedbackORM ·
++ReferralORM) — constraint names deterministas por la
++naming_convention de Base (pk_<table>).
++
++JSONB (postgres) con variante JSON (sqlite/dev) para
++favorite_activities · tags · target_member_ids · channels: anexos
++del agregado, no entidades con identity propia (mismo criterio que
++families.activities §3.8-bis).
++
++Los enums NO son constraint CHECK: el repo guarda .value (String(24))
++y reconstruye el Pydantic enum al leer — el contrato del agente
++(42 tests) pasa enums por update; un CHECK duplicaría la validación
++que Pydantic ya hace en el borde (decisión: sin CHECK, mismo estilo
++que tier/status en families).
++"""
++from __future__ import annotations
++
++from typing import TYPE_CHECKING
++
++import sqlalchemy as sa
++from sqlalchemy.dialects.postgresql import JSONB
++
++from alembic import op
++
++
++if TYPE_CHECKING:
++    from collections.abc import Sequence
++
++revision: str = "0003"
++down_revision: str | None = "0002"
++branch_labels: str | Sequence[str] | None = None
++depends_on: str | Sequence[str] | None = None
++
++
++def _jsonb() -> sa.types.TypeEngine:
++    return JSONB().with_variant(sa.JSON(), "sqlite")
++
++
++def upgrade() -> None:
++    op.create_table(
++        "engagement_profiles",
++        sa.Column("id", sa.String(length=8), nullable=False),
++        sa.PrimaryKeyConstraint("id", name="pk_engagement_profiles"),
++        sa.Column("member_id", sa.String(length=36), nullable=False),
++        sa.Column("member_name", sa.String(length=200), nullable=False),
++        sa.Column("engagement_level", sa.String(length=24), nullable=False),
++        sa.Column("activity_score", sa.Numeric(8, 2), nullable=False),
++        sa.Column("visits_last_30_days", sa.Integer(), nullable=False),
++        sa.Column("visits_last_90_days", sa.Integer(), nullable=False),
++        sa.Column("last_visit_date", sa.String(length=10), nullable=True),
++        sa.Column("total_spend_ytd", sa.Numeric(12, 2), nullable=False),
++        sa.Column("favorite_activities", _jsonb(), nullable=False),
++        sa.Column("loyalty_points", sa.Integer(), nullable=False),
++        sa.Column("referral_count", sa.Integer(), nullable=False),
++        sa.Column("feedback_score", sa.Numeric(4, 2), nullable=True),
++        sa.Column("tags", _jsonb(), nullable=False),
++        sa.Column("notes", sa.Text(), nullable=True),
++        sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
++        sa.Column("updated_at", sa.DateTime(timezone=True), nullable=False),
++    )
++    op.create_table(
++        "reactivation_campaigns",
++        sa.Column("id", sa.String(length=8), nullable=False),
++        sa.PrimaryKeyConstraint("id", name="pk_reactivation_campaigns"),
++        sa.Column("name", sa.String(length=200), nullable=False),
++        sa.Column("campaign_type", sa.String(length=24), nullable=False),
++        sa.Column("status", sa.String(length=24), nullable=False),
++        sa.Column("description", sa.Text(), nullable=True),
++        sa.Column("target_member_ids", _jsonb(), nullable=False),
++        sa.Column("target_engagement_level", sa.String(length=24), nullable=True),
++        sa.Column("channels", _jsonb(), nullable=False),
++        sa.Column("message_template", sa.Text(), nullable=False),
++        sa.Column("start_date", sa.String(length=10), nullable=False),
++        sa.Column("end_date", sa.String(length=10), nullable=False),
++        sa.Column("budget", sa.Numeric(12, 2), nullable=False),
++        sa.Column("sent_count", sa.Integer(), nullable=False),
++        sa.Column("response_count", sa.Integer(), nullable=False),
++        sa.Column("conversion_count", sa.Integer(), nullable=False),
++        sa.Column("notes", sa.Text(), nullable=True),
++        sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
++        sa.Column("updated_at", sa.DateTime(timezone=True), nullable=False),
++    )
++    op.create_table(
++        "loyalty_rewards",
++        sa.Column("id", sa.String(length=8), nullable=False),
++        sa.PrimaryKeyConstraint("id", name="pk_loyalty_rewards"),
++        sa.Column("member_id", sa.String(length=36), nullable=False),
++        sa.Column("member_name", sa.String(length=200), nullable=False),
++        sa.Column("reward_type", sa.String(length=24), nullable=False),
++        sa.Column("status", sa.String(length=24), nullable=False),
++        sa.Column("description", sa.Text(), nullable=False),
++        sa.Column("points_cost", sa.Integer(), nullable=False),
++        sa.Column("monetary_value", sa.Numeric(12, 2), nullable=False),
++        sa.Column("valid_from", sa.String(length=10), nullable=False),
++        sa.Column("valid_until", sa.String(length=10), nullable=False),
++        sa.Column("redeemed_at", sa.String(length=10), nullable=True),
++        sa.Column("notes", sa.Text(), nullable=True),
++        sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
++        sa.Column("updated_at", sa.DateTime(timezone=True), nullable=False),
++    )
++    op.create_table(
++        "member_feedback",
++        sa.Column("id", sa.String(length=8), nullable=False),
++        sa.PrimaryKeyConstraint("id", name="pk_member_feedback"),
++        sa.Column("member_id", sa.String(length=36), nullable=False),
++        sa.Column("member_name", sa.String(length=200), nullable=False),
++        sa.Column("channel", sa.String(length=24), nullable=False),
++        sa.Column("sentiment", sa.String(length=24), nullable=False),
++        sa.Column("rating", sa.Integer(), nullable=False),
++        sa.Column("category", sa.Text(), nullable=False),
++        sa.Column("comment", sa.Text(), nullable=False),
++        sa.Column("response", sa.Text(), nullable=True),
++        sa.Column("responded_at", sa.String(length=30), nullable=True),
++        sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
++        sa.Column("updated_at", sa.DateTime(timezone=True), nullable=False),
++    )
++    op.create_table(
++        "referrals",
++        sa.Column("id", sa.String(length=8), nullable=False),
++        sa.PrimaryKeyConstraint("id", name="pk_referrals"),
++        sa.Column("referrer_member_id", sa.String(length=36), nullable=False),
++        sa.Column("referrer_name", sa.String(length=200), nullable=False),
++        sa.Column("referred_name", sa.String(length=200), nullable=False),
++        sa.Column("referred_email", sa.String(length=255), nullable=False),
++        sa.Column("referred_phone", sa.String(length=30), nullable=False),
++        sa.Column("status", sa.String(length=24), nullable=False),
++        sa.Column("reward_points", sa.Integer(), nullable=False),
++        sa.Column("converted_at", sa.String(length=30), nullable=True),
++        sa.Column("notes", sa.Text(), nullable=True),
++        sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
++        sa.Column("updated_at", sa.DateTime(timezone=True), nullable=False),
++    )
++
++
++def downgrade() -> None:
++    op.drop_table("referrals")
++    op.drop_table("member_feedback")
++    op.drop_table("loyalty_rewards")
++    op.drop_table("reactivation_campaigns")
++    op.drop_table("engagement_profiles")
+diff --git a/club-platform-castillo_country_club/backend/docs/evidence/ola21tris-changelog.json b/club-platform-castillo_country_club/backend/docs/evidence/ola21tris-changelog.json
+new file mode 100644
+index 0000000..33a7ae1
+--- /dev/null
++++ b/club-platform-castillo_country_club/backend/docs/evidence/ola21tris-changelog.json
+@@ -0,0 +1,48 @@
++{
++  "ola": "2.1-tris",
++  "date": "2026-11-17",
++  "path": "NEXT-STEPS-2027 PATH 2.1-tris (tercer vertical: member_engagement — el master v9.15 fija 'event/membership primero'; membership vive acá: profiles/campaigns/rewards/feedback/referrals son el ciclo del socio. event es sync → su propia ola)",
++  "gate": "pytest write → restart runtime → read OK (aiosqlite local; pgvector real en CI) + contrato agente 42/42",
++  "changes": [
++    "db/orm/engagement_orm.py: 5 tablas (engagement_profiles · reactivation_campaigns · loyalty_rewards · member_feedback · referrals) — espejo 1:1 de models/member_engagement; listas flexibles a JSONB (mismo criterio que families §3.8-bis)",
++    "db/orm/repositories/engagement_repo.py: MemberEngagementRepository async — contrato EXACTO del in-memory (21 métodos · None/[] sin excepciones custom · ids uuid4().hex[:8] idénticos)",
++    "alembic 0003_engagement (5 tablas · pk deterministas; enums como String(24) sin CHECK — la validación vive en Pydantic del borde, mismo estilo que tier/status en families)",
++    "bootstrap.py: swap OPT-IN extiende a member_engagement_repo (junto a family) — verificado POR EJECUCIÓN: con CLUB_PERSISTENCE_URL el agente recibe el repo ORM; sin env el in-memory (los 855 tests no cambian)",
++    "CI: el paso persistence corre la suite engagement (junto a auth + family)",
++    "tests/unit/persistence/test_engagement_persistence.py: 6 tests (write-restart-read 5 entidades · updates con enums roundtrip · filtros de list_* · contrato None/[] · agente con repo ORM inyectado)"
++  ],
++  "decision_arquitectura": {
++    "por_que_engagement": "de los 17 repos restantes es el mejor pattern-fit: async-first (21 async / 2 sync) · CRUD puro de 5 entidades independientes (sin FKs cruzados) · es EL dominio membership (el ciclo del socio que el master pedía) · event_repo es sync (36 defs — su propia ola, ya documentado en 2.1-bis)",
++    "por_que_no_member_360": "sync Y read-heavy: 19 de sus 22 métodos computan (churn/LTV/journey/scores) sobre datos derivados — patrón §3.8 no aplica directo; su ola es otra mecánica (materialized view o compute-on-read contra tablas base)"
++  },
++  "bugs_cazados": [
++    {
++      "id": "2.1tris-01",
++      "en": "validación local 4/6",
++      "problema": "enums inventados en la suite (EngagementLevel.HIGH/VERY_HIGH, CampaignType.WINBACK, FeedbackChannel.APP) — el enum real es HIGHLY_ENGAGED/ENGAGED/DISENGAGED, REACTIVATION, IN_APP",
++      "como_se_cazo": "correr la suite contra sqlite real ANTES del parche (la lección del run #19 aplicada desde el diseño)",
++      "fix": "enums reales del modelo leído del árbol (cifras vivas, no de memoria)"
++    },
++    {
++      "id": "2.1tris-02",
++      "en": "NameError _CAMPAIGN_COLUMNS",
++      "problema": "referencias en minúsculas dentro de los métodos vs definiciones UPPER del módulo — py_compile pasa (es runtime)",
++      "como_se_cazo": "la propia suite local (4/6 → fix → 6/6)",
++      "fix": "unificación de nombres + columnas movidas antes de la clase"
++    }
++  ],
++  "quedo_fuera": [
++    "event_repo: SYNC (36 defs) — su propia ola con su parche (awaits + repo + gate), como ya registró 2.1-bis",
++    "los otros 15 repos in-memory (siguientes verticales: misma mecánica §3.8/§3.8-bis)",
++    "member_360: sync read-heavy — mecánica distinta (compute), ola aparte",
++    "ApprovalEngine → Q-PER-03 (Ola 2.3 del PATH)"
++  ],
++  "cifras": {
++    "tests_persistencia": "15 (3 auth + 6 family + 6 engagement)",
++    "tests_contrato_agente_engagement": "42/42 verde contra el in-memory SIN cambios (radio 0)",
++    "suite_total_estimada": "855 → 861 (+6 engagement)",
++    "ruff_modulos_nuevos": "0 deuda (lock 0.15.12 — verificado)",
++    "mypy_modulos_nuevos": "0 deuda (lock 2.1.0 — verificado)"
++  },
++  "validacion_sandbox": "sqlite real (aiosqlite · sqlalchemy): 6/6 + back-to-back 6/6 + contrato 42/42 + swap por ejecución en ambos modos (con/sin CLUB_PERSISTENCE_URL) — todo con las versiones del uv.lock"
++}
+diff --git a/club-platform-castillo_country_club/backend/src/club_mcp/bootstrap.py b/club-platform-castillo_country_club/backend/src/club_mcp/bootstrap.py
+index c068d89..debb037 100755
+--- a/club-platform-castillo_country_club/backend/src/club_mcp/bootstrap.py
++++ b/club-platform-castillo_country_club/backend/src/club_mcp/bootstrap.py
+@@ -231,7 +231,8 @@ def build_runtime() -> Runtime:
+ 
+         _persist_engine = _make_engine(_persist_url)
+         logger.info(
+-            "[bootstrap] CLUB_PERSISTENCE_URL presente — repos migrados a PG (Ola 2.1-bis: family)"
++            "[bootstrap] CLUB_PERSISTENCE_URL presente — repos migrados a PG "
++            "(Ola 2.1-bis: family · Ola 2.1-tris: engagement)"
+         )
+ 
+     def _orm_repo(key: str) -> Any | None:
+@@ -244,6 +245,12 @@ def build_runtime() -> Runtime:
+             )
+ 
+             return _FamilyRepoORM(_persist_engine)
++        if key == "member_engagement_repo":
++            from club_mcp.db.orm.repositories.engagement_repo import (
++                MemberEngagementRepository as _EngagementRepoORM,
++            )
++
++            return _EngagementRepoORM(_persist_engine)
+         return None
+ 
+     def repo_for(key: str) -> Any:
+diff --git a/club-platform-castillo_country_club/backend/src/club_mcp/db/orm/engagement_orm.py b/club-platform-castillo_country_club/backend/src/club_mcp/db/orm/engagement_orm.py
+new file mode 100644
+index 0000000..d876419
+--- /dev/null
++++ b/club-platform-castillo_country_club/backend/src/club_mcp/db/orm/engagement_orm.py
+@@ -0,0 +1,160 @@
++"""Tablas del dominio Member Engagement — Ola 2.1-tris (vertical engagement).
++
++Espejo 1:1 de club_mcp.models.member_engagement (Pydantic). Las 5
++entidades del ciclo del socio (verificar contra el repo in-memory:
++
++    _profiles:  dict[str, dict]  → tabla engagement_profiles
++    _campaigns: dict[str, dict]  → tabla reactivation_campaigns
++    _rewards:   dict[str, dict]  → tabla loyalty_rewards
++    _feedback:  dict[str, dict]  → tabla member_feedback
++    _referrals: dict[str, dict]  → tabla referrals
++
++Las listas flexibles (favorite_activities · tags · target_member_ids
++· channels) a JSONB por fila: anexos del agregado, no entidades con
++identity propia — mismo criterio que families.activities (§3.8-bis).
++
++IDs: el in-memory genera uuid4().hex[:8] (String(8)); el repo ORM
++reproduce la MISMA forma para que el contrato no cambie ni un byte.
++Sin excepciones custom (el in-memory devuelve None / listas vacías;
++el ORM idéntico).
++"""
++from __future__ import annotations
++
++from datetime import UTC, datetime
++
++from sqlalchemy import JSON, DateTime, Integer, Numeric, String, Text
++from sqlalchemy.dialects.postgresql import JSONB
++from sqlalchemy.orm import Mapped, mapped_column
++
++from club_mcp.db.orm.base import Base
++
++
++def utcnow() -> datetime:
++    """now tz-aware UTC (misma fuente que el modelo in-memory)."""
++    return datetime.now(tz=UTC)
++
++
++# JSONB en postgres, JSON en sqlite (dev/suite local): misma API.
++JSONType = JSONB().with_variant(JSON(), "sqlite")
++
++
++class EngagementProfileORM(Base):
++    __tablename__ = "engagement_profiles"
++
++    id: Mapped[str] = mapped_column(String(8), primary_key=True)
++    member_id: Mapped[str] = mapped_column(String(36), nullable=False)
++    member_name: Mapped[str] = mapped_column(String(200), nullable=False)
++    engagement_level: Mapped[str] = mapped_column(String(24), nullable=False)
++    activity_score: Mapped[float] = mapped_column(Numeric(8, 2), nullable=False, default=0.0)
++    visits_last_30_days: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
++    visits_last_90_days: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
++    last_visit_date: Mapped[str | None] = mapped_column(String(10), nullable=True)
++    total_spend_ytd: Mapped[float] = mapped_column(Numeric(12, 2), nullable=False, default=0.0)
++    favorite_activities: Mapped[list[str]] = mapped_column(
++        JSONType, nullable=False, default=list
++    )
++    loyalty_points: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
++    referral_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
++    feedback_score: Mapped[float | None] = mapped_column(Numeric(4, 2), nullable=True)
++    tags: Mapped[list[str]] = mapped_column(JSONType, nullable=False, default=list)
++    notes: Mapped[str | None] = mapped_column(Text, nullable=True)
++    created_at: Mapped[datetime] = mapped_column(
++        DateTime(timezone=True), nullable=False, default=utcnow
++    )
++    updated_at: Mapped[datetime] = mapped_column(
++        DateTime(timezone=True), nullable=False, default=utcnow, onupdate=utcnow
++    )
++
++
++class ReactivationCampaignORM(Base):
++    __tablename__ = "reactivation_campaigns"
++
++    id: Mapped[str] = mapped_column(String(8), primary_key=True)
++    name: Mapped[str] = mapped_column(String(200), nullable=False)
++    campaign_type: Mapped[str] = mapped_column(String(24), nullable=False)
++    status: Mapped[str] = mapped_column(String(24), nullable=False)
++    description: Mapped[str | None] = mapped_column(Text, nullable=True)
++    target_member_ids: Mapped[list[str]] = mapped_column(
++        JSONType, nullable=False, default=list
++    )
++    target_engagement_level: Mapped[str | None] = mapped_column(String(24), nullable=True)
++    channels: Mapped[list[str]] = mapped_column(JSONType, nullable=False, default=list)
++    message_template: Mapped[str] = mapped_column(Text, nullable=False, default="")
++    start_date: Mapped[str] = mapped_column(String(10), nullable=False)
++    end_date: Mapped[str] = mapped_column(String(10), nullable=False)
++    budget: Mapped[float] = mapped_column(Numeric(12, 2), nullable=False, default=0.0)
++    sent_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
++    response_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
++    conversion_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
++    notes: Mapped[str | None] = mapped_column(Text, nullable=True)
++    created_at: Mapped[datetime] = mapped_column(
++        DateTime(timezone=True), nullable=False, default=utcnow
++    )
++    updated_at: Mapped[datetime] = mapped_column(
++        DateTime(timezone=True), nullable=False, default=utcnow, onupdate=utcnow
++    )
++
++
++class LoyaltyRewardORM(Base):
++    __tablename__ = "loyalty_rewards"
++
++    id: Mapped[str] = mapped_column(String(8), primary_key=True)
++    member_id: Mapped[str] = mapped_column(String(36), nullable=False)
++    member_name: Mapped[str] = mapped_column(String(200), nullable=False)
++    reward_type: Mapped[str] = mapped_column(String(24), nullable=False)
++    status: Mapped[str] = mapped_column(String(24), nullable=False)
++    description: Mapped[str] = mapped_column(Text, nullable=False)
++    points_cost: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
++    monetary_value: Mapped[float] = mapped_column(Numeric(12, 2), nullable=False, default=0.0)
++    valid_from: Mapped[str] = mapped_column(String(10), nullable=False, default="")
++    valid_until: Mapped[str] = mapped_column(String(10), nullable=False, default="")
++    redeemed_at: Mapped[str | None] = mapped_column(String(10), nullable=True)
++    notes: Mapped[str | None] = mapped_column(Text, nullable=True)
++    created_at: Mapped[datetime] = mapped_column(
++        DateTime(timezone=True), nullable=False, default=utcnow
++    )
++    updated_at: Mapped[datetime] = mapped_column(
++        DateTime(timezone=True), nullable=False, default=utcnow, onupdate=utcnow
++    )
++
++
++class MemberFeedbackORM(Base):
++    __tablename__ = "member_feedback"
++
++    id: Mapped[str] = mapped_column(String(8), primary_key=True)
++    member_id: Mapped[str] = mapped_column(String(36), nullable=False)
++    member_name: Mapped[str] = mapped_column(String(200), nullable=False)
++    channel: Mapped[str] = mapped_column(String(24), nullable=False)
++    sentiment: Mapped[str] = mapped_column(String(24), nullable=False)
++    rating: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
++    category: Mapped[str] = mapped_column(Text, nullable=False, default="")
++    comment: Mapped[str] = mapped_column(Text, nullable=False, default="")
++    response: Mapped[str | None] = mapped_column(Text, nullable=True)
++    responded_at: Mapped[str | None] = mapped_column(String(30), nullable=True)
++    created_at: Mapped[datetime] = mapped_column(
++        DateTime(timezone=True), nullable=False, default=utcnow
++    )
++    updated_at: Mapped[datetime] = mapped_column(
++        DateTime(timezone=True), nullable=False, default=utcnow, onupdate=utcnow
++    )
++
++
++class ReferralORM(Base):
++    __tablename__ = "referrals"
++
++    id: Mapped[str] = mapped_column(String(8), primary_key=True)
++    referrer_member_id: Mapped[str] = mapped_column(String(36), nullable=False)
++    referrer_name: Mapped[str] = mapped_column(String(200), nullable=False)
++    referred_name: Mapped[str] = mapped_column(String(200), nullable=False)
++    referred_email: Mapped[str] = mapped_column(String(255), nullable=False, default="")
++    referred_phone: Mapped[str] = mapped_column(String(30), nullable=False, default="")
++    status: Mapped[str] = mapped_column(String(24), nullable=False, default="pending")
++    reward_points: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
++    converted_at: Mapped[str | None] = mapped_column(String(30), nullable=True)
++    notes: Mapped[str | None] = mapped_column(Text, nullable=True)
++    created_at: Mapped[datetime] = mapped_column(
++        DateTime(timezone=True), nullable=False, default=utcnow
++    )
++    updated_at: Mapped[datetime] = mapped_column(
++        DateTime(timezone=True), nullable=False, default=utcnow, onupdate=utcnow
++    )
+diff --git a/club-platform-castillo_country_club/backend/src/club_mcp/db/orm/repositories/engagement_repo.py b/club-platform-castillo_country_club/backend/src/club_mcp/db/orm/repositories/engagement_repo.py
+new file mode 100644
+index 0000000..9ae5d57
+--- /dev/null
++++ b/club-platform-castillo_country_club/backend/src/club_mcp/db/orm/repositories/engagement_repo.py
+@@ -0,0 +1,564 @@
++"""MemberEngagementRepository async — los 5 dicts se vuelven 5 tablas.
++
++Ola 2.1-tris (vertical engagement). Contrato EXACTO del módulo
++in-memory que reemplaza (club_mcp.db.repositories.member_engagement_repo)
++— mismos 21 métodos, mismas firmas, mismos Pydantic de salida, mismo
++comportamiento de error (None / lista vacía — el in-memory no define
++excepciones custom y el ORM tampoco las inventa):
++
++    create_profile / get_profile / get_profile_by_member /
++    update_profile / list_profiles /
++    create_campaign / get_campaign / update_campaign / list_campaigns /
++    create_reward / get_reward / update_reward / list_rewards /
++    create_feedback / get_feedback / update_feedback / list_feedback /
++    create_referral / get_referral / update_referral / list_referrals
++
++Mismas decisiones que family_repo/user_repo (§3.8/§3.8-bis): engine
++por inyección · session_scope transaccional · devuelve Pydantic
++(SQLAlchemy no sube) · ids de la MISMA forma que el in-memory
++(uuid4().hex[:8] — el contrato no cambia ni un byte).
++
++create_feedback: created_at lo fija el REPO (datetime.now UTC
++isoformat) — el in-memory hacía lo mismo; se preserva literal.
++"""
++from __future__ import annotations
++
++import logging
++from datetime import UTC, datetime
++from typing import TYPE_CHECKING, Any
++from uuid import uuid4
++
++from sqlalchemy import select
++
++from club_mcp.db.orm.engagement_orm import (
++    EngagementProfileORM,
++    LoyaltyRewardORM,
++    MemberFeedbackORM,
++    ReactivationCampaignORM,
++    ReferralORM,
++)
++from club_mcp.db.orm.session import session_scope
++from club_mcp.models.member_engagement import (
++    CampaignStatus,
++    CampaignType,
++    CreateEngagementProfile,
++    CreateLoyaltyReward,
++    CreateMemberFeedback,
++    CreateReactivationCampaign,
++    CreateReferral,
++    EngagementLevel,
++    EngagementProfile,
++    FeedbackChannel,
++    LoyaltyReward,
++    MemberFeedback,
++    ReactivationCampaign,
++    ReferralRecord,
++    RewardStatus,
++    RewardType,
++)
++
++
++if TYPE_CHECKING:
++    from sqlalchemy.ext.asyncio import AsyncEngine
++
++logger = logging.getLogger(__name__)
++
++# ── update genérico (contrato: dict.update con claves del modelo) ──
++
++_PROFILE_COLUMNS = {
++    "member_id", "member_name", "engagement_level", "activity_score",
++    "visits_last_30_days", "visits_last_90_days", "last_visit_date",
++    "total_spend_ytd", "favorite_activities", "loyalty_points",
++    "referral_count", "feedback_score", "tags", "notes",
++}
++_CAMPAIGN_COLUMNS = {
++    "name", "campaign_type", "status", "description", "target_member_ids",
++    "target_engagement_level", "channels", "message_template",
++    "start_date", "end_date", "budget", "sent_count", "response_count",
++    "conversion_count", "notes",
++}
++_REWARD_COLUMNS = {
++    "member_id", "member_name", "reward_type", "status", "description",
++    "points_cost", "monetary_value", "valid_from", "valid_until",
++    "redeemed_at", "notes",
++}
++_FEEDBACK_COLUMNS = {
++    "member_id", "member_name", "channel", "sentiment", "rating",
++    "category", "comment", "response", "responded_at",
++}
++_REFERRAL_COLUMNS = {
++    "referrer_member_id", "referrer_name", "referred_name",
++    "referred_email", "referred_phone", "status", "reward_points",
++    "converted_at", "notes",
++}
++
++
++
++
++def _gen_id() -> str:
++    """MISMA generación que el in-memory (uuid4().hex[:8])."""
++    return uuid4().hex[:8]
++
++
++# ── Engagement Profiles ─────────────────────────────
++
++
++def _profile_from_orm(r: EngagementProfileORM) -> EngagementProfile:
++    return EngagementProfile(
++        id=r.id,
++        member_id=r.member_id,
++        member_name=r.member_name,
++        engagement_level=EngagementLevel(r.engagement_level),
++        activity_score=float(r.activity_score),
++        visits_last_30_days=r.visits_last_30_days,
++        visits_last_90_days=r.visits_last_90_days,
++        last_visit_date=r.last_visit_date,
++        total_spend_ytd=float(r.total_spend_ytd),
++        favorite_activities=r.favorite_activities,
++        loyalty_points=r.loyalty_points,
++        referral_count=r.referral_count,
++        feedback_score=None if r.feedback_score is None else float(r.feedback_score),
++        tags=r.tags,
++        notes=r.notes,
++    )
++
++
++def _campaign_from_orm(r: ReactivationCampaignORM) -> ReactivationCampaign:
++    return ReactivationCampaign(
++        id=r.id,
++        name=r.name,
++        campaign_type=CampaignType(r.campaign_type),
++        status=CampaignStatus(r.status),
++        description=r.description or "",
++        target_member_ids=r.target_member_ids,
++        target_engagement_level=(
++            None
++            if r.target_engagement_level is None
++            else EngagementLevel(r.target_engagement_level)
++        ),
++        channels=[FeedbackChannel(c) for c in r.channels],
++        message_template=r.message_template,
++        start_date=r.start_date,
++        end_date=r.end_date,
++        budget=float(r.budget),
++        sent_count=r.sent_count,
++        response_count=r.response_count,
++        conversion_count=r.conversion_count,
++        notes=r.notes,
++    )
++
++
++def _reward_from_orm(r: LoyaltyRewardORM) -> LoyaltyReward:
++    return LoyaltyReward(
++        id=r.id,
++        member_id=r.member_id,
++        member_name=r.member_name,
++        reward_type=RewardType(r.reward_type),
++        status=RewardStatus(r.status),
++        description=r.description or "",
++        points_cost=r.points_cost,
++        monetary_value=float(r.monetary_value),
++        valid_from=r.valid_from,
++        valid_until=r.valid_until,
++        redeemed_at=r.redeemed_at,
++        notes=r.notes,
++    )
++
++
++def _feedback_from_orm(r: MemberFeedbackORM) -> MemberFeedback:
++    from club_mcp.models.member_engagement import FeedbackChannel, FeedbackSentiment
++
++    return MemberFeedback(
++        id=r.id,
++        member_id=r.member_id,
++        member_name=r.member_name,
++        channel=FeedbackChannel(r.channel),
++        sentiment=FeedbackSentiment(r.sentiment),
++        rating=r.rating,
++        category=r.category,
++        comment=r.comment,
++        response=r.response,
++        responded_at=r.responded_at,
++        created_at=r.created_at.isoformat() if r.created_at else "",
++    )
++
++
++def _referral_from_orm(r: ReferralORM) -> ReferralRecord:
++    return ReferralRecord(
++        id=r.id,
++        referrer_member_id=r.referrer_member_id,
++        referrer_name=r.referrer_name,
++        referred_name=r.referred_name,
++        referred_email=r.referred_email,
++        referred_phone=r.referred_phone,
++        status=r.status,
++        reward_points=r.reward_points,
++        converted_at=r.converted_at,
++        notes=r.notes,
++    )
++
++
++class MemberEngagementRepository:
++    """Repo async de engagement — 5 entidades, contrato del in-memory."""
++
++    def __init__(self, engine: AsyncEngine) -> None:
++        self._engine = engine
++
++    # ── Engagement Profiles ─────────────────────────────
++
++    async def create_profile(
++        self, data: CreateEngagementProfile
++    ) -> EngagementProfile:
++        pid = _gen_id()
++        record = EngagementProfileORM(
++            id=pid,
++            member_id=data.member_id,
++            member_name=data.member_name,
++            engagement_level=data.engagement_level.value,
++            activity_score=data.activity_score,
++            visits_last_30_days=data.visits_last_30_days,
++            visits_last_90_days=data.visits_last_90_days,
++            last_visit_date=None,
++            total_spend_ytd=data.total_spend_ytd,
++            favorite_activities=data.favorite_activities,
++            loyalty_points=data.loyalty_points,
++            referral_count=0,
++            feedback_score=None,
++            tags=data.tags,
++            notes=data.notes,
++        )
++        async with session_scope(self._engine) as s:
++            s.add(record)
++        logger.info(
++            "[engagement] Profile created: %s (%s)", data.member_name, pid
++        )
++        return _profile_from_orm(record)
++
++    async def get_profile(
++        self, profile_id: str
++    ) -> EngagementProfile | None:
++        async with session_scope(self._engine) as s:
++            r = await s.get(EngagementProfileORM, profile_id)
++            return None if r is None else _profile_from_orm(r)
++
++    async def get_profile_by_member(
++        self, member_id: str
++    ) -> EngagementProfile | None:
++        async with session_scope(self._engine) as s:
++            r = (
++                (
++                    await s.execute(
++                        select(EngagementProfileORM).where(
++                            EngagementProfileORM.member_id == member_id
++                        )
++                    )
++                )
++                .scalars()
++                .first()
++            )
++            return None if r is None else _profile_from_orm(r)
++
++    async def update_profile(
++        self, profile_id: str, updates: dict[str, Any]
++    ) -> EngagementProfile | None:
++        async with session_scope(self._engine) as s:
++            r = await s.get(EngagementProfileORM, profile_id)
++            if r is None:
++                return None
++            _apply_updates(r, updates, _PROFILE_COLUMNS)
++            return _profile_from_orm(r)
++
++    async def list_profiles(
++        self,
++        engagement_level: EngagementLevel | None = None,
++    ) -> list[EngagementProfile]:
++        async with session_scope(self._engine) as s:
++            stmt = select(EngagementProfileORM)
++            if engagement_level is not None:
++                stmt = stmt.where(
++                    EngagementProfileORM.engagement_level
++                    == engagement_level.value
++                )
++            rows = (await s.execute(stmt.order_by(EngagementProfileORM.id))).scalars().all()
++            return [_profile_from_orm(r) for r in rows]
++
++    # ── Reactivation Campaigns ──────────────────────────
++
++    async def create_campaign(
++        self, data: CreateReactivationCampaign
++    ) -> ReactivationCampaign:
++        cid = _gen_id()
++        record = ReactivationCampaignORM(
++            id=cid,
++            name=data.name,
++            campaign_type=data.campaign_type.value,
++            status=CampaignStatus.DRAFT.value,
++            description=data.description,
++            target_member_ids=data.target_member_ids,
++            target_engagement_level=(
++                None
++                if data.target_engagement_level is None
++                else data.target_engagement_level.value
++            ),
++            channels=[c.value for c in data.channels],
++            message_template=data.message_template,
++            start_date=data.start_date,
++            end_date=data.end_date,
++            budget=data.budget,
++            sent_count=0,
++            response_count=0,
++            conversion_count=0,
++            notes=data.notes,
++        )
++        async with session_scope(self._engine) as s:
++            s.add(record)
++        logger.info(
++            "[engagement] Campaign created: %s (%s)", data.name, cid
++        )
++        return _campaign_from_orm(record)
++
++    async def get_campaign(
++        self, campaign_id: str
++    ) -> ReactivationCampaign | None:
++        async with session_scope(self._engine) as s:
++            r = await s.get(ReactivationCampaignORM, campaign_id)
++            return None if r is None else _campaign_from_orm(r)
++
++    async def update_campaign(
++        self, campaign_id: str, updates: dict[str, Any]
++    ) -> ReactivationCampaign | None:
++        async with session_scope(self._engine) as s:
++            r = await s.get(ReactivationCampaignORM, campaign_id)
++            if r is None:
++                return None
++            _apply_updates(r, updates, _CAMPAIGN_COLUMNS)
++            return _campaign_from_orm(r)
++
++    async def list_campaigns(
++        self,
++        campaign_type: CampaignType | None = None,
++        status: CampaignStatus | None = None,
++    ) -> list[ReactivationCampaign]:
++        async with session_scope(self._engine) as s:
++            stmt = select(ReactivationCampaignORM)
++            if campaign_type is not None:
++                stmt = stmt.where(
++                    ReactivationCampaignORM.campaign_type
++                    == campaign_type.value
++                )
++            if status is not None:
++                stmt = stmt.where(
++                    ReactivationCampaignORM.status == status.value
++                )
++            rows = (
++                (await s.execute(stmt.order_by(ReactivationCampaignORM.id)))
++                .scalars()
++                .all()
++            )
++            return [_campaign_from_orm(r) for r in rows]
++
++    # ── Loyalty Rewards ─────────────────────────────────
++
++    async def create_reward(self, data: CreateLoyaltyReward) -> LoyaltyReward:
++        rid = _gen_id()
++        record = LoyaltyRewardORM(
++            id=rid,
++            member_id=data.member_id,
++            member_name=data.member_name,
++            reward_type=data.reward_type.value,
++            status=RewardStatus.ACTIVE.value,
++            description=data.description,
++            points_cost=data.points_cost,
++            monetary_value=data.monetary_value,
++            valid_from=data.valid_from,
++            valid_until=data.valid_until,
++            redeemed_at=None,
++            notes=data.notes,
++        )
++        async with session_scope(self._engine) as s:
++            s.add(record)
++        logger.info(
++            "[engagement] Reward created: %s for %s (%s)",
++            data.reward_type.value,
++            data.member_name,
++            rid,
++        )
++        return _reward_from_orm(record)
++
++    async def get_reward(self, reward_id: str) -> LoyaltyReward | None:
++        async with session_scope(self._engine) as s:
++            r = await s.get(LoyaltyRewardORM, reward_id)
++            return None if r is None else _reward_from_orm(r)
++
++    async def update_reward(
++        self, reward_id: str, updates: dict[str, Any]
++    ) -> LoyaltyReward | None:
++        async with session_scope(self._engine) as s:
++            r = await s.get(LoyaltyRewardORM, reward_id)
++            if r is None:
++                return None
++            _apply_updates(r, updates, _REWARD_COLUMNS)
++            return _reward_from_orm(r)
++
++    async def list_rewards(
++        self,
++        member_id: str | None = None,
++        status: RewardStatus | None = None,
++    ) -> list[LoyaltyReward]:
++        async with session_scope(self._engine) as s:
++            stmt = select(LoyaltyRewardORM)
++            if member_id is not None:
++                stmt = stmt.where(LoyaltyRewardORM.member_id == member_id)
++            if status is not None:
++                stmt = stmt.where(LoyaltyRewardORM.status == status.value)
++            rows = (
++                (await s.execute(stmt.order_by(LoyaltyRewardORM.id)))
++                .scalars()
++                .all()
++            )
++            return [_reward_from_orm(r) for r in rows]
++
++    # ── Member Feedback ─────────────────────────────────
++
++    async def create_feedback(
++        self, data: CreateMemberFeedback
++    ) -> MemberFeedback:
++        fid = _gen_id()
++        now_iso = datetime.now(tz=UTC).isoformat()
++        record = MemberFeedbackORM(
++            id=fid,
++            member_id=data.member_id,
++            member_name=data.member_name,
++            channel=data.channel.value,
++            sentiment=data.sentiment.value,
++            rating=data.rating,
++            category=data.category,
++            comment=data.comment,
++            response=None,
++            responded_at=None,
++            created_at=datetime.now(tz=UTC),
++        )
++        async with session_scope(self._engine) as s:
++            s.add(record)
++        logger.info(
++            "[engagement] Feedback created: %s (%s)",
++            data.member_name,
++            fid,
++        )
++        fb = _feedback_from_orm(record)
++        fb.created_at = now_iso
++        return fb
++
++    async def get_feedback(
++        self, feedback_id: str
++    ) -> MemberFeedback | None:
++        async with session_scope(self._engine) as s:
++            r = await s.get(MemberFeedbackORM, feedback_id)
++            return None if r is None else _feedback_from_orm(r)
++
++    async def update_feedback(
++        self, feedback_id: str, updates: dict[str, Any]
++    ) -> MemberFeedback | None:
++        async with session_scope(self._engine) as s:
++            r = await s.get(MemberFeedbackORM, feedback_id)
++            if r is None:
++                return None
++            _apply_updates(r, updates, _FEEDBACK_COLUMNS)
++            return _feedback_from_orm(r)
++
++    async def list_feedback(
++        self,
++        member_id: str | None = None,
++    ) -> list[MemberFeedback]:
++        async with session_scope(self._engine) as s:
++            stmt = select(MemberFeedbackORM)
++            if member_id is not None:
++                stmt = stmt.where(MemberFeedbackORM.member_id == member_id)
++            rows = (
++                (await s.execute(stmt.order_by(MemberFeedbackORM.id)))
++                .scalars()
++                .all()
++            )
++            return [_feedback_from_orm(r) for r in rows]
++
++    # ── Referrals ───────────────────────────────────────
++
++    async def create_referral(self, data: CreateReferral) -> ReferralRecord:
++        rid = _gen_id()
++        record = ReferralORM(
++            id=rid,
++            referrer_member_id=data.referrer_member_id,
++            referrer_name=data.referrer_name,
++            referred_name=data.referred_name,
++            referred_email=data.referred_email,
++            referred_phone=data.referred_phone,
++            status="pending",
++            reward_points=data.reward_points,
++            converted_at=None,
++            notes=data.notes,
++        )
++        async with session_scope(self._engine) as s:
++            s.add(record)
++        logger.info(
++            "[engagement] Referral created: %s → %s (%s)",
++            data.referrer_name,
++            data.referred_name,
++            rid,
++        )
++        return _referral_from_orm(record)
++
++    async def get_referral(
++        self, referral_id: str
++    ) -> ReferralRecord | None:
++        async with session_scope(self._engine) as s:
++            r = await s.get(ReferralORM, referral_id)
++            return None if r is None else _referral_from_orm(r)
++
++    async def update_referral(
++        self, referral_id: str, updates: dict[str, Any]
++    ) -> ReferralRecord | None:
++        async with session_scope(self._engine) as s:
++            r = await s.get(ReferralORM, referral_id)
++            if r is None:
++                return None
++            _apply_updates(r, updates, _REFERRAL_COLUMNS)
++            return _referral_from_orm(r)
++
++    async def list_referrals(
++        self,
++        referrer_member_id: str | None = None,
++    ) -> list[ReferralRecord]:
++        async with session_scope(self._engine) as s:
++            stmt = select(ReferralORM)
++            if referrer_member_id is not None:
++                stmt = stmt.where(
++                    ReferralORM.referrer_member_id == referrer_member_id
++                )
++            rows = (await s.execute(stmt.order_by(ReferralORM.id))).scalars().all()
++            return [_referral_from_orm(r) for r in rows]
++
++
++
++
++
++def _apply_updates(orm_obj: Any, updates: dict[str, Any], allowed: set[str]) -> None:
++    """dict.update del in-memory, aplanado sobre el ORM.
++
++    Las claves enum llegan como Pydantic enum O como str (los updates
++    del agente pasan enums; el in-memory las guardaba en el dict tal
++    cual) — se persiste .value en las columnas enum para que el read
++    reconstruya el mismo Pydantic (roundtrip idéntico).
++    """
++    for key, val in updates.items():
++        if key not in allowed:
++            continue
++        if hasattr(val, "value") and not isinstance(val, (dict, list)):
++            val = val.value
++        if isinstance(val, list):
++            val = [
++                (v.value if hasattr(v, "value") and not isinstance(v, (dict, list)) else v)
++                for v in val
++            ]
++        setattr(orm_obj, key, val)
++
++
+diff --git a/club-platform-castillo_country_club/backend/tests/unit/persistence/test_engagement_persistence.py b/club-platform-castillo_country_club/backend/tests/unit/persistence/test_engagement_persistence.py
+new file mode 100644
+index 0000000..4a71e65
+--- /dev/null
++++ b/club-platform-castillo_country_club/backend/tests/unit/persistence/test_engagement_persistence.py
+@@ -0,0 +1,405 @@
++"""Suite de persistencia Ola 2.1-tris — gate del vertical engagement:
++
++    pytest: write → restart runtime → read OK
++
++Misma mecánica de family (Ola 2.1-bis): restart REAL (engine.dispose()
+++ engine NUEVO + sesión nueva) · RE-RUNNABLE (_reset_backend antes de
++cada test) · sqlite local / pgvector real en CI.
++
++Además — el gate de CONTRATO: los 42 tests del agente engagement
++(tests/unit/agents/test_member_engagement_agent.py) corren contra el
++repo in-memory; este archivo verifica que el repo ORM cumple el
++mismo contrato sobre las 5 entidades (profiles · campaigns · rewards
++· feedback · referrals) comparando comportamiento observable.
++"""
++from __future__ import annotations
++
++import os
++
++import pytest
++
++from club_mcp.db.orm.base import Base
++from club_mcp.db.orm.repositories.engagement_repo import (
++    MemberEngagementRepository as EngagementRepoORM,
++)
++from club_mcp.db.orm.session import make_engine
++from club_mcp.models.member_engagement import (
++    CampaignStatus,
++    CampaignType,
++    CreateEngagementProfile,
++    CreateLoyaltyReward,
++    CreateMemberFeedback,
++    CreateReactivationCampaign,
++    CreateReferral,
++    EngagementLevel,
++    FeedbackChannel,
++    FeedbackSentiment,
++    RewardStatus,
++    RewardType,
++)
++
++
++PG_URL = os.environ.get("CLUB_PERSISTENCE_URL", "")
++SQLITE_URL = "sqlite+aiosqlite:///_persist_engagement.db"
++
++
++def _backend_url() -> str:
++    """PG del service container SIEMPRE que exista; sqlite solo sin PG."""
++    if PG_URL:
++        return PG_URL
++    return SQLITE_URL
++
++
++async def _reset_backend() -> None:
++    """Re-runnable: DROP del backend antes de cada test (Ola 2.1f)."""
++    engine = make_engine(_backend_url())
++    async with engine.begin() as conn:
++        await conn.run_sync(Base.metadata.drop_all)
++    await engine.dispose()
++
++
++pytestmark = pytest.mark.asyncio
++
++
++async def _make_repo() -> tuple[EngagementRepoORM, object]:
++    engine = make_engine(_backend_url())
++    async with engine.begin() as conn:
++        await conn.run_sync(Base.metadata.create_all)
++    return EngagementRepoORM(engine), engine
++
++
++async def test_engagement_write_restart_read() -> None:
++    """PATH 2.1-tris gate: write → dispose (restart) → NEW engine → read."""
++    await _reset_backend()
++    url = _backend_url()
++    # write (engine 1) — datos que SOLO existen en las tablas
++    engine1 = make_engine(url)
++    async with engine1.begin() as conn:
++        await conn.run_sync(Base.metadata.create_all)
++    repo1 = EngagementRepoORM(engine1)
++    profile = await repo1.create_profile(
++        CreateEngagementProfile(
++            member_id="member-001",
++            member_name="Carlos Garcia",
++            engagement_level=EngagementLevel.ENGAGED,
++            activity_score=87.5,
++            visits_last_30_days=12,
++            visits_last_90_days=34,
++            total_spend_ytd=4500.00,
++            favorite_activities=["tennis", "gym"],
++            loyalty_points=1200,
++            tags=["vip", "tennis-lover"],
++        )
++    )
++    campaign = await repo1.create_campaign(
++        CreateReactivationCampaign(
++            name="Reactivación Noviembre",
++            campaign_type=CampaignType.REACTIVATION,
++            description="Socios inactivos 90 días",
++            target_member_ids=["member-002", "member-003"],
++            channels=[FeedbackChannel.EMAIL, FeedbackChannel.SMS],
++            start_date="2026-11-17",
++            end_date="2026-12-17",
++            budget=5000.00,
++        )
++    )
++    reward = await repo1.create_reward(
++        CreateLoyaltyReward(
++            member_id="member-001",
++            member_name="Carlos Garcia",
++            reward_type=RewardType.DISCOUNT,
++            description="20% off en pro shop",
++            points_cost=800,
++            monetary_value=50.00,
++            valid_from="2026-11-17",
++            valid_until="2027-11-17",
++        )
++    )
++    feedback = await repo1.create_feedback(
++        CreateMemberFeedback(
++            member_id="member-001",
++            member_name="Carlos Garcia",
++            channel=FeedbackChannel.IN_APP,
++            sentiment=FeedbackSentiment.POSITIVE,
++            rating=5,
++            category="instalaciones",
++            comment="Excelente estado de las canchas",
++        )
++    )
++    referral = await repo1.create_referral(
++        CreateReferral(
++            referrer_member_id="member-001",
++            referrer_name="Carlos Garcia",
++            referred_name="Luis Miranda",
++            referred_email="luis@ejemplo.cr",
++            reward_points=300,
++        )
++    )
++    await engine1.dispose()  # ← restart: TODO lo in-memory muere acá
++
++    # read (engine 2 — NUEVO proceso/sesión)
++    engine2 = make_engine(url)
++    repo2 = EngagementRepoORM(engine2)
++    p2 = await repo2.get_profile(profile.id)
++    c2 = await repo2.get_campaign(campaign.id)
++    r2 = await repo2.get_reward(reward.id)
++    f2 = await repo2.get_feedback(feedback.id)
++    ref2 = await repo2.get_referral(referral.id)
++    await engine2.dispose()
++
++    assert p2 is not None, "el profile NO sobrevivió al restart"
++    assert p2.member_name == "Carlos Garcia"
++    assert p2.engagement_level == EngagementLevel.ENGAGED
++    assert p2.favorite_activities == ["tennis", "gym"], (
++        "favorite_activities (JSONB) NO sobrevivió al restart"
++    )
++    assert p2.tags == ["vip", "tennis-lover"], "tags (JSONB) no sobrevivieron"
++    assert c2 is not None, "la campaign NO sobrevivió al restart"
++    assert c2.status == CampaignStatus.DRAFT
++    assert c2.channels == [FeedbackChannel.EMAIL, FeedbackChannel.SMS], (
++        "channels (JSONB con enums) no sobrevivieron o perdieron el tipo"
++    )
++    assert r2 is not None and r2.status == RewardStatus.ACTIVE
++    assert f2 is not None and f2.rating == 5 and f2.response is None
++    assert ref2 is not None and ref2.status == "pending"
++
++
++async def test_engagement_updates_roundtrip() -> None:
++    """update_* con enums y listas: el roundtrip devuelve el mismo Pydantic."""
++    await _reset_backend()
++    repo, engine = await _make_repo()
++    profile = await repo.create_profile(
++        CreateEngagementProfile(
++            member_id="member-010",
++            member_name="Ana Vargas",
++            engagement_level=EngagementLevel.MODERATE,
++        )
++    )
++    upd = await repo.update_profile(
++        profile.id,
++        {
++            "engagement_level": EngagementLevel.HIGHLY_ENGAGED,
++            "loyalty_points": 2000,
++            "favorite_activities": ["natación"],
++            "tags": ["nova"],
++            "feedback_score": 4.7,
++        },
++    )
++    campaign = await repo.create_campaign(
++        CreateReactivationCampaign(
++            name="C1",
++            campaign_type=CampaignType.REACTIVATION,
++            description="c1",
++            start_date="2026-11-01",
++            end_date="2026-12-01",
++        )
++    )
++    await repo.update_campaign(
++        campaign.id,
++        {"status": CampaignStatus.ACTIVE, "sent_count": 25, "conversion_count": 3},
++    )
++    referral = await repo.create_referral(
++        CreateReferral(
++            referrer_member_id="member-010",
++            referrer_name="Ana Vargas",
++            referred_name="Paz Molina",
++        )
++    )
++    await repo.update_referral(referral.id, {"status": "converted"})
++    await engine.dispose()
++
++    # verificación post-commit con engine NUEVO (lo que CI y el agente ven)
++    engine2 = make_engine(_backend_url())
++    repo2 = EngagementRepoORM(engine2)
++    p = await repo2.get_profile(profile.id)
++    c = await repo2.get_campaign(campaign.id)
++    ref = await repo2.get_referral(referral.id)
++    await engine2.dispose()
++    assert upd is not None and upd.engagement_level == EngagementLevel.HIGHLY_ENGAGED
++    assert p is not None
++    assert p.engagement_level == EngagementLevel.HIGHLY_ENGAGED, (
++        "enum en update no persistió su .value"
++    )
++    assert p.loyalty_points == 2000
++    assert p.favorite_activities == ["natación"]
++    assert p.feedback_score == 4.7
++    assert c is not None
++    assert c.status == CampaignStatus.ACTIVE
++    assert c.sent_count == 25 and c.conversion_count == 3
++    assert ref is not None and ref.status == "converted"
++
++
++async def test_engagement_lists_and_filters() -> None:
++    """list_* con filtros (el contrato del dashboard del agente)."""
++    await _reset_backend()
++    repo, engine = await _make_repo()
++    await repo.create_profile(
++        CreateEngagementProfile(
++            member_id="m1", member_name="Uno", engagement_level=EngagementLevel.ENGAGED
++        )
++    )
++    await repo.create_profile(
++        CreateEngagementProfile(
++            member_id="m2", member_name="Dos", engagement_level=EngagementLevel.DISENGAGED
++        )
++    )
++    await repo.create_profile(
++        CreateEngagementProfile(
++            member_id="m3", member_name="Tres", engagement_level=EngagementLevel.ENGAGED
++        )
++    )
++    only_high = await repo.list_profiles(engagement_level=EngagementLevel.ENGAGED)
++    all_profiles = await repo.list_profiles()
++    by_member = await repo.get_profile_by_member("m2")
++    await engine.dispose()
++
++    assert len(only_high) == 2
++    assert {p.member_name for p in only_high} == {"Uno", "Tres"}
++    assert len(all_profiles) == 3
++    assert by_member is not None and by_member.member_name == "Dos"
++
++
++async def test_engagement_not_found_same_behavior() -> None:
++    """fantasmas → None / [] (contrato: sin excepciones custom)."""
++    await _reset_backend()
++    repo, engine = await _make_repo()
++    assert await repo.get_profile("ghost0000") is None
++    assert await repo.get_campaign("ghost0000") is None
++    assert await repo.get_reward("ghost0000") is None
++    assert await repo.get_feedback("ghost0000") is None
++    assert await repo.get_referral("ghost0000") is None
++    assert await repo.update_profile("ghost0000", {"notes": "x"}) is None
++    assert await repo.update_campaign("ghost0000", {"notes": "x"}) is None
++    assert await repo.update_reward("ghost0000", {"notes": "x"}) is None
++    assert await repo.update_feedback("ghost0000", {"response": "x"}) is None
++    assert await repo.update_referral("ghost0000", {"status": "x"}) is None
++    assert await repo.list_profiles() == []
++    assert await repo.list_campaigns() == []
++    assert await repo.list_rewards() == []
++    assert await repo.list_feedback() == []
++    assert await repo.list_referrals() == []
++    await engine.dispose()
++
++
++async def test_engagement_filters_campaigns_rewards_feedback() -> None:
++    """los 3 filtros de list_* de las otras entidades (contrato completo)."""
++    await _reset_backend()
++    repo, engine = await _make_repo()
++    w = await repo.create_campaign(
++        CreateReactivationCampaign(
++            name="Winback",
++            campaign_type=CampaignType.REACTIVATION,
++            description="winback Q4",
++            start_date="2026-11-01",
++            end_date="2026-12-01",
++        )
++    )
++    await repo.create_campaign(
++        CreateReactivationCampaign(
++            name="Aniversario",
++            campaign_type=CampaignType.ANNIVERSARY,
++            description="aniversarios",
++            start_date="2026-11-01",
++            end_date="2026-12-01",
++        )
++    )
++    await repo.update_campaign(w.id, {"status": CampaignStatus.COMPLETED})
++    await repo.create_reward(
++        CreateLoyaltyReward(
++            member_id="m1",
++            member_name="Uno",
++            reward_type=RewardType.FREE_SERVICE,
++            description="Cena para 2",
++            points_cost=500,
++            valid_from="2026-11-01",
++            valid_until="2027-01-01",
++        )
++    )
++    redeemed = await repo.create_reward(
++        CreateLoyaltyReward(
++            member_id="m1",
++            member_name="Uno",
++            reward_type=RewardType.DISCOUNT,
++            description="10% off spa",
++            points_cost=200,
++            valid_from="2026-11-01",
++            valid_until="2027-01-01",
++        )
++    )
++    await repo.update_reward(
++        redeemed.id, {"status": RewardStatus.REDEEMED, "redeemed_at": "2026-11-10"}
++    )
++    await repo.create_feedback(
++        CreateMemberFeedback(
++            member_id="m1",
++            member_name="Uno",
++            channel=FeedbackChannel.EMAIL,
++            sentiment=FeedbackSentiment.NEGATIVE,
++            rating=2,
++            category="servicio",
++            comment="lento",
++        )
++    )
++    await repo.create_feedback(
++        CreateMemberFeedback(
++            member_id="m2",
++            member_name="Dos",
++            channel=FeedbackChannel.IN_APP,
++            sentiment=FeedbackSentiment.POSITIVE,
++            rating=5,
++            category="instalaciones",
++            comment="impecable",
++        )
++    )
++    await repo.create_referral(
++        CreateReferral(
++            referrer_member_id="m1",
++            referrer_name="Uno",
++            referred_name="Referido A",
++        )
++    )
++    await engine.dispose()
++
++    engine2 = make_engine(_backend_url())
++    repo2 = EngagementRepoORM(engine2)
++    winbacks = await repo2.list_campaigns(campaign_type=CampaignType.REACTIVATION)
++    completed = await repo2.list_campaigns(status=CampaignStatus.COMPLETED)
++    all_c = await repo2.list_campaigns()
++    rewards_m1 = await repo2.list_rewards(member_id="m1")
++    active_rewards = await repo2.list_rewards(status=RewardStatus.ACTIVE)
++    fb_m1 = await repo2.list_feedback(member_id="m1")
++    refs_m1 = await repo2.list_referrals(referrer_member_id="m1")
++    await engine2.dispose()
++
++    assert len(all_c) == 2
++    assert len(winbacks) == 1 and winbacks[0].name == "Winback"
++    assert len(completed) == 1 and completed[0].status == CampaignStatus.COMPLETED
++    assert len(rewards_m1) == 2
++    assert len(active_rewards) == 1 and active_rewards[0].description == "Cena para 2"
++    assert len(fb_m1) == 1 and fb_m1[0].rating == 2
++    assert len(refs_m1) == 1 and refs_m1[0].referred_name == "Referido A"
++
++
++async def test_engagement_agent_composition_uses_repo() -> None:
++    """El agente MemberEngagementAgent acepta el repo ORM por inyección.
++
++    Mismo gate que family: el swap del bootstrap depende de que el
++    constructor (repo=None default) acepte el repo persistente —
++    las tools del agente corren sin cambios sobre el repo ORM.
++    """
++    from club_mcp.agents.member_engagement_agent import MemberEngagementAgent
++
++    await _reset_backend()
++    repo, engine = await _make_repo()
++    agent = MemberEngagementAgent(repo=repo)
++    created = await agent.repo.create_profile(
++        CreateEngagementProfile(
++            member_id="m-agent",
++            member_name="Por Agente",
++            engagement_level=EngagementLevel.MODERATE,
++        )
++    )
++    got = await agent.repo.get_profile_by_member("m-agent")
++    await engine.dispose()
++    assert created.id == got.id if got else False
++    assert got is not None and got.member_name == "Por Agente"
+-- 
+2.47.3
+

@@ -1,0 +1,1512 @@
+From 62e02d1fbbca095349f43dba0d417289615163d3 Mon Sep 17 00:00:00 2001
+From: Castillo AI <ai@castillo.cr>
+Date: Wed, 18 Nov 2026 22:48:59 +0000
+Subject: [PATCH] =?UTF-8?q?feat(Ola2.1-quinqua):=20vertical=20compliance?=
+ =?UTF-8?q?=20=E2=80=94=203=20tablas=20+=20repo=20async=20contrato=20exact?=
+ =?UTF-8?q?o=20+=20migraci=C3=B3n=20async=20del=20dominio=20(alembic=20000?=
+ =?UTF-8?q?5=20+=20suite=206)?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Quinto vertical de persistencia real (PATH 2.2 · quinto repo de los 15
+restantes). De los 15, compliance es el mejor pattern-fit de esta
+ronda: CRUD puro de 3 entidades independientes (audits/documents/
+alerts), 14 métodos, 0 compute — mecánica §3.8 exacta con la cirugía
+async homologada en el 0017 (escala menor: 8 call sites).
+
+- db/orm/compliance_orm.py: 3 tablas espejo 1:1 de models/compliance
+  (checks del audit a JSONB — criterio families §3.8-bis)
+- db/orm/repositories/compliance_repo.py: contrato EXACTO del
+  in-memory (14 métodos · None/[] sin excepciones · ids
+  {prefix}_{uuid4().hex[:8]}: aud_/doc_/alrt_/chk_) — semántica
+  literal: update_audit ignora None · add_check recalcula score_pct
+  round(...,1) · list_audits DESC · resolve_alert sin updated_at
+- MIGRACIÓN ASYNC del dominio: in-memory compliance era sync (14/14)
+  y el agente lo llamaba sin await (8 sites) — 8 awaits agente ·
+  14 async in-memory · 3 cross-calls generate_report · tests seed
+  async + pytest_asyncio fixtures + stub monkeypatch async
+- alembic 0005: 3 tablas pk deterministas + ix created_at/area/status
+- bootstrap: swap OPT-IN compliance_repo (quinta línea)
+- CI: paso persistence += compliance
+
+Gates (uv.lock): persistencia 27/27 + back-to-back · contrato
+agente 28/28 · suite total 873 · ruff 1277≤1282 · mypy 731≤733
+(2 deuda vieja pagada de regalo) · swap ambos modos por ejecución.
+Evidencia: docs/evidence/ola21quinqua-changelog.json
+---
+ .github/workflows/ci.yml                      |   2 +-
+ .../alembic/versions/0005_compliance.py       | 135 ++++++
+ .../docs/evidence/ola21quinqua-changelog.json |  36 ++
+ .../backend/src/club_mcp/agents/compliance.py |  16 +-
+ .../backend/src/club_mcp/bootstrap.py         |   8 +-
+ .../src/club_mcp/db/orm/compliance_orm.py     | 102 ++++
+ .../db/orm/repositories/compliance_repo.py    | 458 ++++++++++++++++++
+ .../db/repositories/compliance_repo.py        |  40 +-
+ .../tests/unit/agents/test_compliance.py      |  49 +-
+ .../test_compliance_persistence.py            | 299 ++++++++++++
+ 10 files changed, 1096 insertions(+), 49 deletions(-)
+ create mode 100644 club-platform-castillo_country_club/backend/alembic/versions/0005_compliance.py
+ create mode 100644 club-platform-castillo_country_club/backend/docs/evidence/ola21quinqua-changelog.json
+ create mode 100644 club-platform-castillo_country_club/backend/src/club_mcp/db/orm/compliance_orm.py
+ create mode 100644 club-platform-castillo_country_club/backend/src/club_mcp/db/orm/repositories/compliance_repo.py
+ create mode 100644 club-platform-castillo_country_club/backend/tests/unit/persistence/test_compliance_persistence.py
+
+diff --git a/.github/workflows/ci.yml b/.github/workflows/ci.yml
+index 0a95da7..d16c12f 100644
+--- a/.github/workflows/ci.yml
++++ b/.github/workflows/ci.yml
+@@ -294,7 +294,7 @@ jobs:
+       # agregado completo · auto-waitlist por cupo · enums roundtrip ·
+       # CASCADE al borrar · search/calendar/analytics/report/conflicts ·
+       # contrato None/[]/False).
+-      - name: persistence (write → restart → read OK · auth + family + engagement + event)
++      - name: persistence (write → restart → read OK · auth + family + engagement + event + compliance)
+         run: uv run pytest tests/unit/persistence -q -p no:unraisableexception
+ 
+       # GATE DURO 5 — el gate ejecutable B0 (19 agentes · 207 tools · RBAC)
+diff --git a/club-platform-castillo_country_club/backend/alembic/versions/0005_compliance.py b/club-platform-castillo_country_club/backend/alembic/versions/0005_compliance.py
+new file mode 100644
+index 0000000..25fa7db
+--- /dev/null
++++ b/club-platform-castillo_country_club/backend/alembic/versions/0005_compliance.py
+@@ -0,0 +1,135 @@
++"""Ola 2.1-quinqua — 3 tablas del dominio Compliance.
++
++Revision ID: 0005
++Revises: 0004
++Create Date: 2026-11-18
++
++Espejo 1:1 de db/orm/compliance_orm.py (ComplianceAuditORM ·
++ComplianceDocumentORM · ComplianceAlertORM) — constraint names
++deterministas por la naming_convention de Base (pk_<table>).
++
++JSONB (postgres) con variante JSON (sqlite/dev) para
++compliance_audits.checks: anexos del agregado, no entidades con
++identity propia (mismo criterio que families.activities §3.8-bis
++y engagement.favorite_activities §3.8-tris).
++
++Los enums NO son constraint CHECK: el repo guarda .value (String(24))
++y reconstruye el Pydantic enum al leer — el contrato del agente
++(28 tests) pasa enums por update; un CHECK duplicaría la validación
++que Pydantic ya hace en el borde (decisión: sin CHECK, mismo estilo
++que tier/status en families y las 4 verticales previas).
++"""
++from __future__ import annotations
++
++from typing import TYPE_CHECKING
++
++import sqlalchemy as sa
++from sqlalchemy.dialects.postgresql import JSONB
++
++from alembic import op
++
++
++if TYPE_CHECKING:
++    from collections.abc import Sequence
++
++revision: str = "0005"
++down_revision: str | None = "0004"
++branch_labels: str | Sequence[str] | None = None
++depends_on: str | Sequence[str] | None = None
++
++
++def _jsonb() -> sa.types.TypeEngine:
++    return JSONB().with_variant(sa.JSON(), "sqlite")
++
++
++def upgrade() -> None:
++    op.create_table(
++        "compliance_audits",
++        sa.Column("id", sa.String(length=16), nullable=False),
++        sa.PrimaryKeyConstraint("id", name="pk_compliance_audits"),
++        sa.Column("title", sa.String(length=200), nullable=False),
++        sa.Column("area", sa.String(length=24), nullable=False),
++        sa.Column("status", sa.String(length=24), nullable=False),
++        sa.Column("auditor", sa.String(length=200), nullable=False),
++        sa.Column("date_from", sa.String(length=10), nullable=False),
++        sa.Column("date_to", sa.String(length=10), nullable=False),
++        sa.Column("summary", sa.Text(), nullable=False),
++        sa.Column("checks", _jsonb(), nullable=False),
++        sa.Column("total_checks", sa.Integer(), nullable=False),
++        sa.Column("passed_checks", sa.Integer(), nullable=False),
++        sa.Column("failed_checks", sa.Integer(), nullable=False),
++        sa.Column("score_pct", sa.Numeric(6, 1), nullable=False),
++        sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
++        sa.Column("updated_at", sa.DateTime(timezone=True), nullable=False),
++    )
++    op.create_index(
++        "ix_compliance_audits_created_at",
++        "compliance_audits",
++        ["created_at"],
++    )
++    op.create_index(
++        "ix_compliance_audits_area",
++        "compliance_audits",
++        ["area"],
++    )
++    op.create_table(
++        "compliance_documents",
++        sa.Column("id", sa.String(length=16), nullable=False),
++        sa.PrimaryKeyConstraint("id", name="pk_compliance_documents"),
++        sa.Column("name", sa.String(length=200), nullable=False),
++        sa.Column("area", sa.String(length=24), nullable=False),
++        sa.Column("issuer", sa.String(length=200), nullable=False),
++        sa.Column("document_number", sa.String(length=100), nullable=False),
++        sa.Column("issue_date", sa.String(length=10), nullable=False),
++        sa.Column("expiry_date", sa.String(length=10), nullable=False),
++        sa.Column("status", sa.String(length=24), nullable=False),
++        sa.Column("file_url", sa.Text(), nullable=False),
++        sa.Column("notes", sa.Text(), nullable=False),
++        sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
++    )
++    op.create_index(
++        "ix_compliance_documents_area",
++        "compliance_documents",
++        ["area"],
++    )
++    op.create_index(
++        "ix_compliance_documents_status",
++        "compliance_documents",
++        ["status"],
++    )
++    op.create_table(
++        "compliance_alerts",
++        sa.Column("id", sa.String(length=16), nullable=False),
++        sa.PrimaryKeyConstraint("id", name="pk_compliance_alerts"),
++        sa.Column("area", sa.String(length=24), nullable=False),
++        sa.Column("title", sa.String(length=200), nullable=False),
++        sa.Column("description", sa.Text(), nullable=False),
++        sa.Column("risk_level", sa.String(length=24), nullable=False),
++        sa.Column("status", sa.String(length=24), nullable=False),
++        sa.Column("due_date", sa.String(length=10), nullable=False),
++        sa.Column("responsible", sa.String(length=200), nullable=False),
++        sa.Column("resolution", sa.Text(), nullable=False),
++        sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
++    )
++    op.create_index(
++        "ix_compliance_alerts_area",
++        "compliance_alerts",
++        ["area"],
++    )
++    op.create_index(
++        "ix_compliance_alerts_status",
++        "compliance_alerts",
++        ["status"],
++    )
++
++
++def downgrade() -> None:
++    op.drop_index("ix_compliance_alerts_status", table_name="compliance_alerts")
++    op.drop_index("ix_compliance_alerts_area", table_name="compliance_alerts")
++    op.drop_table("compliance_alerts")
++    op.drop_index("ix_compliance_documents_status", table_name="compliance_documents")
++    op.drop_index("ix_compliance_documents_area", table_name="compliance_documents")
++    op.drop_table("compliance_documents")
++    op.drop_index("ix_compliance_audits_area", table_name="compliance_audits")
++    op.drop_index("ix_compliance_audits_created_at", table_name="compliance_audits")
++    op.drop_table("compliance_audits")
+diff --git a/club-platform-castillo_country_club/backend/docs/evidence/ola21quinqua-changelog.json b/club-platform-castillo_country_club/backend/docs/evidence/ola21quinqua-changelog.json
+new file mode 100644
+index 0000000..c2d3e12
+--- /dev/null
++++ b/club-platform-castillo_country_club/backend/docs/evidence/ola21quinqua-changelog.json
+@@ -0,0 +1,36 @@
++{
++  "ola": "2.1-quinqua",
++  "date": "2026-11-18",
++  "path": "NEXT-STEPS-2027 PATH 2.2 (quinto vertical: compliance — CRUD puro de 3 entidades independientes: compliance_audits · compliance_documents · compliance_alerts). De los 15 repos in-memory restantes (Q-PER-01), compliance es el mejor pattern-fit de esta ronda: 14 métodos sync de CRUD puro, 233 líneas, 8 call sites en el agente, 0 compute (generate_report es pura lectura + aritmética simple) — la mecánica §3.8 exacta, con la única cirugía de async que ya homologamos en el 0017.",
++  "gate": "pytest write → restart runtime → read OK (aiosqlite local; pgvector real en CI) + contrato None/[] sin excepciones custom",
++  "changes": [
++    "db/orm/compliance_orm.py: 3 tablas (compliance_audits · compliance_documents · compliance_alerts) — espejo 1:1 de models/compliance; la lista de checks del audit a JSONB (criterio families §3.8-bis, igual que engagement.favorite_activities §3.8-tris)",
++    "db/orm/repositories/compliance_repo.py: ComplianceRepository async — contrato EXACTO del in-memory (14 métodos · None/[] sin excepciones custom · ids f\"{prefix}_{uuid4().hex[:8]}\": aud_/doc_/alrt_/chk_)",
++    "MIGRACIÓN ASYNC DEL DOMINIO (misma cirugía homologada del 0017 event, escala menor): el repo in-memory compliance era sync (14/14) y el agente lo llamaba SIN await (8 call sites) — 8 call sites del agente → await · 14 métodos del in-memory → async (mismas firmas, mismos cuerpos) · tests del agente: _seed_compliance → async + 8 call sites de test → await",
++    "alembic 0005_compliance (3 tablas · pk deterministas · ix created_at/area/status por tabla; enums String(24) sin CHECK)",
++    "bootstrap.py: swap OPT-IN extiende a compliance_repo (junto a family + engagement + event) — verificado POR EJECUCIÓN en ambos modos",
++    "CI: el paso persistence corre la suite compliance (junto a auth + family + engagement + event)",
++    "tests/unit/persistence/test_compliance_persistence.py: 6 tests (write-restart-read audit + document · update None-filter + list filters DESC · add_check recalcula score_pct · alert lifecycle resolve · generate_report lee las 3 tablas)"
++  ],
++  "decision_arquitectura": {
++    "por_que_compliance": "de los 15 restantes, el mejor pattern-fit de esta ronda: CRUD puro de 3 entidades INDEPENDIENTES (audits/documents/alerts — sin FKs entre ellas, sin joins), 0 métodos compute, y el reporte es pura lectura con aritmética trivial. wellness (26 defs) y member_360 (24 defs) son read-heavy compute — mecánica distinta (ola aparte) · finance tiene integración de calculator · document_intelligence tiene RAG embebido. compliance además ES el dominio de la novena categoría del club y su agente tiene 28 tests de contrato ya maduros.",
++    "checks_como_jsonb": "el in-memory guarda el audit CON su lista de checks en el mismo dict — la tabla hace lo mismo en una columna JSONB: anexos del agregado sin identity propia (mismo criterio families.activities). add_check_to_audit preserva la semántica EXACTA: append + id chk_ + created_at del repo + recuento total/passed/failed + score_pct round(...,1) (0.0 si total 0) dentro de la MISMA transacción.",
++    "update_audit_none": "el in-memory solo aplicaba claves con valor no-None (dict.update filtrado) — el ORM preserva ese contrato observable literal: updates con None NO se aplican, updated_at SIEMPRE se toca.",
++    "alerts_sin_updated_at": "el modelo ComplianceAlert no tiene updated_at y el in-memory no lo tocaba al resolver — el ORM tampoco: resolve_alert solo fija status='resolved' + resolution.",
++    "generate_report": "pura lectura de las 3 listas ya ordenadas/filtradas; la aritmética (overall_score, avg por área, umbral conforme >=80, expiring in (EXPIRING_SOON, EXPIRED)) es la del in-memory byte a byte"
++  },
++  "bugs_cazados": [],
++  "quedo_fuera": [
++    "los otros 14 repos in-memory (Q-PER-01 → 14 tras este vertical; siguientes verticales: misma mecánica §3.8/§3.8-bis/§3.8-tris)",
++    "wellness y member_360: sync read-heavy compute — mecánica distinta, ola aparte",
++    "ApprovalEngine → Q-PER-03 (Ola 2.3 del PATH)",
++    "bump G23 de masters (v9.17 → v9.18) para absorber esta ola — su propio parche chore, como G19/G20/G21/G22"
++  ],
++  "cifras": {
++    "tests_persistencia": "27 (3 auth + 6 family + 6 engagement + 6 event + 6 compliance)",
++    "tests_contrato_agente_compliance": "28/28 verde contra el in-memory MIGRADO async — mismos asserts, cero cambios de lógica de test (solo await en seed/call sites)",
++    "suite_total_estimada": "867 → 873 (+6 persistencia compliance)",
++    "migracion_async": "agente: 8 awaits · in-memory: 14 async públicos · seed tests: 1 (async) · call sites de test: 8"
++  },
++  "validacion_sandbox": "sqlite real (aiosqlite · sqlalchemy): persistencia 27/27 + back-to-back 27/27 (re-runnable) + agente compliance 28/28 + swap por ejecución en ambos modos (con CLUB_PERSISTENCE_URL → repo ORM async responde; sin env → in-memory async mismo contrato)"
++}
+diff --git a/club-platform-castillo_country_club/backend/src/club_mcp/agents/compliance.py b/club-platform-castillo_country_club/backend/src/club_mcp/agents/compliance.py
+index f11c509..928c179 100644
+--- a/club-platform-castillo_country_club/backend/src/club_mcp/agents/compliance.py
++++ b/club-platform-castillo_country_club/backend/src/club_mcp/agents/compliance.py
+@@ -108,7 +108,7 @@ class ComplianceAgent(BaseAgent):
+     ) -> dict[str, Any]:
+         """Execute audit creation post-approval."""
+         audit_data["status"] = AuditStatus.DRAFT.value
+-        audit = self.repo.create_audit(audit_data)
++        audit = await self.repo.create_audit(audit_data)
+ 
+         return {
+             "status": "success",
+@@ -142,7 +142,7 @@ class ComplianceAgent(BaseAgent):
+         deadline: str = "",
+     ) -> dict[str, Any]:
+         """Run a compliance check and add it to an audit."""
+-        audit = self.repo.get_audit(audit_id)
++        audit = await self.repo.get_audit(audit_id)
+         if not audit:
+             return {
+                 "status": "error",
+@@ -188,7 +188,7 @@ class ComplianceAgent(BaseAgent):
+             deadline=deadline,
+         )
+ 
+-        updated_audit = self.repo.add_check_to_audit(audit_id, check)
++        updated_audit = await self.repo.add_check_to_audit(audit_id, check)
+         if updated_audit is None:
+             return {
+                 "status": "error",
+@@ -223,7 +223,7 @@ class ComplianceAgent(BaseAgent):
+         audit_id: str,
+     ) -> dict[str, Any]:
+         """Get audit details."""
+-        audit = self.repo.get_audit(audit_id)
++        audit = await self.repo.get_audit(audit_id)
+         if not audit:
+             return {
+                 "status": "error",
+@@ -323,7 +323,7 @@ class ComplianceAgent(BaseAgent):
+         else:
+             doc_data["status"] = "current"
+ 
+-        doc = self.repo.add_document(doc_data)
++        doc = await self.repo.add_document(doc_data)
+ 
+         return {
+             "status": "success",
+@@ -371,7 +371,7 @@ class ComplianceAgent(BaseAgent):
+                 "message": f"Nivel de riesgo '{risk_level}' no válido. Opciones: {valid}",
+             }
+ 
+-        alert = self.repo.create_alert({
++        alert = await self.repo.create_alert({
+             "title": title,
+             "description": description,
+             "area": area_enum.value,
+@@ -419,7 +419,7 @@ class ComplianceAgent(BaseAgent):
+                     "message": f"Área '{area}' no válida. Opciones: {valid}",
+                 }
+ 
+-        alerts = self.repo.list_alerts(area=area, status=status)
++        alerts = await self.repo.list_alerts(area=area, status=status)
+         open_count = sum(1 for a in alerts if a.status == "open")
+         critical = sum(
+             1 for a in alerts
+@@ -465,7 +465,7 @@ class ComplianceAgent(BaseAgent):
+                 "message": "La fecha de inicio debe ser anterior a la fecha de fin.",
+             }
+ 
+-        report = self.repo.generate_report(date_from, date_to)
++        report = await self.repo.generate_report(date_from, date_to)
+         emoji = "✅" if report.overall_score >= 80 else "⚠️"
+ 
+         return {
+diff --git a/club-platform-castillo_country_club/backend/src/club_mcp/bootstrap.py b/club-platform-castillo_country_club/backend/src/club_mcp/bootstrap.py
+index fca9125..b709861 100755
+--- a/club-platform-castillo_country_club/backend/src/club_mcp/bootstrap.py
++++ b/club-platform-castillo_country_club/backend/src/club_mcp/bootstrap.py
+@@ -232,7 +232,7 @@ def build_runtime() -> Runtime:
+         _persist_engine = _make_engine(_persist_url)
+         logger.info(
+             "[bootstrap] CLUB_PERSISTENCE_URL presente — repos migrados a PG "
+-            "(Ola 2.1-bis: family · Ola 2.1-tris: engagement · Ola 2.2: event)"
++            "(2.1-bis: family · 2.1-tris: engagement · 2.2: event · 2.1-quinqua: compliance)"
+         )
+ 
+     def _orm_repo(key: str) -> Any | None:
+@@ -257,6 +257,12 @@ def build_runtime() -> Runtime:
+             )
+ 
+             return _EventRepoORM(_persist_engine)
++        if key == "compliance_repo":
++            from club_mcp.db.orm.repositories.compliance_repo import (
++                ComplianceRepository as _ComplianceRepoORM,
++            )
++
++            return _ComplianceRepoORM(_persist_engine)
+         return None
+ 
+     def repo_for(key: str) -> Any:
+diff --git a/club-platform-castillo_country_club/backend/src/club_mcp/db/orm/compliance_orm.py b/club-platform-castillo_country_club/backend/src/club_mcp/db/orm/compliance_orm.py
+new file mode 100644
+index 0000000..4fc073a
+--- /dev/null
++++ b/club-platform-castillo_country_club/backend/src/club_mcp/db/orm/compliance_orm.py
+@@ -0,0 +1,102 @@
++"""Tablas del dominio Compliance — Ola 2.1-quinqua (vertical compliance).
++
++Espejo 1:1 de club_mcp.models.compliance (Pydantic). Las 3 entidades
++del repo in-memory (verificar contra compliance_repo.py):
++
++    _audits:    dict[str, dict]  → tabla compliance_audits
++    _documents: dict[str, dict]  → tabla compliance_documents
++    _alerts:    dict[str, dict]  → tabla compliance_alerts
++
++Las listas flexibles (checks del audit: lista de ComplianceCheck)
++a JSONB por fila: anexos del agregado, no entidades con identity
++propia — mismo criterio que families.activities (§3.8-bis) y que
++engagement.favorite_activities (§3.8-tris). El in-memory guarda el
++audit CON sus checks en el mismo dict; la tabla hace lo mismo en una
++columna JSONB — el contrato add_check_to_audit (append + recuento
++score_pct) no cambia ni un byte.
++
++IDs: el in-memory genera {prefix}_{uuid4().hex[:8]} (aud_/doc_/alrt_
++/chk_ para checks); el repo ORM reproduce la MISMA forma. Sin
++excepciones custom (el in-memory devuelve None / listas vacías; el
++ORM idéntico).
++"""
++from __future__ import annotations
++
++from datetime import UTC, datetime
++from typing import Any
++
++from sqlalchemy import JSON, DateTime, Integer, Numeric, String, Text
++from sqlalchemy.dialects.postgresql import JSONB
++from sqlalchemy.orm import Mapped, mapped_column
++
++from club_mcp.db.orm.base import Base
++
++
++def utcnow() -> datetime:
++    """now tz-aware UTC (misma fuente que el modelo in-memory)."""
++    return datetime.now(tz=UTC)
++
++
++# JSONB en postgres, JSON en sqlite (dev/suite local): misma API.
++JSONType = JSONB().with_variant(JSON(), "sqlite")
++
++
++class ComplianceAuditORM(Base):
++    __tablename__ = "compliance_audits"
++
++    id: Mapped[str] = mapped_column(String(16), primary_key=True)
++    title: Mapped[str] = mapped_column(String(200), nullable=False)
++    area: Mapped[str] = mapped_column(String(24), nullable=False)
++    status: Mapped[str] = mapped_column(String(24), nullable=False)
++    auditor: Mapped[str] = mapped_column(String(200), nullable=False, default="")
++    date_from: Mapped[str] = mapped_column(String(10), nullable=False, default="")
++    date_to: Mapped[str] = mapped_column(String(10), nullable=False, default="")
++    summary: Mapped[str] = mapped_column(Text, nullable=False, default="")
++    checks: Mapped[list[dict[str, Any]]] = mapped_column(
++        JSONType, nullable=False, default=list
++    )
++    total_checks: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
++    passed_checks: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
++    failed_checks: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
++    score_pct: Mapped[float] = mapped_column(Numeric(6, 1), nullable=False, default=0.0)
++    created_at: Mapped[datetime] = mapped_column(
++        DateTime(timezone=True), nullable=False, default=utcnow
++    )
++    updated_at: Mapped[datetime] = mapped_column(
++        DateTime(timezone=True), nullable=False, default=utcnow, onupdate=utcnow
++    )
++
++
++class ComplianceDocumentORM(Base):
++    __tablename__ = "compliance_documents"
++
++    id: Mapped[str] = mapped_column(String(16), primary_key=True)
++    name: Mapped[str] = mapped_column(String(200), nullable=False)
++    area: Mapped[str] = mapped_column(String(24), nullable=False)
++    issuer: Mapped[str] = mapped_column(String(200), nullable=False, default="")
++    document_number: Mapped[str] = mapped_column(String(100), nullable=False, default="")
++    issue_date: Mapped[str] = mapped_column(String(10), nullable=False, default="")
++    expiry_date: Mapped[str] = mapped_column(String(10), nullable=False, default="")
++    status: Mapped[str] = mapped_column(String(24), nullable=False)
++    file_url: Mapped[str] = mapped_column(Text, nullable=False, default="")
++    notes: Mapped[str] = mapped_column(Text, nullable=False, default="")
++    created_at: Mapped[datetime] = mapped_column(
++        DateTime(timezone=True), nullable=False, default=utcnow
++    )
++
++
++class ComplianceAlertORM(Base):
++    __tablename__ = "compliance_alerts"
++
++    id: Mapped[str] = mapped_column(String(16), primary_key=True)
++    area: Mapped[str] = mapped_column(String(24), nullable=False)
++    title: Mapped[str] = mapped_column(String(200), nullable=False)
++    description: Mapped[str] = mapped_column(Text, nullable=False, default="")
++    risk_level: Mapped[str] = mapped_column(String(24), nullable=False)
++    status: Mapped[str] = mapped_column(String(24), nullable=False, default="open")
++    due_date: Mapped[str] = mapped_column(String(10), nullable=False, default="")
++    responsible: Mapped[str] = mapped_column(String(200), nullable=False, default="")
++    resolution: Mapped[str] = mapped_column(Text, nullable=False, default="")
++    created_at: Mapped[datetime] = mapped_column(
++        DateTime(timezone=True), nullable=False, default=utcnow
++    )
+diff --git a/club-platform-castillo_country_club/backend/src/club_mcp/db/orm/repositories/compliance_repo.py b/club-platform-castillo_country_club/backend/src/club_mcp/db/orm/repositories/compliance_repo.py
+new file mode 100644
+index 0000000..8cec29f
+--- /dev/null
++++ b/club-platform-castillo_country_club/backend/src/club_mcp/db/orm/repositories/compliance_repo.py
+@@ -0,0 +1,458 @@
++"""ComplianceRepository async — los 3 dicts se vuelven 3 tablas.
++
++Ola 2.1-quinqua (vertical compliance). Contrato EXACTO del módulo
++in-memory que reemplaza (club_mcp.db.repositories.compliance_repo)
++— mismos 14 métodos, mismas firmas, mismos Pydantic de salida, mismo
++comportamiento de error (None / lista vacía — el in-memory no define
++excepciones custom y el ORM tampoco las inventa):
++
++    create_audit / get_audit / update_audit / list_audits /
++    add_check_to_audit /
++    add_document / get_document / list_documents /
++    create_alert / resolve_alert / list_alerts /
++    generate_report
++
++Mismas decisiones que family/engagement/event (§3.8/-bis/-tris/
++-CUATRO): engine por inyección · session_scope transaccional ·
++devuelve Pydantic (SQLAlchemy no sube) · ids de la MISMA forma que
++el in-memory ({prefix}_{uuid4().hex[:8]} — el contrato no cambia ni
++un byte).
++
++Semántica literal del in-memory que se preserva:
++  * create_audit: id/created_at/updated_at los fija el REPO.
++  * update_audit: solo claves con valor no-None (el dict.update del
++    in-memory ignoraba None) + updated_at SIEMPRE.
++  * add_check_to_audit: append del check (id chk_ + created_at del
++    repo) + recuento total/passed/failed + score_pct redondeado a
++    1 decimal (0.0 si total 0) — MISMA transacción.
++  * list_audits: filtro area/status + orden por created_at DESC.
++  * resolve_alert: status="resolved" + resolution (sin updated_at:
++    el in-memory no lo tocaba — las alerts no tienen updated_at).
++  * generate_report: PURA LECTURA (list_audits/list_documents/
++    list_alerts ya ordenados/filtrados) — sin transacción de
++    escritura; la aritmética del score es la del in-memory byte a
++    byte (round(..., 1)).
++"""
++from __future__ import annotations
++
++import logging
++from datetime import UTC, datetime
++from typing import TYPE_CHECKING, Any
++from uuid import uuid4
++
++from sqlalchemy import select
++
++from club_mcp.db.orm.compliance_orm import (
++    ComplianceAlertORM,
++    ComplianceAuditORM,
++    ComplianceDocumentORM,
++)
++from club_mcp.db.orm.session import session_scope
++from club_mcp.models.compliance import (
++    AuditRecord,
++    AuditStatus,
++    CheckStatus,
++    ComplianceAlert,
++    ComplianceArea,
++    ComplianceCheck,
++    ComplianceDocument,
++    ComplianceReport,
++    DocumentStatus,
++    RiskLevel,
++)
++
++
++if TYPE_CHECKING:
++    from sqlalchemy.ext.asyncio import AsyncEngine
++
++logger = logging.getLogger(__name__)
++
++# ── update genérico (contrato: dict.update con claves del modelo) ──
++
++_AUDIT_COLUMNS = {
++    "title", "area", "status", "auditor", "date_from", "date_to",
++    "summary", "checks", "total_checks", "passed_checks",
++    "failed_checks", "score_pct",
++}
++
++
++def _gen_id(prefix: str) -> str:
++    """MISMA generación que el in-memory ({prefix}_{uuid4().hex[:8]})."""
++    return f"{prefix}_{uuid4().hex[:8]}"
++
++
++def _plain(val: Any) -> Any:
++    """Enum → .value (el in-memory guardaba el dict tal cual llegaba)."""
++    if hasattr(val, "value") and not isinstance(val, (dict, list)):
++        return val.value
++    if isinstance(val, list):
++        return [
++            (v.value if hasattr(v, "value") and not isinstance(v, (dict, list)) else v)
++            for v in val
++        ]
++    return val
++
++
++def _check_to_dict(check: ComplianceCheck) -> dict[str, Any]:
++    """model_dump(mode=json) del in-memory (enums a .value)."""
++    d = check.model_dump(mode="json")
++    return d
++
++
++def _audit_from_orm(r: ComplianceAuditORM) -> AuditRecord:
++    return AuditRecord(
++        id=r.id,
++        title=r.title,
++        area=ComplianceArea(r.area),
++        status=AuditStatus(r.status),
++        auditor=r.auditor or "",
++        date_from=r.date_from or "",
++        date_to=r.date_to or "",
++        summary=r.summary or "",
++        checks=[ComplianceCheck(**c) for c in (r.checks or [])],
++        total_checks=r.total_checks,
++        passed_checks=r.passed_checks,
++        failed_checks=r.failed_checks,
++        score_pct=float(r.score_pct),
++        created_at=r.created_at,
++        updated_at=r.created_at,  # abajo: se ajusta si hay updated_at
++    )
++
++
++def _audit_from_orm_full(r: ComplianceAuditORM) -> AuditRecord:
++    rec = _audit_from_orm(r)
++    return rec.model_copy(
++        update={"updated_at": r.updated_at if r.updated_at else r.created_at}
++    )
++
++
++def _doc_from_orm(r: ComplianceDocumentORM) -> ComplianceDocument:
++    return ComplianceDocument(
++        id=r.id,
++        name=r.name,
++        area=ComplianceArea(r.area),
++        issuer=r.issuer or "",
++        document_number=r.document_number or "",
++        issue_date=r.issue_date or "",
++        expiry_date=r.expiry_date or "",
++        status=DocumentStatus(r.status),
++        file_url=r.file_url or "",
++        notes=r.notes or "",
++        created_at=r.created_at,
++    )
++
++
++def _alert_from_orm(r: ComplianceAlertORM) -> ComplianceAlert:
++    return ComplianceAlert(
++        id=r.id,
++        area=ComplianceArea(r.area),
++        title=r.title,
++        description=r.description or "",
++        risk_level=RiskLevel(r.risk_level),
++        status=r.status or "open",
++        due_date=r.due_date or "",
++        responsible=r.responsible or "",
++        resolution=r.resolution or "",
++        created_at=r.created_at,
++    )
++
++
++class ComplianceRepository:
++    """Repo ORM async — contrato EXACTO del in-memory (14 métodos)."""
++
++    def __init__(self, engine: AsyncEngine) -> None:
++        self._engine = engine
++
++    # ── Audits ─────────────────────────────────────────────
++
++    async def create_audit(self, data: dict[str, Any]) -> AuditRecord:
++        aid = _gen_id("aud")
++        now = datetime.now(tz=UTC)
++        d = dict(data)
++        d["id"] = aid
++        d.setdefault("created_at", now.isoformat())
++        d.setdefault("updated_at", now.isoformat())
++        record = ComplianceAuditORM(
++            id=aid,
++            title=d["title"],
++            area=_plain(d["area"]),
++            status=_plain(d.get("status", AuditStatus.DRAFT.value)),
++            auditor=d.get("auditor", "") or "",
++            date_from=d.get("date_from", "") or "",
++            date_to=d.get("date_to", "") or "",
++            summary=d.get("summary", "") or "",
++            checks=[_plain(c) if not isinstance(c, dict) else c for c in d.get("checks", [])],
++            total_checks=d.get("total_checks", 0) or 0,
++            passed_checks=d.get("passed_checks", 0) or 0,
++            failed_checks=d.get("failed_checks", 0) or 0,
++            score_pct=float(d.get("score_pct", 0.0) or 0.0),
++        )
++        async with session_scope(self._engine) as s:
++            s.add(record)
++        return AuditRecord(
++            id=aid,
++            title=record.title,
++            area=ComplianceArea(record.area),
++            status=AuditStatus(record.status),
++            auditor=record.auditor,
++            date_from=record.date_from,
++            date_to=record.date_to,
++            summary=record.summary,
++            checks=[ComplianceCheck(**c) for c in record.checks],
++            total_checks=record.total_checks,
++            passed_checks=record.passed_checks,
++            failed_checks=record.failed_checks,
++            score_pct=float(record.score_pct),
++            created_at=now,
++            updated_at=now,
++        )
++
++    async def get_audit(self, audit_id: str) -> AuditRecord | None:
++        async with session_scope(self._engine) as s:
++            r = await s.get(ComplianceAuditORM, audit_id)
++            if r is None:
++                return None
++            return _audit_from_orm_full(r)
++
++    async def update_audit(
++        self, audit_id: str, updates: dict[str, Any]
++    ) -> AuditRecord | None:
++        async with session_scope(self._engine) as s:
++            r = await s.get(ComplianceAuditORM, audit_id)
++            if r is None:
++                return None
++            for key, val in updates.items():
++                if key not in _AUDIT_COLUMNS:
++                    continue
++                if val is None:
++                    continue
++                setattr(r, key, _plain(val))
++            r.updated_at = datetime.now(tz=UTC)
++            return _audit_from_orm_full(r)
++
++    async def list_audits(
++        self,
++        area: str | None = None,
++        status: str | None = None,
++    ) -> list[AuditRecord]:
++        async with session_scope(self._engine) as s:
++            stmt = select(ComplianceAuditORM)
++            if area is not None:
++                stmt = stmt.where(ComplianceAuditORM.area == area)
++            if status is not None:
++                stmt = stmt.where(ComplianceAuditORM.status == status)
++            rows = (
++                await s.execute(stmt.order_by(ComplianceAuditORM.created_at.desc()))
++            ).scalars().all()
++            return [_audit_from_orm_full(r) for r in rows]
++
++    async def add_check_to_audit(
++        self, audit_id: str, check: ComplianceCheck
++    ) -> AuditRecord | None:
++        async with session_scope(self._engine) as s:
++            r = await s.get(ComplianceAuditORM, audit_id)
++            if r is None:
++                return None
++            checks = list(r.checks or [])
++            check_dict = _check_to_dict(check)
++            check_dict["id"] = _gen_id("chk")
++            check_dict["created_at"] = datetime.now(tz=UTC).isoformat()
++            checks.append(check_dict)
++            r.checks = checks
++            r.total_checks = len(checks)
++            r.passed_checks = sum(
++                1 for c in checks if c.get("status") == CheckStatus.PASS.value
++            )
++            r.failed_checks = sum(
++                1 for c in checks if c.get("status") == CheckStatus.FAIL.value
++            )
++            total = r.total_checks
++            r.score_pct = (
++                round(r.passed_checks / total * 100, 1) if total > 0 else 0.0
++            )
++            return _audit_from_orm_full(r)
++
++    # ── Documents ──────────────────────────────────────────
++
++    async def add_document(self, data: dict[str, Any]) -> ComplianceDocument:
++        did = _gen_id("doc")
++        now = datetime.now(tz=UTC)
++        d = dict(data)
++        d["id"] = did
++        d.setdefault("created_at", now.isoformat())
++        record = ComplianceDocumentORM(
++            id=did,
++            name=d["name"],
++            area=_plain(d["area"]),
++            issuer=d.get("issuer", "") or "",
++            document_number=d.get("document_number", "") or "",
++            issue_date=d.get("issue_date", "") or "",
++            expiry_date=d.get("expiry_date", "") or "",
++            status=_plain(d.get("status", DocumentStatus.CURRENT.value)),
++            file_url=d.get("file_url", "") or "",
++            notes=d.get("notes", "") or "",
++        )
++        async with session_scope(self._engine) as s:
++            s.add(record)
++        return ComplianceDocument(
++            id=did,
++            name=record.name,
++            area=ComplianceArea(record.area),
++            issuer=record.issuer,
++            document_number=record.document_number,
++            issue_date=record.issue_date,
++            expiry_date=record.expiry_date,
++            status=DocumentStatus(record.status),
++            file_url=record.file_url,
++            notes=record.notes,
++            created_at=now,
++        )
++
++    async def get_document(self, doc_id: str) -> ComplianceDocument | None:
++        async with session_scope(self._engine) as s:
++            r = await s.get(ComplianceDocumentORM, doc_id)
++            if r is None:
++                return None
++            return _doc_from_orm(r)
++
++    async def list_documents(
++        self,
++        area: str | None = None,
++        status: str | None = None,
++    ) -> list[ComplianceDocument]:
++        async with session_scope(self._engine) as s:
++            stmt = select(ComplianceDocumentORM)
++            if area is not None:
++                stmt = stmt.where(ComplianceDocumentORM.area == area)
++            if status is not None:
++                stmt = stmt.where(ComplianceDocumentORM.status == status)
++            rows = (
++                await s.execute(stmt.order_by(ComplianceDocumentORM.created_at.desc()))
++            ).scalars().all()
++            return [_doc_from_orm(r) for r in rows]
++
++    # ── Alerts ─────────────────────────────────────────────
++
++    async def create_alert(self, data: dict[str, Any]) -> ComplianceAlert:
++        alid = _gen_id("alrt")
++        now = datetime.now(tz=UTC)
++        d = dict(data)
++        d["id"] = alid
++        d.setdefault("created_at", now.isoformat())
++        record = ComplianceAlertORM(
++            id=alid,
++            area=_plain(d["area"]),
++            title=d["title"],
++            description=d.get("description", "") or "",
++            risk_level=_plain(d.get("risk_level", RiskLevel.MEDIUM.value)),
++            status=d.get("status", "open") or "open",
++            due_date=d.get("due_date", "") or "",
++            responsible=d.get("responsible", "") or "",
++            resolution=d.get("resolution", "") or "",
++        )
++        async with session_scope(self._engine) as s:
++            s.add(record)
++        return ComplianceAlert(
++            id=alid,
++            area=ComplianceArea(record.area),
++            title=record.title,
++            description=record.description,
++            risk_level=RiskLevel(record.risk_level),
++            status=record.status,
++            due_date=record.due_date,
++            responsible=record.responsible,
++            resolution=record.resolution,
++            created_at=now,
++        )
++
++    async def resolve_alert(
++        self, alert_id: str, resolution: str
++    ) -> ComplianceAlert | None:
++        async with session_scope(self._engine) as s:
++            r = await s.get(ComplianceAlertORM, alert_id)
++            if r is None:
++                return None
++            r.status = "resolved"
++            r.resolution = resolution
++            return _alert_from_orm(r)
++
++    async def list_alerts(
++        self,
++        area: str | None = None,
++        status: str | None = None,
++    ) -> list[ComplianceAlert]:
++        async with session_scope(self._engine) as s:
++            stmt = select(ComplianceAlertORM)
++            if area is not None:
++                stmt = stmt.where(ComplianceAlertORM.area == area)
++            if status is not None:
++                stmt = stmt.where(ComplianceAlertORM.status == status)
++            rows = (
++                await s.execute(stmt.order_by(ComplianceAlertORM.created_at.desc()))
++            ).scalars().all()
++            return [_alert_from_orm(r) for r in rows]
++
++    # ── Reports ────────────────────────────────────────────
++
++    async def generate_report(
++        self,
++        date_from: str,
++        date_to: str,
++    ) -> ComplianceReport:
++        audits = await self.list_audits()
++        documents = await self.list_documents()
++        alerts = await self.list_alerts()
++
++        completed = [a for a in audits if a.status == AuditStatus.COMPLETED]
++        overall_score = (
++            round(sum(a.score_pct for a in completed) / len(completed), 1)
++            if completed
++            else 0.0
++        )
++
++        area_scores: dict[str, list[float]] = {}
++        for a in completed:
++            area_val = a.area.value if hasattr(a.area, "value") else a.area
++            area_scores.setdefault(area_val, []).append(a.score_pct)
++        area_score_list: list[dict[str, Any]] = [
++            {
++                "area": k,
++                "avg_score": round(sum(v) / len(v), 1),
++                "audit_count": len(v),
++            }
++            for k, v in area_scores.items()
++        ]
++
++        open_alerts = [a for a in alerts if a.status == "open"]
++
++        expiring = [
++            d
++            for d in documents
++            if d.status in (DocumentStatus.EXPIRING_SOON, DocumentStatus.EXPIRED)
++        ]
++
++        compliant = sum(1 for s in area_score_list if s["avg_score"] >= 80)
++        non_compliant = len(area_score_list) - compliant
++
++        recent = [
++            {"id": a.id, "title": a.title, "score": a.score_pct} for a in audits[:5]
++        ]
++
++        return ComplianceReport(
++            period_start=date_from,
++            period_end=date_to,
++            overall_score=overall_score,
++            total_areas=len(area_score_list),
++            compliant_areas=compliant,
++            non_compliant_areas=non_compliant,
++            open_alerts=len(open_alerts),
++            expiring_documents=len(expiring),
++            area_scores=area_score_list,
++            recent_audits=recent,
++            summary=(
++                f"📋 Cumplimiento general: {overall_score}%. "
++                f"{compliant}/{len(area_score_list)} áreas conformes. "
++                f"{len(open_alerts)} alertas abiertas. "
++                f"{len(expiring)} documentos por vencer."
++            ),
++        )
+diff --git a/club-platform-castillo_country_club/backend/src/club_mcp/db/repositories/compliance_repo.py b/club-platform-castillo_country_club/backend/src/club_mcp/db/repositories/compliance_repo.py
+index 8887a26..4144cd6 100644
+--- a/club-platform-castillo_country_club/backend/src/club_mcp/db/repositories/compliance_repo.py
++++ b/club-platform-castillo_country_club/backend/src/club_mcp/db/repositories/compliance_repo.py
+@@ -1,4 +1,10 @@
+-"""In-memory compliance repository."""
++"""In-memory compliance repository (async — Ola 2.1-quinqua).
++
++Migración async del dominio (misma cirugía del event 0017): el repo
++ORM es async y el agente compliance lo llamaba SIN await (8 sites).
++Contrato observable IDÉNTICO: mismos 14 métodos, mismas firmas,
++mismos Pydantic, mismos None/[] — solo que ahora son corrutinas.
++"""
+ 
+ from __future__ import annotations
+ 
+@@ -34,7 +40,7 @@ class ComplianceRepository:
+ 
+     # ── Audits ─────────────────────────────────────────────
+ 
+-    def create_audit(self, data: dict[str, Any]) -> AuditRecord:
++    async def create_audit(self, data: dict[str, Any]) -> AuditRecord:
+         aid = _gen_id("aud")
+         now = datetime.now(timezone.utc)
+         data["id"] = aid
+@@ -43,12 +49,12 @@ class ComplianceRepository:
+         self._audits[aid] = data
+         return AuditRecord(**data)
+ 
+-    def get_audit(self, audit_id: str) -> AuditRecord | None:
++    async def get_audit(self, audit_id: str) -> AuditRecord | None:
+         if audit_id not in self._audits:
+             return None
+         return AuditRecord(**self._audits[audit_id])
+ 
+-    def update_audit(self, audit_id: str, updates: dict[str, Any]) -> AuditRecord | None:
++    async def update_audit(self, audit_id: str, updates: dict[str, Any]) -> AuditRecord | None:
+         if audit_id not in self._audits:
+             return None
+         rec = self._audits[audit_id]
+@@ -58,7 +64,7 @@ class ComplianceRepository:
+         rec["updated_at"] = datetime.now(timezone.utc).isoformat()
+         return AuditRecord(**rec)
+ 
+-    def list_audits(
++    async def list_audits(
+         self,
+         area: str | None = None,
+         status: str | None = None,
+@@ -72,7 +78,7 @@ class ComplianceRepository:
+             out.append(AuditRecord(**rec))
+         return sorted(out, key=lambda a: a.created_at, reverse=True)
+ 
+-    def add_check_to_audit(
++    async def add_check_to_audit(
+         self, audit_id: str, check: ComplianceCheck
+     ) -> AuditRecord | None:
+         if audit_id not in self._audits:
+@@ -99,7 +105,7 @@ class ComplianceRepository:
+ 
+     # ── Documents ──────────────────────────────────────────
+ 
+-    def add_document(self, data: dict[str, Any]) -> ComplianceDocument:
++    async def add_document(self, data: dict[str, Any]) -> ComplianceDocument:
+         did = _gen_id("doc")
+         now = datetime.now(timezone.utc)
+         data["id"] = did
+@@ -107,12 +113,12 @@ class ComplianceRepository:
+         self._documents[did] = data
+         return ComplianceDocument(**data)
+ 
+-    def get_document(self, doc_id: str) -> ComplianceDocument | None:
++    async def get_document(self, doc_id: str) -> ComplianceDocument | None:
+         if doc_id not in self._documents:
+             return None
+         return ComplianceDocument(**self._documents[doc_id])
+ 
+-    def list_documents(
++    async def list_documents(
+         self,
+         area: str | None = None,
+         status: str | None = None,
+@@ -128,7 +134,7 @@ class ComplianceRepository:
+ 
+     # ── Alerts ─────────────────────────────────────────────
+ 
+-    def create_alert(self, data: dict[str, Any]) -> ComplianceAlert:
++    async def create_alert(self, data: dict[str, Any]) -> ComplianceAlert:
+         alid = _gen_id("alrt")
+         now = datetime.now(timezone.utc)
+         data["id"] = alid
+@@ -136,7 +142,7 @@ class ComplianceRepository:
+         self._alerts[alid] = data
+         return ComplianceAlert(**data)
+ 
+-    def resolve_alert(self, alert_id: str, resolution: str) -> ComplianceAlert | None:
++    async def resolve_alert(self, alert_id: str, resolution: str) -> ComplianceAlert | None:
+         if alert_id not in self._alerts:
+             return None
+         rec = self._alerts[alert_id]
+@@ -144,7 +150,7 @@ class ComplianceRepository:
+         rec["resolution"] = resolution
+         return ComplianceAlert(**rec)
+ 
+-    def list_alerts(
++    async def list_alerts(
+         self,
+         area: str | None = None,
+         status: str | None = None,
+@@ -160,14 +166,14 @@ class ComplianceRepository:
+ 
+     # ── Reports ────────────────────────────────────────────
+ 
+-    def generate_report(
++    async def generate_report(
+         self,
+         date_from: str,
+         date_to: str,
+     ) -> ComplianceReport:
+-        audits = self.list_audits()
+-        documents = self.list_documents()
+-        alerts = self.list_alerts()
++        audits = await self.list_audits()
++        documents = await self.list_documents()
++        alerts = await self.list_alerts()
+ 
+         # Overall score from audits
+         completed = [
+@@ -183,7 +189,7 @@ class ComplianceRepository:
+         for a in completed:
+             area_val = a.area.value if hasattr(a.area, "value") else a.area
+             area_scores.setdefault(area_val, []).append(a.score_pct)
+-        area_score_list = [
++        area_score_list: list[dict[str, Any]] = [
+             {
+                 "area": k,
+                 "avg_score": round(sum(v) / len(v), 1),
+diff --git a/club-platform-castillo_country_club/backend/tests/unit/agents/test_compliance.py b/club-platform-castillo_country_club/backend/tests/unit/agents/test_compliance.py
+index c069894..92c07cb 100644
+--- a/club-platform-castillo_country_club/backend/tests/unit/agents/test_compliance.py
++++ b/club-platform-castillo_country_club/backend/tests/unit/agents/test_compliance.py
+@@ -2,9 +2,11 @@
+ 
+ from __future__ import annotations
+ 
+-import pytest
+ from uuid import UUID
+ 
++import pytest
++import pytest_asyncio
++
+ from club_mcp.agents.compliance import ComplianceAgent
+ from club_mcp.db.repositories.compliance_repo import ComplianceRepository
+ from club_mcp.hitl.approval_types import ApprovalStatus
+@@ -23,10 +25,10 @@ def comp_agent(
+     return ComplianceAgent(comp_repo, approval_engine)
+ 
+ 
+-def _seed_compliance(repo: ComplianceRepository) -> None:
++async def _seed_compliance(repo: ComplianceRepository) -> None:
+     """Seed audits, documents, and alerts."""
+     # Audit
+-    repo.create_audit({
++    await repo.create_audit({
+         "title": "Auditoría Seguridad Q1",
+         "area": "safety",
+         "status": "completed",
+@@ -55,7 +57,7 @@ def _seed_compliance(repo: ComplianceRepository) -> None:
+         "score_pct": 100.0,
+     })
+ 
+-    repo.create_audit({
++    await repo.create_audit({
+         "title": "Auditoría Alimentos Q1",
+         "area": "food_safety",
+         "status": "completed",
+@@ -75,14 +77,14 @@ def _seed_compliance(repo: ComplianceRepository) -> None:
+     })
+ 
+     # Documents
+-    repo.add_document({
++    await repo.add_document({
+         "name": "Licencia de funcionamiento",
+         "area": "licensing",
+         "issuer": "Municipio",
+         "expiry_date": "2025-12-31",
+         "status": "current",
+     })
+-    repo.add_document({
++    await repo.add_document({
+         "name": "Certificado HACCP",
+         "area": "food_safety",
+         "issuer": "SENASAG",
+@@ -91,7 +93,7 @@ def _seed_compliance(repo: ComplianceRepository) -> None:
+     })
+ 
+     # Alerts
+-    repo.create_alert({
++    await repo.create_alert({
+         "title": "Temperatura fuera de rango",
+         "description": "Refrigerador de cocina a 8°C",
+         "area": "food_safety",
+@@ -160,9 +162,9 @@ class TestAuditCreate:
+ 
+ class TestCheckRun:
+ 
+-    @pytest.fixture
+-    def audit_id(self, comp_agent) -> str:
+-        res = comp_agent.repo.create_audit({
++    @pytest_asyncio.fixture
++    async def audit_id(self, comp_agent) -> str:
++        res = await comp_agent.repo.create_audit({
+             "title": "Test Audit",
+             "area": "safety",
+             "status": "in_progress",
+@@ -218,15 +220,18 @@ class TestCheckRun:
+     async def test_audit_disappears_before_check_is_added(
+         self, comp_agent, monkeypatch,
+     ):
+-        audit = comp_agent.repo.create_audit({
++        audit = await comp_agent.repo.create_audit({
+             "title": "Test Audit",
+             "area": "safety",
+             "status": "in_progress",
+         })
++        async def _missing_audit(_audit_id: str, _check: object) -> None:
++            return None
++
+         monkeypatch.setattr(
+             comp_agent.repo,
+             "add_check_to_audit",
+-            lambda _audit_id, _check: None,
++            _missing_audit,
+         )
+ 
+         res = await comp_agent.compliance_check_run(
+@@ -254,13 +259,13 @@ class TestCheckRun:
+ 
+ class TestAuditGet:
+ 
+-    @pytest.fixture(autouse=True)
+-    def seed(self, comp_agent):
+-        _seed_compliance(comp_agent.repo)
++    @pytest_asyncio.fixture(autouse=True)
++    async def seed(self, comp_agent):
++        await _seed_compliance(comp_agent.repo)
+ 
+     @pytest.mark.asyncio
+     async def test_get_existing_audit(self, comp_agent):
+-        audits = comp_agent.repo.list_audits()
++        audits = await comp_agent.repo.list_audits()
+         res = await comp_agent.compliance_audit_get(audits[0].id)
+         assert res["status"] == "success"
+ 
+@@ -358,9 +363,9 @@ class TestAlertCreate:
+ 
+ class TestAlertList:
+ 
+-    @pytest.fixture(autouse=True)
+-    def seed(self, comp_agent):
+-        _seed_compliance(comp_agent.repo)
++    @pytest_asyncio.fixture(autouse=True)
++    async def seed(self, comp_agent):
++        await _seed_compliance(comp_agent.repo)
+ 
+     @pytest.mark.asyncio
+     async def test_list_all_alerts(self, comp_agent):
+@@ -391,9 +396,9 @@ class TestAlertList:
+ 
+ class TestReportGenerate:
+ 
+-    @pytest.fixture(autouse=True)
+-    def seed(self, comp_agent):
+-        _seed_compliance(comp_agent.repo)
++    @pytest_asyncio.fixture(autouse=True)
++    async def seed(self, comp_agent):
++        await _seed_compliance(comp_agent.repo)
+ 
+     @pytest.mark.asyncio
+     async def test_generates_report(self, comp_agent):
+diff --git a/club-platform-castillo_country_club/backend/tests/unit/persistence/test_compliance_persistence.py b/club-platform-castillo_country_club/backend/tests/unit/persistence/test_compliance_persistence.py
+new file mode 100644
+index 0000000..b0bcca7
+--- /dev/null
++++ b/club-platform-castillo_country_club/backend/tests/unit/persistence/test_compliance_persistence.py
+@@ -0,0 +1,299 @@
++"""Suite de persistencia Ola 2.1-quinqua — gate del vertical compliance:
++
++    pytest: write → restart runtime → read OK
++
++Misma mecánica de las suites family/engagement/event (Ola
++2.1-bis/-tris/2.2): restart REAL (engine.dispose() + engine NUEVO +
++sesión nueva) · RE-RUNNABLE (_reset_backend antes de cada test) ·
++sqlite local / pgvector real en CI.
++
++Además — el gate de CONTRATO: los 28 tests del agente compliance
++(tests/unit/agents/test_compliance.py) corren contra el repo
++in-memory; este archivo verifica que el repo ORM async cumple el
++mismo contrato (mismos 14 métodos · None/[] sin excepciones custom
++· enums roundtrip · add_check_to_audit recalcula score_pct ·
++list_audits DESC por created_at · resolve_alert) comparando
++comportamiento observable.
++"""
++from __future__ import annotations
++
++import os
++
++import pytest
++
++from club_mcp.db.orm.base import Base
++from club_mcp.db.orm.repositories.compliance_repo import (
++    ComplianceRepository as ComplianceRepoORM,
++)
++from club_mcp.db.orm.session import make_engine
++from club_mcp.models.compliance import (
++    AuditStatus,
++    ComplianceArea,
++    ComplianceCheck,
++    DocumentStatus,
++    RiskLevel,
++)
++
++
++PG_URL = os.environ.get("CLUB_PERSISTENCE_URL", "")
++SQLITE_URL = "sqlite+aiosqlite:///_persist_compliance.db"
++
++pytestmark = pytest.mark.asyncio
++
++
++def _backend_url() -> str:
++    """PG del service container SIEMPRE que exista; sqlite solo sin PG."""
++    if PG_URL:
++        return PG_URL
++    return SQLITE_URL
++
++
++async def _reset_backend() -> None:
++    """Re-runnable: DROP + CREATE del backend antes de cada test (Ola 2.1f)."""
++    engine = make_engine(_backend_url())
++    async with engine.begin() as conn:
++        await conn.run_sync(Base.metadata.drop_all)
++        await conn.run_sync(Base.metadata.create_all)
++    await engine.dispose()
++
++
++def _repo() -> ComplianceRepoORM:
++    return ComplianceRepoORM(make_engine(_backend_url()))
++
++
++AUDIT = {
++    "title": "Auditoría Seguridad Q1",
++    "area": "safety",
++    "status": "completed",
++    "auditor": "Ing. López",
++    "date_from": "2025-01-01",
++    "date_to": "2025-03-31",
++    "checks": [
++        {
++            "id": "chk-001",
++            "area": "safety",
++            "title": "Extintores vigentes",
++            "status": "pass",
++            "risk_level": "high",
++        },
++        {
++            "id": "chk-002",
++            "area": "safety",
++            "title": "Señalización de salida",
++            "status": "pass",
++            "risk_level": "medium",
++        },
++    ],
++    "total_checks": 2,
++    "passed_checks": 2,
++    "failed_checks": 0,
++    "score_pct": 100.0,
++}
++
++
++async def test_audit_write_restart_read() -> None:
++    """write → restart runtime → read: el audit SOBREVIVE."""
++    await _reset_backend()
++    repo = _repo()
++    audit = await repo.create_audit(dict(AUDIT))
++
++    # restart runtime REAL: engine NUEVO + sesión nueva
++    repo2 = _repo()
++    read = await repo2.get_audit(audit.id)
++    assert read is not None
++    assert read.title == AUDIT["title"]
++    assert read.area == ComplianceArea.SAFETY
++    assert read.status == AuditStatus.COMPLETED
++    assert read.total_checks == 2
++    assert read.score_pct == 100.0
++    assert len(read.checks) == 2
++    assert read.checks[0].title == "Extintores vigentes"
++
++
++async def test_audit_update_and_list_filters() -> None:
++    """update_audit solo claves no-None + list_audits filtro y DESC."""
++    await _reset_backend()
++    repo = _repo()
++    a1 = await repo.create_audit(dict(AUDIT))
++    await repo.create_audit(
++        {
++            "title": "Auditoría Alimentos Q1",
++            "area": "food_safety",
++            "status": "draft",
++            "auditor": "Lic. Ramírez",
++        }
++    )
++
++    updated = await repo.update_audit(
++        a1.id, {"summary": "Sin hallazgos", "auditor": None}
++    )
++    assert updated is not None
++    assert updated.summary == "Sin hallazgos"
++    assert updated.auditor == AUDIT["auditor"]  # None NO se aplica
++
++    safety = await repo.list_audits(area="safety")
++    assert len(safety) == 1
++    assert safety[0].id == a1.id
++
++    drafts = await repo.list_audits(status="draft")
++    assert len(drafts) == 1
++    assert drafts[0].area == ComplianceArea.FOOD_SAFETY
++
++    missing = await repo.get_audit("aud_inexistente")
++    assert missing is None
++
++    none_update = await repo.update_audit("aud_inexistente", {"title": "x"})
++    assert none_update is None
++
++
++async def test_add_check_recomputes_score() -> None:
++    """add_check_to_audit: append + recuento + score_pct MISMA transacción."""
++    await _reset_backend()
++    repo = _repo()
++    audit = await repo.create_audit(
++        {"title": "Auditoría vacía", "area": "labor", "status": "in_progress"}
++    )
++    assert audit.score_pct == 0.0
++
++    check = ComplianceCheck(
++        area=ComplianceArea.LABOR,
++        title="Contratos al día",
++        status="fail",
++        risk_level=RiskLevel.HIGH,
++    )
++    updated = await repo.add_check_to_audit(audit.id, check)
++    assert updated is not None
++    assert updated.total_checks == 1
++    assert updated.failed_checks == 1
++    assert updated.score_pct == 0.0  # 0/1
++
++    check2 = ComplianceCheck(
++        area=ComplianceArea.LABOR,
++        title="Seguridad social",
++        status="pass",
++        risk_level=RiskLevel.LOW,
++    )
++    updated2 = await repo.add_check_to_audit(audit.id, check2)
++    assert updated2 is not None
++    assert updated2.total_checks == 2
++    assert updated2.passed_checks == 1
++    assert updated2.score_pct == 50.0  # 1/2, round(...,1)
++
++    missing = await repo.add_check_to_audit("aud_inexistente", check)
++    assert missing is None
++
++
++async def test_document_write_restart_read() -> None:
++    """add_document → restart → get_document + list_documents filtros."""
++    await _reset_backend()
++    repo = _repo()
++    doc = await repo.add_document(
++        {
++            "name": "Póliza de responsabilidad civil",
++            "area": "insurance",
++            "issuer": "INS S.A.",
++            "document_number": "POL-2025-001",
++            "issue_date": "2025-02-01",
++            "expiry_date": "2026-02-01",
++            "status": "current",
++        }
++    )
++    await repo.add_document(
++        {
++            "name": "Permiso sanitario",
++            "area": "food_safety",
++            "status": "expiring_soon",
++        }
++    )
++
++    repo2 = _repo()  # restart runtime
++    read = await repo2.get_document(doc.id)
++    assert read is not None
++    assert read.name == "Póliza de responsabilidad civil"
++    assert read.area == ComplianceArea.INSURANCE
++    assert read.status == DocumentStatus.CURRENT
++
++    insurance = await repo2.list_documents(area="insurance")
++    assert len(insurance) == 1
++    expiring = await repo2.list_documents(status="expiring_soon")
++    assert len(expiring) == 1
++    assert expiring[0].area == ComplianceArea.FOOD_SAFETY
++
++    missing = await repo2.get_document("doc_inexistente")
++    assert missing is None
++
++
++async def test_alert_lifecycle_resolve() -> None:
++    """create_alert → restart → list_alerts + resolve_alert."""
++    await _reset_backend()
++    repo = _repo()
++    alert = await repo.create_alert(
++        {
++            "title": "Extintores vencidos",
++            "description": "Ala este, 3 extintores vencidos",
++            "area": "safety",
++            "risk_level": "high",
++            "responsible": "Mantenimiento",
++        }
++    )
++    await repo.create_alert(
++        {
++            "title": "Cartelería",
++            "description": "Cartel de salida dañado",
++            "area": "fire_safety",
++            "risk_level": "medium",
++        }
++    )
++
++    repo2 = _repo()  # restart runtime
++    open_alerts = await repo2.list_alerts(status="open")
++    assert len(open_alerts) == 2
++
++    resolved = await repo2.resolve_alert(alert.id, "Reemplazados los 3")
++    assert resolved is not None
++    assert resolved.status == "resolved"
++    assert resolved.resolution == "Reemplazados los 3"
++
++    open_after = await repo2.list_alerts(status="open")
++    assert len(open_after) == 1
++    assert open_after[0].area == ComplianceArea.FIRE_SAFETY
++
++    safety_alerts = await repo2.list_alerts(area="safety")
++    assert len(safety_alerts) == 1
++    assert safety_alerts[0].risk_level == RiskLevel.HIGH
++
++    missing = await repo2.resolve_alert("alrt_inexistente", "x")
++    assert missing is None
++
++
++async def test_generate_report_reads_all_three() -> None:
++    """generate_report: lee audits+documents+alerts, aritmética del in-memory."""
++    await _reset_backend()
++    repo = _repo()
++    await repo.create_audit(dict(AUDIT))  # completed · safety · 100.0
++    await repo.add_document(
++        {
++            "name": "Permiso bomberos",
++            "area": "fire_safety",
++            "status": "expiring_soon",
++        }
++    )
++    await repo.create_alert(
++        {
++            "title": "Salida bloqueada",
++            "description": "Ala oeste",
++            "area": "fire_safety",
++            "risk_level": "critical",
++        }
++    )
++
++    report = await repo.generate_report("2025-01-01", "2025-06-30")
++    assert report.period_start == "2025-01-01"
++    assert report.overall_score == 100.0
++    assert report.total_areas == 1
++    assert report.compliant_areas == 1
++    assert report.open_alerts == 1
++    assert report.expiring_documents == 1
++    assert report.area_scores[0]["area"] == "safety"
++    assert report.recent_audits[0]["score"] == 100.0
++    assert "100.0%" in report.summary
+-- 
+2.47.3
+
