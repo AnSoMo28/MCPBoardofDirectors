@@ -60,9 +60,11 @@ from club_mcp.gobierno.ledger import canon
 
 # ── Versión del manifest ──────────────────────────────────────────
 
-MANIFEST_VERSION = 1
+MANIFEST_VERSION = 2
 """Bump OBLIGATORIO en todo edit de cualquier entrada (el guardian
-falla el CI nombrando agente+campo si el sha cambia sin bump)."""
+falla el CI nombrando agente+campo si el sha cambia sin bump).
+v2 (G70·D1): member_360 +list_members — catálogo para autocomplete
+de formularios de reserva (207→208 tools)."""
 
 # ── Contrato ──────────────────────────────────────────────────────
 
@@ -551,6 +553,10 @@ FLOTA: tuple[AgenteSpec, ...] = (
             "get_member_risk_assessment": "auto",
             "get_member_social_profile": "auto",
             "search_members_360": "auto",
+            # G70·D1 — catálogo plano para autocomplete de formularios
+            # (reservas sports/facilities). El guardian de flota exigía
+            # registro + bump: hecho en el mismo edit.
+            "list_members": "auto",
         },
     ),
     AgenteSpec(

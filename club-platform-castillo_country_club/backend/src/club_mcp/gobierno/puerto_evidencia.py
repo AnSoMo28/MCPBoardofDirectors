@@ -64,7 +64,7 @@ raíz Merkle:
   no se emite — quien dice «gobernado · atacado · medido» debe poder
   exportar los tres.
 - ``inteligencia``: el registro de la flota (manifest 5.1: 19 agentes
-  · 207 tools, sha del canon VIVO del árbol) + el manifest RAI (5.4:
+  · 208 tools, sha del canon VIVO del árbol) + el manifest RAI (5.4:
   7 pilares por NIST AI RMF, sha del canon vivo) — el tercero verifica
   contra los hashes que ya viven en los módulos, sin confiar en el
   bundle.

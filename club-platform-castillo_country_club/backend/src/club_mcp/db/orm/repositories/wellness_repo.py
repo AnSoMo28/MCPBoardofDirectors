@@ -254,17 +254,16 @@ class WellnessRepository:
         self._engine = engine
         self._seeded = False
 
-    # ── G70·D3 seed idempotente (patrón facilities G69 / member360) ──
+    # ── G70.1·D3 seed idempotente SOLO POR SCRIPT (contrato §3.8) ──
     #
-    # CAUSA RAÍZ del "Wellness sin wiring": las tablas ORM nacen
-    # VACÍAS por diseño (§3.8: sin seed) y ningún path poblaba el
-    # dominio → wellness_profile_get devolvía not_found y el
-    # dashboard de familia caía a EmptyState ("desapareciste una
-    # de las pantallas más hermosas"). Cura de FUENTE: seed demo
-    # de las 8 FAMILIAS DEL CONTRATO (las mismas fam-001..fam-008
-    # del catálogo family_search del mock), con perfiles, metas y
-    # actividades distintas por familia. Idempotente: re-run deja
-    # el mismo conteo.
+    # G70 puso el seed como self-healing en las lecturas y el CI
+    # (#146) lo frenó con razón: los tests de persistencia verifican
+    # que las tablas ORM nacen VACÍAS y mi hook inyectaba 8 familias
+    # encima del dataset del test (3 metas donde el test creó 1).
+    # CONTRATO respetado: las lecturas NO siembran NADA; el dataset
+    # demo de las 8 familias del contrato (fam-001..008) vive en
+    # _WELLNESS_SEED y se siembra SOLO con scripts/seed_wellness.py
+    # (patrón G69 seed_facilities: explícito, idempotente, auditable).
 
     async def _ensure_seed(self) -> None:
         """Siembra el dataset demo si falta (idempotente por family_id)."""
@@ -348,7 +347,6 @@ class WellnessRepository:
             return _profile_from_orm(row)
 
     async def get_profile_by_family(self, family_id: str) -> WellnessProfile | None:
-        await self._ensure_seed()
         async with session_scope(self._engine) as s:
             for row in (
                 await s.execute(
@@ -417,7 +415,6 @@ class WellnessRepository:
     async def list_goals(
         self, family_id: str, status: str | None = None
     ) -> list[WellnessGoal]:
-        await self._ensure_seed()
         out: list[WellnessGoal] = []
         async with session_scope(self._engine) as s:
             for row in (
@@ -480,7 +477,6 @@ class WellnessRepository:
         date_from: str | None = None,
         date_to: str | None = None,
     ) -> list[WellnessActivity]:
-        await self._ensure_seed()
         out: list[WellnessActivity] = []
         async with session_scope(self._engine) as s:
             for row in (

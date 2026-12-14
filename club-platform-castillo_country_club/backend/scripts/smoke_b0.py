@@ -34,7 +34,7 @@ def main() -> None:
     check("agent_name duplicados = 0", len(names) == len(set(names)))
 
     # ── Registro ──
-    check("207 tools en registro", rt.registry.total_tools == 207, f"got {rt.registry.total_tools}")
+    check("208 tools en registro", rt.registry.total_tools == 208, f"got {rt.registry.total_tools}")
     print(
         "  · tools/agent:",
         ", ".join(f"{a}={len(t)}" for a, t in sorted(rt.registry.tools_by_agent.items())),
@@ -126,7 +126,7 @@ def main() -> None:
         for s in tools.values()
         if permission_for(a, s.name, s.approval) is None
     ]
-    check("RBAC cubre 207/207", not missing, f"faltan: {missing[:5]}")
+    check("RBAC cubre 208/208", not missing, f"faltan: {missing[:5]}")
 
     # ── HITL closure (B0.5) ──
     async def hitl_flow():
@@ -154,7 +154,7 @@ def main() -> None:
     from club_mcp.api.app import app
 
     check("app.state.agents == 19", app.state.agents_count == 19, str(app.state.agents_count))
-    check("app.state.tools == 207", app.state.tools_count == 207, str(app.state.tools_count))
+    check("app.state.tools == 208", app.state.tools_count == 208, str(app.state.tools_count))
 
     # ── HTTP (si httpx está disponible) ──
     try:
@@ -169,8 +169,8 @@ def main() -> None:
         check("GET /api/health 200", resp.status_code == 200, str(resp.status_code))
         resp = client.get("/api/agents")
         check(
-            "GET /api/agents catalog 200 + 207 tools",
-            resp.status_code == 200 and resp.json().get("total_tools") == 207,
+            "GET /api/agents catalog 200 + 208 tools",
+            resp.status_code == 200 and resp.json().get("total_tools") == 208,
             f"{resp.status_code} {str(resp.json())[:200]}",
         )
         resp = client.post(
@@ -183,7 +183,7 @@ def main() -> None:
     if FAILURES:
         print(f"✗ B0 SMOKE: {len(FAILURES)} fallo(s): {FAILURES}")
         sys.exit(1)
-    print("✓ B0 SMOKE VERDE: 19 agentes · 207 tools · compat · RBAC 207/207 · HITL cierra")
+    print("✓ B0 SMOKE VERDE: 19 agentes · 208 tools · compat · RBAC 208/208 · HITL cierra")
 
 
 if __name__ == "__main__":

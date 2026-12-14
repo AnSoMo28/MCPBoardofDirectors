@@ -41,7 +41,7 @@ Qué verifica (fail-closed, en orden):
      RFC 6962 de ``verificar_recibo.py`` (los de época cerrada; los de
      época abierta viajan null con la NOTA de la doctrina 4.4).
   8. INTELIGENCIA (v2+) — el componente ``inteligencia`` es el registro
-     estructural: flota (19 agentes · 207 tools · sha256) + RAI (7
+     estructural: flota (19 agentes · 208 tools · sha256) + RAI (7
      pilares · sha256). El tercero compara los sha contra lo que el
      árbol del club publica — acá valida estructura y presencia.
   9. ARRANQUE (v3+) — el componente ``arranque`` amarra al evento

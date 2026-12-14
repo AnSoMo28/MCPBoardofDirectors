@@ -1,8 +1,8 @@
 """Gates del manifiesto de flota + AI Guardian — Ola 5.1 (Q-IAC-01).
 
 La suite que hace del manifest un artefacto EJECUTABLE (ADR-0014):
-- censo exacto contra el árbol (19 agentes · 207 tools · superficie
-  MCP intacta 19/207/207 — IG-01/IG-04 del consistency);
+- censo exacto contra el árbol (19 agentes · 208 tools · superficie
+  MCP intacta 19/208/208 — IG-01/IG-04 del consistency);
 - un VECTOR por agente (19): nombre, clase, tools con aprobación,
   tipo F35 (workflow_datos vs agente_llm), modelo/presupuesto/prompts
   cuando consume LLM;
@@ -65,15 +65,15 @@ def ledger_fijo() -> LedgerGobierno:
 
 
 class TestCenso:
-    def test_19_agentes_207_tools_superficie_intacta(self) -> None:
+    def test_19_agentes_208_tools_superficie_intacta(self) -> None:
         assert len(FLOTA) == 19
-        assert sum(len(a.tools) for a in FLOTA) == 207
+        assert sum(len(a.tools) for a in FLOTA) == 208  # G70: +list_members (member_360)
 
     def test_flota_verde_contra_el_arbol(self) -> None:
         v = verificar_flota()
         assert v.permitido, v.resumen()
         assert v.agentes_verificados == 19
-        assert v.tools_verificadas == 207
+        assert v.tools_verificadas == 208  # G70: +list_members
 
     def test_taxonomia_f35_declarada(self) -> None:
         tipos = {a.tipo for a in FLOTA}
@@ -239,7 +239,7 @@ class TestSelladoLedger:
         assert ev.detalles["permitido"] is True
         assert ev.detalles["manifest_version"] == MANIFEST_VERSION
         assert ev.detalles["agentes_verificados"] == 19
-        assert ev.detalles["tools_verificadas"] == 207
+        assert ev.detalles["tools_verificadas"] == 208  # G70: +list_members
         informe = led.verificar_cadena()
         assert informe.ok, informe
 

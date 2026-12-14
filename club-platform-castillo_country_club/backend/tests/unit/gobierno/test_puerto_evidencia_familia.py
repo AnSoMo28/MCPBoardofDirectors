@@ -238,7 +238,7 @@ class TestInteligencia:
         inte = json.loads(b.componente(NOMBRE_INTELIGENCIA).contenido)
         assert inte["formato"] == "inteligencia-v1"
         assert inte["flota"]["total_agentes"] == 19
-        assert inte["flota"]["total_tools"] == 207
+        assert inte["flota"]["total_tools"] == 208  # G70: +list_members
         assert inte["rai"]["total_pilares"] == 7
         assert inte["rai"]["version"] >= 1
 

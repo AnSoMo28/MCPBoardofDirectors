@@ -74,8 +74,9 @@ def test_agent_registers_all_ten_tools_with_base_agent_contract():
     registered_count = agent.register_with_mcp(registry)
 
     assert agent.agent_name == "member_360"
-    assert registered_count == 10
-    assert len(registry.tools) == 10
+    # G70·D1 — 11 con list_members (catálogo para autocomplete)
+    assert registered_count == 11
+    assert len(registry.tools) == 11
 
 
 @pytest.mark.asyncio
