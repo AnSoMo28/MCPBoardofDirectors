@@ -259,6 +259,30 @@ export function WellnessDashboard({ familyId: propFamilyId }: Props) {
         </span>
       </div>
 
+      {/* G70·D3 — selector de familia SIEMPRE disponible (ADMIN):
+          plegable, con la familia activa marcada y TODAS las
+          familias a un click. Antes: al elegir familia el selector
+          desaparecía y cambiar requería reset + recarga completa. */}
+      {d.isAdmin && (
+        <details className="wdb-family-drawer">
+          <summary className="wdb-family-drawer__summary">
+            <Users className="w-4 h-4" aria-hidden="true" />
+            <span>
+              Familia activa: <strong>{d.familyName}</strong>
+            </span>
+            <span className="wdb-family-drawer__hint">
+              click para cambiar de familia
+            </span>
+          </summary>
+          <div className="wdb-family-drawer__body">
+            <WellnessFamilySelector
+              selectedId={d.familyId}
+              onSelect={d.handleFamilySelect}
+            />
+          </div>
+        </details>
+      )}
+
       <div className="glass-wellness" data-mode={d.mode} data-persona={d.profileData?.fitness_level ?? "default"}>
 
         {/* ═══ P8: Action Pipeline — always visible ═══ */}

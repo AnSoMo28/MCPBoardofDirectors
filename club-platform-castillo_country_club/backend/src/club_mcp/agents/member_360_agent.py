@@ -288,6 +288,47 @@ class Member360Agent(BaseAgent):
         result = await self.repo.get_risk_assessment(member_id)
         return MemberRiskAssessmentResponse(**result).model_dump(mode="json")
 
+    # ─── Tool 11: List Members (catálogo para formularios) ──────────────────
+    #
+    # G70·D1 — member_360.list_members era mock-only: los formularios de
+    # reservas (sports ReservationFormModal, facilities ReservationForm)
+    # usan este catálogo para el datalist de socios. En dev-mock funcionaba;
+    # con backend real la query fallaba y el autocomplete quedaba mudo.
+    # Cura de fuente: tool REAL que devuelve id+nombre+family de cada socio
+    # del catálogo (contrato EXACTO del mock createMockListMembers).
+
+    @MCPTool(
+        name="list_members",
+        description=(
+            "Catálogo plano de socios (id, nombre, tier, familia) para "
+            "autocompletado en formularios de reservas y recepción."
+        ),
+        approval=ApprovalLevel.AUTO,
+    )
+    async def list_members(self, query: str = "") -> dict[str, Any]:
+        """Flat member catalog for form autocomplete (G70·D1)."""
+        members = []
+        # search_members ya aplica filtro por nombre/familia con el mismo
+        # contrato del mock; sin query devuelve TODO el catálogo.
+        result = await self.repo.search_members(
+            query=query or None, page=1, page_size=100,
+        )
+        for m in result.get("members", []):
+            row = m.model_dump(mode="json") if hasattr(m, "model_dump") else m
+            members.append(
+                {
+                    "id": row["member_id"],
+                    "name": f"{row['first_name']} {row['last_name']}",
+                    "tier": row["tier"],
+                    "family": row.get("family_name", ""),
+                }
+            )
+        return {
+            "status": "success",
+            "message": f"👥 {len(members)} socios activos.",
+            "members": members,
+        }
+
     # ─── Tool 10: Search Members 360 ─────────────────────────────────────────
 
     @MCPTool(

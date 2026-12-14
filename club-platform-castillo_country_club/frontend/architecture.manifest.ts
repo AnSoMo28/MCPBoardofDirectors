@@ -1895,12 +1895,12 @@ export const BACKEND_REGISTRY = {
     { module: "executive_dashboard_agent", tools: 13 },
     { module: "satisfaction_agent", tools: 12 },
     { module: "advisor_intelligence", tools: 5 },
-    { module: "member_360_agent", tools: 10 },
+    { module: "member_360_agent", tools: 11 },
     { module: "ml_intelligence", tools: 10 },
   ] as const,
-  totalTools: 207,
+  totalTools: 208,
   /** Invariantes verificadas por smoke_b0 (registry introspection runtime). */
-  rbacCoverage: "207/207 (permission_for nunca None — smoke §4)",
+  rbacCoverage: "208/208 (permission_for nunca None — smoke §4)",
   hitlExecutorsRegistered: 2, // de ~38 execute_* — bootstrap._EXECUTOR_BINDINGS (cola Q-HITL-03)
   gateB0: "VERDE 2026-11-11 @ 504b53d (smoke 39/39 runtime · pytest 818/818 · FastAPI self-wired · HTTP 200/401 — re-ejecutado en sandbox post-B6)",
   /** Cola de deuda arquitectónica backend — SSOT: CHECKPOINT §15. */

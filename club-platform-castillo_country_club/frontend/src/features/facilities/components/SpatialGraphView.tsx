@@ -45,12 +45,18 @@ const MAX_ZOOM = 4;
 const ZOOM_STEP = 0.12;
 const DRAG_THRESHOLD_PX = 4;
 
-const LAYOUT_ITERATIONS = 80;
-const REPULSION_STRENGTH = 800;
-const ATTRACTION_STRENGTH = 0.005;
-const CENTERING_STRENGTH = 0.01;
-const DAMPING = 0.85;
-const MIN_DISTANCE = 80;
+// G70·D2d — constantes rebalanceadas. El layout anterior colapsaba
+// en un racimo de ~70px al centro ("los graficos estan mal
+// ejecutados… en algun momento los rompiste"): CENTERING 0.01
+// dominaba a la repulsión (800/d² a d=80 → 0.125 vs ~2.9px/iter de
+// centrado). Rebalance: centrado como gravedad SUAVE, más
+// repulsión y más iteraciones para que converja expandido.
+const LAYOUT_ITERATIONS = 200;
+const REPULSION_STRENGTH = 20000;
+const ATTRACTION_STRENGTH = 0.02;
+const CENTERING_STRENGTH = 0.0015;
+const DAMPING = 0.82;
+const MIN_DISTANCE = 120;
 
 const CROWD_COLORS: Record<CrowdLevel, string> = {
   empty: "var(--color-silver-600)",

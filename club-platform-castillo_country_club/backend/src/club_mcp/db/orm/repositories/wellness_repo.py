@@ -59,7 +59,9 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import uuid4
 
-from sqlalchemy import select
+from sqlalchemy import func, select
+
+from club_mcp.db.orm.repositories._wellness_seed import _WELLNESS_SEED
 
 from club_mcp.db.orm.session import session_scope
 from club_mcp.db.orm.wellness_orm import (
@@ -250,6 +252,65 @@ class WellnessRepository:
 
     def __init__(self, engine: Any) -> None:
         self._engine = engine
+        self._seeded = False
+
+    # ── G70·D3 seed idempotente (patrón facilities G69 / member360) ──
+    #
+    # CAUSA RAÍZ del "Wellness sin wiring": las tablas ORM nacen
+    # VACÍAS por diseño (§3.8: sin seed) y ningún path poblaba el
+    # dominio → wellness_profile_get devolvía not_found y el
+    # dashboard de familia caía a EmptyState ("desapareciste una
+    # de las pantallas más hermosas"). Cura de FUENTE: seed demo
+    # de las 8 FAMILIAS DEL CONTRATO (las mismas fam-001..fam-008
+    # del catálogo family_search del mock), con perfiles, metas y
+    # actividades distintas por familia. Idempotente: re-run deja
+    # el mismo conteo.
+
+    async def _ensure_seed(self) -> None:
+        """Siembra el dataset demo si falta (idempotente por family_id)."""
+        if self._seeded:
+            return
+        async with session_scope(self._engine) as s:
+            existing_profiles = {
+                r.family_id
+                for r in (
+                    await s.execute(select(WellnessProfileORM))
+                ).scalars()
+            }
+            existing_goals = {
+                (r.family_id, r.title)
+                for r in (await s.execute(select(WellnessGoalORM))).scalars()
+            }
+            existing_acts = {
+                (r.family_id, r.date, r.activity_type)
+                for r in (await s.execute(select(WellnessActivityORM))).scalars()
+            }
+            for fam in _WELLNESS_SEED:
+                if fam["family_id"] not in existing_profiles:
+                    s.add(WellnessProfileORM(**fam["profile"]))
+                for g in fam["goals"]:
+                    if (fam["family_id"], g["title"]) not in existing_goals:
+                        s.add(WellnessGoalORM(**g))
+                for a in fam["activities"]:
+                    if (fam["family_id"], a["date"], a["activity_type"]) not in existing_acts:
+                        s.add(WellnessActivityORM(**a))
+        self._seeded = True
+
+    async def seed_idempotent(self) -> dict[str, int]:
+        """API del script CLI: siembra y devuelve conteos."""
+        self._seeded = False
+        await self._ensure_seed()
+        async with session_scope(self._engine) as s:
+            profiles = int(
+                (await s.execute(select(func.count()).select_from(WellnessProfileORM))).scalar_one()
+            )
+            goals = int(
+                (await s.execute(select(func.count()).select_from(WellnessGoalORM))).scalar_one()
+            )
+            acts = int(
+                (await s.execute(select(func.count()).select_from(WellnessActivityORM))).scalar_one()
+            )
+        return {"profiles": profiles, "goals": goals, "activities": acts}
 
     # ── Profiles ───────────────────────────────────────────
 
@@ -287,6 +348,7 @@ class WellnessRepository:
             return _profile_from_orm(row)
 
     async def get_profile_by_family(self, family_id: str) -> WellnessProfile | None:
+        await self._ensure_seed()
         async with session_scope(self._engine) as s:
             for row in (
                 await s.execute(
@@ -355,6 +417,7 @@ class WellnessRepository:
     async def list_goals(
         self, family_id: str, status: str | None = None
     ) -> list[WellnessGoal]:
+        await self._ensure_seed()
         out: list[WellnessGoal] = []
         async with session_scope(self._engine) as s:
             for row in (
@@ -417,6 +480,7 @@ class WellnessRepository:
         date_from: str | None = None,
         date_to: str | None = None,
     ) -> list[WellnessActivity]:
+        await self._ensure_seed()
         out: list[WellnessActivity] = []
         async with session_scope(self._engine) as s:
             for row in (

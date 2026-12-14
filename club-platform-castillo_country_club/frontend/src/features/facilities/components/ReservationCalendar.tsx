@@ -41,7 +41,8 @@ import type {
   FacilitiesDashboardMode,
 } from "../types";
 
-import { SmartBooking } from "./SmartBooking";
+import { ReservationForm } from "./ReservationForm";
+import type { ReservationFormData } from "./ReservationForm";
 
 import "./ReservationCalendar.css";
 import { Button } from "@/shared/components/ui/Button";
@@ -592,6 +593,41 @@ export default function ReservationCalendar({
     [],
   );
 
+  // G70·D1 — el formulario del spec entrega TODO el paquete: socio
+  // (nombre + ID autocompletados), conteo de asistentes/socios/no-
+  // socios, miembros agregados por ID y notas. El contrato del
+  // backend (create_facility_reservation) recibe family_name +
+  // notes: el nombre del socio va en family_name y el detalle de
+  // miembros/asistentes en notes (contrato vivo, sin cambios de
+  // backend — los IDs viajan en notes para trazabilidad).
+  const handleFormSubmit = useCallback(
+    (data: ReservationFormData) => {
+      const membersDetail = [
+        `Socio: ${data.member_name} (${data.member_id})`,
+        `Asistentes: ${data.guest_count} · socios: ${data.members_count} · no socios: ${data.non_members_count}`,
+        data.member_ids.length > 0
+          ? `Miembros: ${data.member_ids.join(", ")}`
+          : null,
+        data.notes || null,
+      ]
+        .filter(Boolean)
+        .join(" · ");
+
+      createMut.mutate({
+        facility_id: data.facility_id,
+        family_name: data.member_name,
+        date: data.date,
+        start_time: data.start_time,
+        end_time: data.end_time,
+        guest_count: data.guest_count,
+        purpose: data.purpose,
+        notes: membersDetail,
+        member_id: data.member_id,
+      });
+    },
+    [createMut],
+  );
+
   const handleReservationClick = useCallback(
     (reservationId: string) => {
       navigate(`/admin/events/${reservationId}`);
@@ -723,32 +759,20 @@ export default function ReservationCalendar({
                 ✕
               </Button>
             </div>
-            <SmartBooking
+            {/* G70·D1 — formulario según spec: horas en lista,
+                socio con autocomplete que llena el ID, conteo de
+                asistentes/socios/no-socios, agregar miembro por ID
+                de membresía. PARA TODAS las instalaciones. */}
+            <ReservationForm
               facilities={facilities}
-              onSubmit={async (data) => {
-                await new Promise<void>((resolve, reject) => {
-                  createMut.mutate(
-                    {
-                      facility_id: data.facility_id,
-                      family_name: "Registro en recepción",
-                      date: data.date,
-                      start_time: data.start_time,
-                      end_time: data.end_time,
-                      guest_count: data.guest_count,
-                      purpose: data.purpose,
-                    },
-                    {
-                      onSuccess: () => resolve(),
-                      onError: (e) => reject(e),
-                    },
-                  );
-                });
-              }}
+              preset={preset.date ? preset : undefined}
+              submitting={createMut.isPending}
+              onSubmit={handleFormSubmit}
+              onCancel={() => setBookingOpen(false)}
             />
-            {preset.date && (
+            {preset.date && preset.hour != null && (
               <p className="fac-cal__booking-hint">
-                Casilla preseleccionada: {preset.date}
-                {preset.hour != null ? ` — ${preset.hour}:00 h` : ""}
+                Casilla preseleccionada: {preset.date} — {preset.hour}:00 h
               </p>
             )}
           </div>

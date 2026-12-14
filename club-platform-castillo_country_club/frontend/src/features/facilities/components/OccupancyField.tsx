@@ -315,32 +315,41 @@ export function OccupancyField({
               tabIndex={0}
               aria-label={`${island.name}: ${island.occupancyPct}% occupancy, ${island.crowdLevel}`}
             >
-              {/* Glow (CSS-driven, not inline) */}
+              {/* G70·D2a — wrapper CUADRADO: glow, olas y core se
+                  dimensionan contra este contenedor (width=height=--
+                  core-size), no contra la columna flex de la isla que
+                  incluye el nombre (más alta que ancha → elipses).
+                  Ahora border-radius:50% es un círculo perfecto. */}
               <div
-                className="glass-fac-field__island-glow"
-                data-crowd={island.crowdLevel}
-                style={{ opacity: CROWD_GLOW_OPACITY[island.crowdLevel] }}
-              />
-
-              {/* Perception gap distortion (Prop #12) */}
-              {gap.hasGap && (
-                <div className="glass-fac-field__perception-gap" aria-label="Perception gap detected" />
-              )}
-
-              {/* Waves — speed responds to crowd level */}
-              <div className="glass-fac-field__wave glass-fac-field__wave--1" data-crowd={island.crowdLevel} />
-              <div className="glass-fac-field__wave glass-fac-field__wave--2" data-crowd={island.crowdLevel} />
-              <div className="glass-fac-field__wave glass-fac-field__wave--3" data-crowd={island.crowdLevel} />
-
-              {/* Core */}
-              <div
-                className="glass-fac-field__island-core"
-                data-crowd={island.crowdLevel}
-                style={{ width: island.size, height: island.size }}
+                className="glass-fac-field__island-circle"
+                style={{ "--core-size": island.size } as React.CSSProperties}
               >
-                <span className="glass-fac-field__island-pct">
-                  {island.occupancyPct}%
-                </span>
+                {/* Glow (CSS-driven, not inline) */}
+                <div
+                  className="glass-fac-field__island-glow"
+                  data-crowd={island.crowdLevel}
+                  style={{ opacity: CROWD_GLOW_OPACITY[island.crowdLevel] }}
+                />
+
+                {/* Perception gap distortion (Prop #12) */}
+                {gap.hasGap && (
+                  <div className="glass-fac-field__perception-gap" aria-label="Perception gap detected" />
+                )}
+
+                {/* Waves — speed responds to crowd level */}
+                <div className="glass-fac-field__wave glass-fac-field__wave--1" data-crowd={island.crowdLevel} />
+                <div className="glass-fac-field__wave glass-fac-field__wave--2" data-crowd={island.crowdLevel} />
+                <div className="glass-fac-field__wave glass-fac-field__wave--3" data-crowd={island.crowdLevel} />
+
+                {/* Core */}
+                <div
+                  className="glass-fac-field__island-core"
+                  data-crowd={island.crowdLevel}
+                >
+                  <span className="glass-fac-field__island-pct">
+                    {island.occupancyPct}%
+                  </span>
+                </div>
               </div>
 
               {/* Name */}

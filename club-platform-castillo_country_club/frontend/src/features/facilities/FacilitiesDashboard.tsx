@@ -730,6 +730,7 @@ export function FacilitiesDashboard(_props: FacilitiesDashboardProps) {
                     <MaintenanceOracle
                       deteriorationModels={dashboard.deteriorationModels}
                       maintenancePrediction={dashboard.maintenancePrediction as any}
+                      facilities={dashboard.facilities}
                       selectedFacilityId={undefined}
                       onScheduleMaintenance={undefined}
                     />
