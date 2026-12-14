@@ -62,7 +62,7 @@ from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
 from uuid import uuid4
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from club_mcp.db.orm.facility_management_orm import (
     EventSetupORM,
@@ -325,11 +325,173 @@ async def _load_all(s: AsyncSession, cls: type[Any]) -> list[Any]:
     return list((await s.execute(select(cls))).scalars().all())
 
 
+# ── G69·D4: seed demo de instalaciones (espejo del in-memory, byte a byte) ──
+# Mismas 12 instalaciones del _seed_data in-memory (facilities tuple → dict).
+# NO se siembran automáticamente: requieren el opt-in del ctor o el
+# script CLI (criterio §3.8-OCTAVA respetado — solo el runtime/script puebla).
+
+_FACILITY_SEED: list[dict[str, Any]] = [
+    {
+        "id": "fac-001", "name": "Piscina Principal",
+        "facility_type": "pool", "status": "operational",
+        "location": "Zona Norte", "capacity": 100,
+        "description": "Piscina olímpica con jacuzzi y área de niños",
+        "amenities": ["Jacuzzi", "Diving board", "Pool bar", "Tumbonas"],
+        "opening_time": "06:00", "closing_time": "22:00",
+        "responsible_member_id": "", "base_rate": 5000, "notes": None,
+    },
+    {
+        "id": "fac-002", "name": "Gimnasio",
+        "facility_type": "gym", "status": "operational",
+        "location": "Edificio Central", "capacity": 80,
+        "description": "Gimnasio equipado con zona de pesas, cardio y funcional",
+        "amenities": ["Pesas libres", "Cardio", "Functional", "Spinning"],
+        "opening_time": "05:00", "closing_time": "23:00",
+        "responsible_member_id": "", "base_rate": 3000, "notes": None,
+    },
+    {
+        "id": "fac-003", "name": "Cancha de Tenis #1",
+        "facility_type": "tennis_court", "status": "operational",
+        "location": "Zona Deportiva Sur", "capacity": 4,
+        "description": "Cancha de tenis de arcilla con iluminación nocturna",
+        "amenities": ["Iluminación", "Vestidores"],
+        "opening_time": "06:00", "closing_time": "21:00",
+        "responsible_member_id": "", "base_rate": 15000, "notes": None,
+    },
+    {
+        "id": "fac-004", "name": "Cancha de Tenis #2",
+        "facility_type": "tennis_court", "status": "operational",
+        "location": "Zona Deportiva Sur", "capacity": 4,
+        "description": "Cancha de tenis de superficie dura",
+        "amenities": ["Iluminación"],
+        "opening_time": "06:00", "closing_time": "21:00",
+        "responsible_member_id": "", "base_rate": 15000, "notes": None,
+    },
+    {
+        "id": "fac-005", "name": "Cancha de Squash",
+        "facility_type": "squash_court", "status": "operational",
+        "location": "Edificio Central", "capacity": 2,
+        "description": "Cancha de squash con paredes de cristal",
+        "amenities": ["Paredes de cristal", "Ventilación"],
+        "opening_time": "07:00", "closing_time": "21:00",
+        "responsible_member_id": "", "base_rate": 10000, "notes": None,
+    },
+    {
+        "id": "fac-006", "name": "Restaurante El Castillo",
+        "facility_type": "restaurant", "status": "operational",
+        "location": "Zona Central", "capacity": 120,
+        "description": "Restaurante gourmet con terraza panorámica",
+        "amenities": ["Terraza", "Barra", "VIP room", "Wine cellar"],
+        "opening_time": "11:00", "closing_time": "23:00",
+        "responsible_member_id": "", "base_rate": 25000, "notes": None,
+    },
+    {
+        "id": "fac-007", "name": "Bar La Terraza",
+        "facility_type": "lounge", "status": "operational",
+        "location": "Zona Central", "capacity": 60,
+        "description": "Lounge bar con vista al campo de golf",
+        "amenities": ["Terraza", "DJ booth", "VIP area"],
+        "opening_time": "16:00", "closing_time": "01:00",
+        "responsible_member_id": "", "base_rate": 15000, "notes": None,
+    },
+    {
+        "id": "fac-008", "name": "Salón El Dorado",
+        "facility_type": "ballroom", "status": "operational",
+        "location": "Edificio Principal", "capacity": 200,
+        "description": "Salón de eventos principal con sistema AV completo",
+        "amenities": ["Sonido profesional", "Iluminación escénica",
+                      "Pista de baile", "Cocina de apoyo"],
+        "opening_time": "08:00", "closing_time": "23:00",
+        "responsible_member_id": "", "base_rate": 150000, "notes": None,
+    },
+    {
+        "id": "fac-009", "name": "Jardín Los Ceibos",
+        "facility_type": "garden", "status": "operational",
+        "location": "Zona Externa Este", "capacity": 150,
+        "description": "Jardín tropical con pérgola para eventos al aire libre",
+        "amenities": ["Pérgola", "Fuente", "Iluminación decorativa",
+                      "Estacionamiento VIP"],
+        "opening_time": "08:00", "closing_time": "22:00",
+        "responsible_member_id": "", "base_rate": 80000, "notes": None,
+    },
+    {
+        "id": "fac-010", "name": "Spa & Wellness",
+        "facility_type": "spa", "status": "maintenance",
+        "location": "Edificio Norte", "capacity": 20,
+        "description": "Spa completo con jacuzzi, sauna y cabinas de masaje",
+        "amenities": ["Sauna", "Jacuzzi", "Vapor", "6 cabinas"],
+        "opening_time": "09:00", "closing_time": "20:00",
+        "responsible_member_id": "", "base_rate": 35000, "notes": None,
+    },
+    {
+        "id": "fac-011", "name": "Área Infantil",
+        "facility_type": "kids_area", "status": "operational",
+        "location": "Zona Familiar", "capacity": 30,
+        "description": "Área de juegos supervisada para niños de 3 a 12 años",
+        "amenities": ["Juegos interiores", "Área exterior", "Monitoras"],
+        "opening_time": "08:00", "closing_time": "18:00",
+        "responsible_member_id": "", "base_rate": 5000, "notes": None,
+    },
+    {
+        "id": "fac-012", "name": "Estacionamiento",
+        "facility_type": "parking", "status": "operational",
+        "location": "Entrada Principal", "capacity": 200,
+        "description": "Estacionamiento techado y descubierto con seguridad 24/7",
+        "amenities": ["Techado", "Seguridad", "Acceso controlado"],
+        "opening_time": "00:00", "closing_time": "23:59",
+        "responsible_member_id": "", "base_rate": 0, "notes": None,
+    },
+]
+
+
 class FacilityManagementRepository:
     """Repo ORM async — contrato EXACTO del in-memory (20 métodos)."""
 
-    def __init__(self, engine: AsyncEngine) -> None:
+    def __init__(self, engine: AsyncEngine, *, seed_demo_data: bool = False) -> None:
         self._engine = engine
+        self._seeded = False
+        self._seed_facilities = seed_demo_data
+
+    # ── G69·D4 seed idempotente (patrón member360._ensure_seed) ──
+    #
+    # CAUSA RAÍZ del modal mudo de reservas: las tablas ORM nacen
+    # VACÍAS por diseño (§3.8-OCTAVA) y ningún path poblaba el
+    # catálogo → manage_facilities(list) devolvía [] → SmartBooking
+    # solo mostraba EmptyState tras el blur del overlay.
+    # Cura de FUENTE (§1.5.12: el dato se resuelve en la fuente):
+    # las 12 instalaciones DEMO del in-memory, sembradas de forma
+    # idempotente cuando el repo se construye con el opt-in (lo
+    # hace el script CLI scripts/seed_facilities.py — mismo PATH
+    # que users: "seed → tabla + script seed").
+
+    async def _ensure_seed(self) -> None:
+        """Siembra las 12 instalaciones demo si faltan (idempotente)."""
+        if self._seeded:
+            return
+        async with session_scope(self._engine) as s:
+            existing = {
+                r.id
+                for r in (await s.execute(select(FacilityORM))).scalars()
+            }
+            for row in _FACILITY_SEED:
+                if row["id"] in existing:
+                    continue
+                s.add(FacilityORM(**row))
+        self._seeded = True
+
+    async def seed_idempotent(self) -> int:
+        """API del script CLI: siembra el seed demo y devuelve el total."""
+        self._seeded = False
+        self._seed_facilities = True
+        await self._ensure_seed()
+        async with session_scope(self._engine) as s:
+            return int(
+                (
+                    await s.execute(
+                        select(func.count()).select_from(FacilityORM)
+                    )
+                ).scalar_one()
+            )
 
     # ── Facilities CRUD ─────────────────────────────────────────
 
@@ -394,6 +556,8 @@ class FacilityManagementRepository:
         facility_type: FacilityType | None = None,
         status: FacilityStatus | None = None,
     ) -> list[Facility]:
+        if self._seed_facilities:
+            await self._ensure_seed()
         async with session_scope(self._engine) as s:
             rows = await _load_all(s, FacilityORM)
         results: list[Facility] = []

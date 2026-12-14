@@ -2,21 +2,32 @@
  * @component BackToTop (G66·D7)
  * @namespace .back-to-top
  * @archetype control · domain gold
- * @depends globals.css (tokens), castillo-modal-light (G66·D2)
+ * @depends globals.css (tokens)
  * Patrón rec-back-to-top (G60·P5) como componente compartido.
  *
  * G68·D2 — la flecha se muda a la COLUMNA DERECHA, apilada sobre el
  * FAB del chat (el chat vive en bottom:24 right:24 con 56px → su
- * techo queda a 24+56=80px; la flecha en bottom:96 no lo tapa jamás
- * y se lee como "junto al chat"). Discreta: hairline + sin relleno
+ * techo queda a 24+56=80px). Discreta: hairline + sin relleno
  * grueso; gana el acento dorado solo en hover/focus.
+ *
+ * G69·D1 — la cuarta gorra viste la flecha (§1.5 de la guía):
+ *   · bottom 96→104: gap REAL contra el FAB del chat contando su
+ *     pulse ring (inset −6px) y su hover scale(1.06) — antes se
+ *     tocaban visualmente ("se pisa con el botón del chat").
+ *   · Fuera castillo-modal-light: su ::before pinta una LÍNEA
+ *     horizontal dorada (gold-sweep para headers de panel) — sobre
+ *     un botón circular es un aura lineal sobre un círculo. El aura
+ *     ahora es RADIAL: radial-gradient + ring, abraza la forma real.
+ *   · Entrada con vida: la flecha APARECE (fade + rise) cuando
+ *     cruza el umbral — no un toggle seco. prefers-reduced-motion
+ *     la reduce a un fade simple (§1.5: sin excepciones).
  */
 .back-to-top {
   position: fixed;
-  /* G68·D2 — izquierda→derecha: junto al chat, donde el usuario
-     espera encontrarla. Columna: flecha arriba, chat abajo. */
+  /* G69·D1 — columna del chat: FAB(24+56=80) + pulse(+6) + gap(≥14)
+     = 104px medidos contra el VECINO con sus auras (§1.5.5). */
   right: 24px;
-  bottom: 96px;
+  bottom: 104px;
   /* G67·D3 — 60→70: por encima de los overlays del layout (60), bajo
      los modales (90). La flecha nunca queda enterrada. */
   z-index: 70;
@@ -28,17 +39,51 @@
   border-radius: 50%;
   cursor: pointer;
   color: var(--color-silver-300);
-  /* G68·D2 — discreta: hairline, no caja. */
+  /* G69·D1 — aura CIRCULAR: halo radial que respira tras el vidrio,
+     alineado al border-radius:50% real del botón (§1.5.4). */
+  background:
+    radial-gradient(
+      circle at 50% 42%,
+      color-mix(in srgb, var(--color-gold-400) 14%, transparent) 0%,
+      transparent 70%
+    ),
+    color-mix(in srgb, var(--color-abyss, #0a0e14) 62%, transparent);
   border: 1px solid color-mix(in srgb, var(--color-silver-400) 22%, transparent);
-  background: color-mix(in srgb, var(--color-abyss, #0a0e14) 55%, transparent);
+  box-shadow:
+    0 4px 16px rgba(0, 0, 0, 0.28),
+    0 0 0 1px color-mix(in srgb, var(--color-silver-400) 6%, transparent);
   backdrop-filter: blur(6px);
+  /* G69·D1 — entrada: la flecha NACE (fade+rise), no aparece seca. */
+  animation: back-to-top-in 0.35s cubic-bezier(0.22, 1, 0.36, 1) both;
   transition: color 0.25s ease, transform 0.25s ease,
-    border-color 0.25s ease, background 0.25s ease;
+    border-color 0.25s ease, background 0.25s ease, box-shadow 0.25s ease;
 }
+
+@keyframes back-to-top-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.92);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
 .back-to-top:hover {
   color: var(--color-gold-400);
-  border-color: color-mix(in srgb, var(--color-gold-400) 45%, transparent);
-  background: color-mix(in srgb, var(--color-abyss, #0a0e14) 75%, transparent);
+  border-color: color-mix(in srgb, var(--color-gold-400) 48%, transparent);
+  /* G69·D1 — hover: el aura radial se enciende en su forma circular. */
+  background:
+    radial-gradient(
+      circle at 50% 42%,
+      color-mix(in srgb, var(--color-gold-400) 26%, transparent) 0%,
+      transparent 72%
+    ),
+    color-mix(in srgb, var(--color-abyss, #0a0e14) 78%, transparent);
+  box-shadow:
+    0 6px 20px rgba(0, 0, 0, 0.34),
+    0 0 18px color-mix(in srgb, var(--color-gold-400) 18%, transparent);
   transform: translateY(-2px);
 }
 .back-to-top:focus-visible {
@@ -48,13 +93,20 @@
 @media (max-width: 640px) {
   .back-to-top {
     /* Móvil: el chat baja a 16px en pantallas angostas; la flecha
-       lo acompaña para seguir "junto al chat". */
+       lo acompaña con el mismo gap real (16+48+6+14 → 88px). */
     right: 16px;
     bottom: 88px;
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .back-to-top { transition: none; }
+  .back-to-top {
+    animation: back-to-top-in-fade 0.2s ease both;
+    transition: none;
+  }
+}
+@keyframes back-to-top-in-fade {
+  from { opacity: 0; }
+  to { opacity: 1; }
 }
 @media print {
   .back-to-top { display: none !important; }

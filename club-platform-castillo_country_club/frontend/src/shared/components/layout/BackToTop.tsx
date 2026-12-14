@@ -24,6 +24,19 @@
 // Cura: columna derecha — bottom: 96px (encima del FAB del chat,
 // que vive en bottom:24 right:24), right: 24px, 44px, tono tenue
 // (borde hairline, sin relleno) — discreta, como se pidió.
+//
+// G69·D1 — CUARTO reporte, dos defectos de la gorra UI/UX (§1.5):
+// (a) "se pisa con el botón del chat": el gap de 16px no contaba
+//     el pulse ring del FAB (inset −6px) ni su hover scale(1.06) —
+//     visualmente se tocaban. bottom 96→104: gap real contra el
+//     pulso (techo a 24+56+6+escala ≈ 88-90px).
+// (b) "el aura que le colocaste no es circular": la clase heredada
+//     castillo-modal-light trae un ::before con GRADIENTE LINEAL
+//     horizontal de 2px (el gold-sweep de los headers de modal,
+//     diseñado para PANELES RECTANGULARES) — sobre un botón redondo
+//     se lee como una regla dorada sobre el círculo. Fuera esa
+//     clase; el aura ahora es RADIAL y circular (§1.5.4: geometría
+//     honesta — el aura abraza la forma REAL del elemento).
 // ═══════════════════════════════════════════════════════════════
 
 import { useEffect, useState } from "react";
@@ -51,7 +64,7 @@ export function BackToTop() {
     <Button
       type="button"
       variant="unstyled"
-      className="back-to-top castillo-modal-light"
+      className="back-to-top"
       aria-label="Volver al inicio de la página"
       onClick={() => window.scrollTo({ top: 0, behavior: "smooth" })}
     >

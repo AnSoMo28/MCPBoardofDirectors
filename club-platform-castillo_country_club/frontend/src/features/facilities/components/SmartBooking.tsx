@@ -32,6 +32,8 @@ import {
   Car,
   Smile,
   Baby,
+  Building2,
+  RefreshCw,
 } from "lucide-react";
 
 import { cn } from "@/shared/lib/utils";
@@ -604,10 +606,32 @@ export function SmartBooking({
 
   /* ── Empty guard ──────────────────────────────────── */
   if (!facilities || facilities.length === 0) {
+    // G69·D4 — estado vacío con VOZ (§1.5.12): el catálogo viene del
+    // backend (manage_facilities) y nace vacío hasta correr el seed
+    // (scripts/seed_facilities.py). Antes este caso era un panel
+    // mudo tras el blur del overlay — ahora dice QUÉ falta y CÓMO
+    // poblarlo, con acción para reintentar la consulta.
     return (
       <EmptyState
-        title="Sin instalaciones disponibles"
-        description="No hay instalaciones operativas para crear una reserva."
+        icon={<Building2 aria-hidden="true" />}
+        title="Sin instalaciones en el catálogo"
+        description={
+          "El catálogo de instalaciones está vacío. Si el backend ya " +
+          "corre, siembra las 12 instalaciones demo con " +
+          "python scripts/seed_facilities.py (idempotente) y vuelve a " +
+          "intentar — o registra instalaciones desde Instalaciones → Gestionar."
+        }
+        action={
+          <Button
+            variant="unstyled"
+            type="button"
+            className="fac-booking__empty-retry"
+            onClick={() => window.location.reload()}
+          >
+            <RefreshCw className="fac-booking__empty-retry-icon" />
+            Reintentar
+          </Button>
+        }
         className={cn("fac-booking", className)}
       />
     );
