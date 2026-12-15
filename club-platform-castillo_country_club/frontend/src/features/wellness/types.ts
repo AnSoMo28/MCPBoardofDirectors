@@ -260,15 +260,23 @@ export type AnomalyType =
 
 export type AnomalySeverity = 'critical' | 'high' | 'medium' | 'low';
 
+// G72.1·F1 — el contrato REAL (backend WellnessAnomaly + mock):
+// anomaly_type / detected_value / expected_min / expected_max /
+// affected_member / title. Los campos type/metric/expected_value/
+// actual_value eran tipos FANTASMA: el runtime recibía undefined y
+// useWellnessAdvisor explotaba en top.type.replace(...) — la
+// pantalla blanca de Wellness de la retro 18.
 export interface WellnessAnomaly {
   id: string;
-  type: AnomalyType;
+  anomaly_type: AnomalyType;
   severity: AnomalySeverity;
-  detected_at: string;
-  metric: string;
-  expected_value: number;
-  actual_value: number;
+  title: string;
   description: string;
+  detected_value: number;
+  expected_min: number;
+  expected_max: number;
+  affected_member: string;
+  detected_at: string;
   suggested_action: string;
 }
 
@@ -278,13 +286,17 @@ export interface WellnessAlert {
   created_at: string;
 }
 
+// G72.1·F1 — el response REAL del backend: total_anomalies /
+// critical_count / summary. "alerts" y "anomaly_count" no existen
+// en el contrato (los ?? [] los toleraban, pero el tipo mentía).
 export interface WellnessAnomaliesResponse {
   status: 'success';
   data: {
     family_id: string;
-    anomaly_count: number;
+    total_anomalies: number;
+    critical_count: number;
     anomalies: WellnessAnomaly[];
-    alerts: WellnessAlert[];
+    summary: string;
   };
 }
 

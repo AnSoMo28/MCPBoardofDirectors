@@ -32,6 +32,7 @@ import type {
   CrowdLevel,
   FacilitiesDashboardMode,
 } from "../types";
+import { SPATIAL_EDGE_CLUSTER_THRESHOLD } from "../lib/spatialGraph";
 
 import "./SpatialGraphView.css";
 import { Button } from "@/shared/components/ui/Button";
@@ -218,7 +219,7 @@ function computeLayout(
   const components = connectedComponents(
     nodes.map((n) => n.facility_id),
     edges,
-    0.3,
+    SPATIAL_EDGE_CLUSTER_THRESHOLD,
   );
   const playableW = Math.max(width - margin * 2, 1);
   const playableH = Math.max(height - margin * 2, 1);
@@ -882,17 +883,26 @@ export function SpatialGraphView({
         >
           {/* ── Cluster backgrounds ── */}
           {graph.clusters.map((cluster) => {
+            // G72.1·F2 — el rect envuelve el DISCO completo de cada
+            // nodo (posición ± radio + 14 de aire): antes usaba
+            // centros con padding fijo 40 y los nodos grandes
+            // (fac-008 r=68) asomaban por los bordes de su caja.
             const clusterNodes = cluster.facility_ids
-              .map((id) => getEffectivePosition(id))
-              .filter(Boolean) as NodePosition[];
+              .map((id) => {
+                const pos = getEffectivePosition(id);
+                const node = graph.nodes.find(
+                  (n) => n.facility_id === id,
+                );
+                if (!pos || !node) return null;
+                const r = computeNodeRadius(node, graph.nodes) + 14;
+                return { minX: pos.x - r, maxX: pos.x + r, minY: pos.y - r, maxY: pos.y + r };
+              })
+              .filter(Boolean) as { minX: number; maxX: number; minY: number; maxY: number }[];
             if (clusterNodes.length < 2) return null;
-            const xs = clusterNodes.map((p) => p.x);
-            const ys = clusterNodes.map((p) => p.y);
-            const padding = 40;
-            const minX = Math.min(...xs) - padding;
-            const minY = Math.min(...ys) - padding;
-            const maxX = Math.max(...xs) + padding;
-            const maxY = Math.max(...ys) + padding;
+            const minX = Math.min(...clusterNodes.map((b) => b.minX));
+            const minY = Math.min(...clusterNodes.map((b) => b.minY));
+            const maxX = Math.max(...clusterNodes.map((b) => b.maxX));
+            const maxY = Math.max(...clusterNodes.map((b) => b.maxY));
             return (
               <rect
                 key={`cluster-${cluster.cluster_id}`}

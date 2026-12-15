@@ -63,7 +63,13 @@ export interface ReservationFormData {
 
 interface ReservationFormProps {
   readonly facilities: readonly Facility[];
-  readonly preset?: { readonly date?: string; readonly hour?: number };
+  /** G72.1·F3 — facility_id opcional: preselecciona la instalación
+   * (desde el selector del calendario o la agenda del día). */
+  readonly preset?: {
+    readonly date?: string;
+    readonly hour?: number;
+    readonly facilityId?: string;
+  };
   readonly submitting?: boolean;
   readonly onSubmit: (data: ReservationFormData) => void;
   readonly onCancel: () => void;
@@ -94,7 +100,9 @@ export function ReservationForm({
   );
 
   /* ── Estado del formulario ── */
-  const [facilityId, setFacilityId] = useState(facilities[0]?.id ?? "");
+  const [facilityId, setFacilityId] = useState(
+    preset?.facilityId ?? facilities[0]?.id ?? "",
+  );
   const [date, setDate] = useState(preset?.date ?? todayISO());
   const [startTime, setStartTime] = useState(
     preset?.hour != null ? hourLabel(preset.hour) : "",

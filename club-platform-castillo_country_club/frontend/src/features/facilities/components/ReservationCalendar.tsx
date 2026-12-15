@@ -526,7 +526,18 @@ export default function ReservationCalendar({
   // la query nacía enabled:false → "Sin reservas" eterno aunque la
   // reserva se hubiera creado con éxito (toast verde incluido).
   const params = useParams<{ id: string }>();
-  const facilityId = params.id;
+  const routeFacilityId = params.id;
+
+  // G72.1·F3 — el formulario crea reservas en CUALQUIER instalación
+  // (lista todas) pero el calendario solo mostraba la de la ruta:
+  // crear en Salón El Dorado y mirar el calendario de Piscina =
+  // "lo genero y no aparece". Selector honesto: "Todas" (vista
+  // global del club, como el backend sin facility_id) o una
+  // específica. Default: Todas — se ve TODO lo registrado.
+  const [facilityFilter, setFacilityFilter] = useState<string>(
+    routeFacilityId ?? "all",
+  );
+  const facilityId = facilityFilter === "all" ? undefined : facilityFilter;
   const navigate = useNavigate();
   const prefersReduced = useReducedMotion();
   const queryClient = useQueryClient();
@@ -538,7 +549,11 @@ export default function ReservationCalendar({
   // el router → 404). Ahora: overlay con el formulario real (la
   // mutation create_facility_reservation vive en SmartBooking.submit).
   const [bookingOpen, setBookingOpen] = useState(false);
-  const [preset, setPreset] = useState<{ date?: string; hour?: number }>({});
+  const [preset, setPreset] = useState<{
+    date?: string;
+    hour?: number;
+    facilityId?: string;
+  }>({});
 
   // G72·F1 — agenda del día: al clickar una celda ocupada se abre el
   // cuadro con TODAS las reservas de ese día + "Nueva reserva" arriba
@@ -591,7 +606,10 @@ export default function ReservationCalendar({
     "facility_management",
     "get_facility_reservations",
     { facility_id: facilityId, date_from: dateFrom, date_to: dateTo },
-    { enabled: !!facilityId },
+    // G72.1·F3 — sin facility_id lista TODAS (como el backend:
+    // list_reservations facility_id or None). La vista por
+    // instalación sigue disponible vía el selector.
+    { enabled: true },
   );
 
   const reservations = data?.reservations ?? [];
@@ -620,7 +638,7 @@ export default function ReservationCalendar({
     (date: string, hour: number) => {
       // G61·A4 — antes: navigate a ruta inexistente (404). Ahora abre
       // el formulario con la casilla preseleccionada.
-      setPreset({ date, hour });
+      setPreset({ date, hour, facilityId: facilityFilter === "all" ? undefined : facilityFilter });
       setBookingOpen(true);
     },
     [],
@@ -688,7 +706,9 @@ export default function ReservationCalendar({
             type="button"
             className="fac-cal__new-btn"
             onClick={() => {
-              setPreset({});
+              setPreset({
+                facilityId: facilityFilter === "all" ? undefined : facilityFilter,
+              });
               setBookingOpen(true);
             }}
           >
@@ -718,6 +738,28 @@ export default function ReservationCalendar({
             </Button>
             <h3 className="fac-cal__toolbar-title">{dateLabel}</h3>
           </div>
+
+          {/* G72.1·F3 — selector de instalación: "Todas" (default,
+              vista global del club) o una específica. Antes el
+              calendario solo mostraba la instalación de la ruta y
+              las reservas creadas para OTRA instalación "no
+              aparecían". */}
+          <label className="fac-cal__facility-filter">
+            <span className="fac-cal__facility-filter-label">Instalación</span>
+            <select
+              className="fac-cal__facility-select"
+              value={facilityFilter}
+              onChange={(e) => setFacilityFilter(e.target.value)}
+              aria-label="Filtrar por instalación"
+            >
+              <option value="all">Todas las instalaciones</option>
+              {facilities.map((f) => (
+                <option key={f.id} value={f.id}>
+                  {f.name}
+                </option>
+              ))}
+            </select>
+          </label>
 
           <div className="fac-cal__toggle" role="group" aria-label="Vista">
             {(["week", "day"] as const).map((mode) => (
@@ -805,7 +847,7 @@ export default function ReservationCalendar({
                 de membresía. PARA TODAS las instalaciones. */}
             <ReservationForm
               facilities={facilities}
-              preset={preset.date ? preset : undefined}
+              preset={preset.date || preset.facilityId ? preset : undefined}
               submitting={createMut.isPending}
               onSubmit={handleFormSubmit}
               onCancel={() => setBookingOpen(false)}
@@ -855,7 +897,11 @@ export default function ReservationCalendar({
                   type="button"
                   className="fac-cal__agenda-new-btn"
                   onClick={() => {
-                    setPreset({ date: agendaDate });
+                    setPreset({
+                      date: agendaDate,
+                      facilityId:
+                        facilityFilter === "all" ? undefined : facilityFilter,
+                    });
                     setAgendaDate(null);
                     setBookingOpen(true);
                   }}

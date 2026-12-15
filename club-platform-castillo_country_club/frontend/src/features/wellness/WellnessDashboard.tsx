@@ -340,7 +340,7 @@ export function WellnessDashboard({ familyId: propFamilyId }: Props) {
         <div className="wdb-section wdb-section--duo">
           <WellnessAnomalyRadar
             anomalies={d.anomaliesData?.anomalies ?? []}
-            alerts={d.anomaliesData?.alerts ?? []}
+            alerts={d.alerts}
             mode={d.mode}
           />
           <WellnessCorrelationMatrix

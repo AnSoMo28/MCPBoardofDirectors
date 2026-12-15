@@ -530,11 +530,21 @@ function mergeEdges(
  * Detect connected components (clusters) via BFS.
  * Only considers edges above the strong correlation threshold.
  */
+/** G72.1·F2 — umbral ÚNICO de agrupación por edges: lo usan
+ * detectClusters (los rects) y el layout de constelación
+ * (connectedComponents en SpatialGraphView) para que la siembra y
+ * las cajas SIEMPRE coincidan. */
+export const SPATIAL_EDGE_CLUSTER_THRESHOLD = 0.3;
+
 function detectClusters(
   nodes: SpatialNode[],
   edges: SpatialEdge[],
 ): SpatialCluster[] {
-  const threshold = SPATIAL_STORY_CONFIG.FLOW_STRONG_CORRELATION;
+  // G72.1·F2 — un SOLO umbral compartido con el layout (0.3, el
+  // mismo de connectedComponents en SpatialGraphView): antes el
+  // rect usaba 0.7 (FLOW_STRONG_CORRELATION) y la siembra 0.3 →
+  // aristas cruzando rects y nodos (fac-003) fuera de su caja.
+  const threshold = SPATIAL_EDGE_CLUSTER_THRESHOLD;
 
   // Build adjacency list
   const adjacency = new Map<string, Set<string>>();

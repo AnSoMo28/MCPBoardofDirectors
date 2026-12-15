@@ -127,7 +127,18 @@ export function useWellnessDashboard(propFamilyId?: string) {
     profile: queries.profileData,
     recommendations: queries.recommendationsData,
     anomalies: queries.anomaliesData?.anomalies ?? [],
-    alerts: queries.anomaliesData?.alerts ?? [],
+    // G72.1·F1 — el contrato real no trae "alerts" (campo fantasma):
+    // derivamos el nivel de las anomalías reales para el consumidor.
+    alerts: (queries.anomaliesData?.anomalies ?? [])
+      .filter((a) => a.severity === "critical" || a.severity === "high")
+      .map((a) => ({
+        level:
+          a.severity === "critical"
+            ? ("critical" as const)
+            : ("warning" as const),
+        message: a.title || a.description,
+        created_at: a.detected_at,
+      })),
     predictions: queries.predictionsData
       ? {
           predictions: queries.predictionsData.predictions,
@@ -242,6 +253,16 @@ export function useWellnessDashboard(propFamilyId?: string) {
     "Familia";
 
   return {
+    alerts: (queries.anomaliesData?.anomalies ?? [])
+      .filter((a) => a.severity === "critical" || a.severity === "high")
+      .map((a) => ({
+        level:
+          a.severity === "critical"
+            ? ("critical" as const)
+            : ("warning" as const),
+        message: a.title || a.description,
+        created_at: a.detected_at,
+      })),
     isAdmin,
     familyId,
     familyName,

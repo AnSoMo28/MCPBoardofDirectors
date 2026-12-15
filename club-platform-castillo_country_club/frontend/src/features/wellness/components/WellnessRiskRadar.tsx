@@ -146,17 +146,17 @@ function AnomalyCard({
   isExpanded: boolean;
   onToggle: () => void;
 }) {
-  const typeCfg = ANOMALY_TYPE_CONFIG[anomaly.type] ?? {
-    label: anomaly.type,
+  const typeCfg = ANOMALY_TYPE_CONFIG[anomaly.anomaly_type] ?? {
+    label: anomaly.title || anomaly.anomaly_type,
     icon: Activity as LucideIcon,
   };
   const TypeIcon = typeCfg.icon;
 
   const changePercent =
-    anomaly.expected_value > 0
+    anomaly.expected_min > 0
       ? Math.round(
-          ((anomaly.actual_value - anomaly.expected_value) /
-            anomaly.expected_value) * 100,
+          ((anomaly.detected_value - anomaly.expected_min) /
+            anomaly.expected_min) * 100,
         )
       : 0;
 
@@ -193,12 +193,12 @@ function AnomalyCard({
 
         {/* Metric row (always visible) */}
         <div className="wrr__metric-row">
-          <p className="wrr__metric-name">{anomaly.metric}</p>
+          <p className="wrr__metric-name">{anomaly.title || anomaly.anomaly_type}</p>
           <div className="wrr__metric-values">
             <span className="wrr__metric-label">Esperado:</span>
-            <span className="wrr__metric-expected">{anomaly.expected_value}</span>
+            <span className="wrr__metric-expected">{anomaly.expected_min}</span>
             <span className="wrr__metric-label">Actual:</span>
-            <span className="wrr__metric-actual">{anomaly.actual_value}</span>
+            <span className="wrr__metric-actual">{anomaly.detected_value}</span>
             {changePercent !== 0 && (
               <span className="wrr__metric-change">
                 {changePercent > 0 ? "+" : ""}
@@ -254,7 +254,18 @@ export function WellnessRiskRadar({ familyId }: WellnessRiskRadarProps) {
   );
 
   const anomalies = anomaliesResp?.data?.anomalies ?? [];
-  const alerts = anomaliesResp?.data?.alerts ?? [];
+  // G72.1·F1 — "alerts" no existe en el contrato real: se derivan
+  // de las anomalías high/critical (mismo criterio que el dashboard).
+  const alerts = anomalies
+    .filter((a) => a.severity === "critical" || a.severity === "high")
+    .map((a) => ({
+      level:
+        a.severity === "critical"
+          ? ("critical" as const)
+          : ("warning" as const),
+      message: a.title || a.description,
+      created_at: a.detected_at,
+    }));
 
   // ── Reveal after data loads ──
   useEffect(() => {

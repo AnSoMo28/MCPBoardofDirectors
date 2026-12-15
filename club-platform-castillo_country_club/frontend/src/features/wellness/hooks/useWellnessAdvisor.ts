@@ -641,8 +641,8 @@ export function useWellnessAdvisor({
           id: "anomaly_detected",
           layer: "fusion",
           impact: top.severity === "critical" ? "high" : "medium",
-          title: `Anomalía detectada: ${top.type.replace(/_/g, " ")}`,
-          reasoning: `${top.description}. Valor esperado: ${top.expected_value}, actual: ${top.actual_value}. ${criticalAnomalies.length > 1 ? `+${criticalAnomalies.length - 1} anomalía(s) adicional(es).` : ""}`,
+          title: `Anomalía detectada: ${(top.title || top.anomaly_type).replace(/_/g, " ")}`,
+          reasoning: `${top.description}. Valor esperado: ${top.expected_min}–${top.expected_max}, actual: ${top.detected_value}. ${criticalAnomalies.length > 1 ? `+${criticalAnomalies.length - 1} anomalía(s) adicional(es).` : ""}`,
           targetTab: "alerts",
           confidence: 85,
         });
@@ -654,10 +654,10 @@ export function useWellnessAdvisor({
       );
       if (actionAnomaly) {
         insights.push({
-          id: `anomaly_action_${actionAnomaly.type}`,
+          id: `anomaly_action_${actionAnomaly.anomaly_type}`,
           layer: "fusion",
           impact: "medium",
-          title: `Acción sugerida: ${actionAnomaly.type.replace(/_/g, " ")}`,
+          title: `Acción sugerida: ${(actionAnomaly.title || actionAnomaly.anomaly_type).replace(/_/g, " ")}`,
           reasoning: actionAnomaly.suggested_action,
           targetTab: "alerts",
           confidence: 75,
