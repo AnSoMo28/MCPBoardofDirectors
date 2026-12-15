@@ -351,7 +351,33 @@ function CrossTabSuggestion({
 
 export function SportsDashboard() {
   // ── §4.1 Orchestrator hook ─────────────────────────────
-  const { insights, criticalInsights, highSeverityInsights, dashboardMode, ambientState, stageMode, setStageMode, byMode, analytics, health, calendar, season, greeting, isLoading, isError, refetch } = useSportsDashboard();
+  const { insights, criticalInsights, highSeverityInsights, dashboardMode, ambientState, stageMode, setStageMode, byMode, analytics, health, calendar, equipment, equipmentQuery, season, greeting, isLoading, isError, refetch } = useSportsDashboard();
+
+  // ── §4.1b G71·F1 — Hero action: el click del botón de la alerta
+  // crítica. Flujo (patrón finance G64): si el insight trae stage
+  // destino (target_view business) → cambiar el stage; refetch del
+  // inventario; el estado del botón vive en el propio hero.
+  const [heroActionState, setHeroActionState] = useState<
+    "idle" | "loading" | "done" | "error"
+  >("idle");
+  const handleHeroAction = useCallback(
+    async (acted: BaseInsight) => {
+      if (!acted.action) return;
+      setHeroActionState("loading");
+      try {
+        // stage destino si el action lo declara (equipment → business)
+        const target = (acted.action as { route?: string }).route;
+        if (target === "equipment") setStageMode("business");
+        await equipmentQuery.refetch();
+        setHeroActionState("done");
+        window.setTimeout(() => setHeroActionState("idle"), 2600);
+      } catch {
+        setHeroActionState("error");
+        window.setTimeout(() => setHeroActionState("idle"), 2600);
+      }
+    },
+    [equipmentQuery, setStageMode],
+  );
 
   // ── §4.2 Reduced motion ────────────────────────────────
   const rm =
@@ -573,6 +599,8 @@ export function SportsDashboard() {
             <HeroInsight
               insight={heroInsight}
               ambientMode={dashboardMode}
+              onAction={handleHeroAction}
+              actionState={heroActionState}
             />
           </div>
         )}
@@ -586,6 +614,8 @@ export function SportsDashboard() {
               byMode={byMode}
               analytics={analytics}
               calendar={calendar}
+              equipment={equipment}
+              equipmentLoading={equipmentQuery.isLoading}
               onStageChange={setStageMode}
             />
           </div>

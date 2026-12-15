@@ -51,7 +51,7 @@ import type {
   CoachingSession,
 } from "./CoachingPanel";
 import type { LeagueRecord } from "./LeaguePanel";
-import { EquipmentPanel } from "./EquipmentPanel";
+import { EquipmentPanel, type EquipmentRecord } from "./EquipmentPanel";
 import { SportsIntelligencePanel } from "./SportsIntelligencePanel";
 import { SkillProgression } from "./SkillProgression";
 
@@ -68,6 +68,9 @@ export interface SportsDecisionStageProps {
   byMode: Record<SportsDecisionStageMode, number>;
   analytics: SportsAnalytics_Contract | null;
   calendar: SportsCalendarItem_Contract[] | null;
+  /** G71·F1 — inventario vivo para el stage business */
+  equipment?: EquipmentRecord[];
+  equipmentLoading?: boolean;
   onStageChange: (mode: SportsDecisionStageMode) => void;
 }
 
@@ -399,13 +402,22 @@ function TeamContent() {
 
 function BusinessContent({
   analytics,
+  equipment,
+  equipmentLoading,
 }: {
   analytics: SportsAnalytics_Contract | null;
+  /** G71·F1 — inventario vivo (get_equipment_availability), antes [] */
+  equipment: EquipmentRecord[];
+  equipmentLoading?: boolean;
 }) {
   return (
     <div className="spt-stage__panel-content">
       <ClassesPanel classes={analytics?.class_enrollment ?? []} />
-      <EquipmentPanel equipment={[]} equipmentHealth={analytics?.equipment_health ?? []} />
+      <EquipmentPanel
+        equipment={equipment}
+        equipmentHealth={analytics?.equipment_health ?? []}
+        isLoading={equipmentLoading}
+      />
       <SportsIntelligencePanel analytics={analytics} />
     </div>
   );
@@ -415,6 +427,8 @@ function renderStageContent(
   mode: SportsDecisionStageMode,
   analytics: SportsAnalytics_Contract | null,
   calendar: SportsCalendarItem_Contract[],
+  equipment?: EquipmentRecord[],
+  equipmentLoading?: boolean,
 ) {
   switch (mode) {
     case "arena":
@@ -426,7 +440,13 @@ function renderStageContent(
     case "team":
       return <TeamContent />;
     case "business":
-      return <BusinessContent analytics={analytics} />;
+      return (
+        <BusinessContent
+          analytics={analytics}
+          equipment={equipment ?? []}
+          equipmentLoading={equipmentLoading}
+        />
+      );
     default:
       return null;
   }
@@ -442,6 +462,8 @@ export function SportsDecisionStage({
   byMode,
   analytics,
   calendar,
+  equipment,
+  equipmentLoading,
   onStageChange,
 }: SportsDecisionStageProps) {
   return (
@@ -460,7 +482,7 @@ export function SportsDecisionStage({
         role="tabpanel"
         aria-label={`Vista: ${STAGE_ITEMS.find((s) => s.id === stageMode)?.label ?? stageMode}`}
       >
-        {renderStageContent(stageMode, analytics, calendar ?? [])}
+        {renderStageContent(stageMode, analytics, calendar ?? [], equipment, equipmentLoading)}
       </div>
     </div>
   );

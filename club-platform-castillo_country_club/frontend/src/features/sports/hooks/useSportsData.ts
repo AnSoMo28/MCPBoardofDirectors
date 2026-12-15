@@ -12,6 +12,7 @@ import type {
   SportsAnalytics_Contract,
   SportsHealthSummary_Contract,
   SportsCalendarItem_Contract,
+  GetEquipmentAvailability_Contract,
 } from "@/shared/mocks/contracts";
 import type { RAGContext } from "@/shared/lib/advisor-engine/types";
 
@@ -59,6 +60,15 @@ export function useSportsData(options: UseSportsDataOptions = {}) {
     { staleTime: 60_000, enabled },
   );
 
+  // G71·F1 — el inventario vivo: get_equipment_availability alimenta
+  // el EquipmentPanel del stage "business" (antes: equipment={[]}
+  // hardcodeado — el botón "Ver equipamiento" del hero apuntaba a un
+  // panel que jamás recibió datos).
+  const equipmentQuery = useMCPQuery<GetEquipmentAvailability_Contract>(
+    "sports_recreation", "get_equipment_availability", {},
+    { staleTime, enabled },
+  );
+
   const analytics: SportsAnalytics_Contract | null = useMemo(() => {
     if (!analyticsQuery.data?.analytics) return null;
     return normalizeEnums(
@@ -80,16 +90,20 @@ export function useSportsData(options: UseSportsDataOptions = {}) {
     ) as SportsCalendarItem_Contract[];
   }, [calendarQuery.data]);
 
+  const equipment = useMemo(() => {
+    return equipmentQuery.data?.equipment ?? [];
+  }, [equipmentQuery.data]);
+
   const insights = useSportsAdvisor(analytics, health, calendar ?? [], ragContext);
 
-  const queries = [analyticsQuery, healthQuery, calendarQuery];
+  const queries = [analyticsQuery, healthQuery, calendarQuery, equipmentQuery];
   const isLoading = queries.some((q) => q.isLoading);
   const isError = queries.some((q) => q.isError);
   const error = queries.find((q) => q.isError)?.error ?? null;
 
   return {
-    insights, analytics, health, calendar,
+    insights, analytics, health, calendar, equipment,
     isLoading, isError, error,
-    analyticsQuery, healthQuery, calendarQuery,
+    analyticsQuery, healthQuery, calendarQuery, equipmentQuery,
   };
 }

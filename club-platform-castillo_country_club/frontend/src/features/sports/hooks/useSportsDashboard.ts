@@ -174,12 +174,14 @@ export function useSportsDashboard() {
     analytics,
     health,
     calendar,
+    equipment,
     isLoading,
     isError,
     error,
     analyticsQuery,
     healthQuery,
     calendarQuery,
+    equipmentQuery,
   } = useSportsData();
 
   // Unwrap advisor result
@@ -367,6 +369,9 @@ export function useSportsDashboard() {
     analytics,
     health,
     calendar,
+    // G71·F1 — inventario vivo para el EquipmentPanel (stage business)
+    equipment,
+    equipmentQuery,
 
     // ── Insight layer ──
     insights,

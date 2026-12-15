@@ -452,25 +452,34 @@ export interface manage_referrals_Contract extends BaseToolResponse {
 
 /** wellness_report */
 export interface wellness_report_Contract extends BaseToolResponse {
-  period_start: string;
-  period_end: string;
-  total_activities: number;
-  total_minutes: number;
-  total_calories: number;
-  most_frequent_activity: string;
-  activity_breakdown: Array<{
-    activity: string;
-    count: number;
-    percentage: number;
-  }>;
-  goals_summary: {
-    active: number;
-    completed: number;
-    paused: number;
-    abandoned: number;
+  /** G71·F5 — el over del backend: el reporte viaja bajo data
+   * (agents/wellness.py: {status, message, data, period}). El
+   * dialecto del breakdown es el del backend: activity_type +
+   * total_minutes/total_calories (Pydantic WellnessReport). */
+  period?: string;
+  data: {
+    period_start: string;
+    period_end: string;
+    total_activities: number;
+    total_minutes: number;
+    total_calories: number;
+    most_frequent_activity: string;
+    activity_breakdown: Array<{
+      activity_type: string;
+      count: number;
+      total_minutes: number;
+      total_calories: number;
+      percentage: number;
+    }>;
+    goals_summary: {
+      active: number;
+      completed: number;
+      paused: number;
+      abandoned: number;
+    };
+    streak_days: number;
+    summary: string;
   };
-  streak_days: number;
-  summary: string;
 }
 
 // ═══════════════════════════════════════════════════════════

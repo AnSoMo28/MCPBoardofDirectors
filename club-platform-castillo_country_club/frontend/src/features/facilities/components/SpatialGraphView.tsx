@@ -91,6 +91,33 @@ function clamp(v: number, min: number, max: number) {
   return Math.max(min, Math.min(max, v));
 }
 
+/** G71·F3 — nombre del nodo en DOS líneas legibles: sin truncar a
+ * 12 chars ("Piscina Prin…"). Parte por el espacio más cercano al
+ * medio; si no hay espacio, devuelve el nombre tal cual. */
+function splitNameForNode(name: string): React.ReactNode {
+  if (!name.includes(" ") || name.length <= 14) return name;
+  const words = name.split(" ");
+  let bestSplit = 0;
+  let bestDelta = Infinity;
+  let firstLen = 0;
+  for (let i = 0; i < words.length - 1; i++) {
+    firstLen += words[i].length + (i > 0 ? 1 : 0);
+    const delta = Math.abs(firstLen - (name.length - firstLen - 1));
+    if (delta < bestDelta) {
+      bestDelta = delta;
+      bestSplit = i + 1;
+    }
+  }
+  const first = words.slice(0, bestSplit).join(" ");
+  const second = words.slice(bestSplit).join(" ");
+  return (
+    <>
+      <tspan x={0} dy="-0.2em">{first}</tspan>
+      <tspan x={0} dy="1.1em">{second}</tspan>
+    </>
+  );
+}
+
 interface NodePosition {
   x: number;
   y: number;
@@ -99,8 +126,67 @@ interface NodePosition {
 }
 
 // ═══════════════════════════════════════════════════════════════
-// FORCE-DIRECTED LAYOUT (unchanged)
+// FORCE-DIRECTED LAYOUT — G71·F3: CONSTELACIÓN DETERMINISTA
 // ═══════════════════════════════════════════════════════════════
+
+/** Hash FNV-1a de un string → semilla numérica estable. */
+function hashSeed(str: string): number {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < str.length; i++) {
+    h ^= str.charCodeAt(i);
+    h = Math.imul(h, 0x01000193);
+  }
+  return h >>> 0;
+}
+
+/** mulberry32 — PRNG pequeñito y determinista (misma semilla,
+ * misma secuencia). Reemplaza a Math.random() del layout: el
+ * mismo grafo dibuja SIEMPRE la misma constelación. */
+function mulberry32(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/** Componentes conexos por edges fuertes — para sembrar cada
+ * cluster como SU propia constelación compacta. */
+function connectedComponents(
+  nodeIds: string[],
+  edges: SpatialEdge[],
+  threshold: number,
+): string[][] {
+  const adjacency = new Map<string, Set<string>>();
+  nodeIds.forEach((id) => adjacency.set(id, new Set()));
+  edges.forEach((e) => {
+    if (e.correlation_score >= threshold) {
+      adjacency.get(e.from_id)?.add(e.to_id);
+      adjacency.get(e.to_id)?.add(e.from_id);
+    }
+  });
+  const visited = new Set<string>();
+  const components: string[][] = [];
+  nodeIds.forEach((id) => {
+    if (visited.has(id)) return;
+    const component: string[] = [];
+    const queue = [id];
+    while (queue.length > 0) {
+      const current = queue.shift()!;
+      if (visited.has(current)) continue;
+      visited.add(current);
+      component.push(current);
+      adjacency.get(current)?.forEach((next) => {
+        if (!visited.has(next)) queue.push(next);
+      });
+    }
+    components.push(component);
+  });
+  return components;
+}
 
 function computeLayout(
   nodes: SpatialNode[],
@@ -111,15 +197,49 @@ function computeLayout(
   const positions = new Map<string, NodePosition>();
   const cx = width / 2;
   const cy = height / 2;
-  const radius = Math.min(width, height) * 0.3;
 
-  nodes.forEach((node, i) => {
-    const angle = (2 * Math.PI * i) / Math.max(nodes.length, 1);
-    positions.set(node.facility_id, {
-      x: cx + radius * Math.cos(angle) + (Math.random() - 0.5) * 40,
-      y: cy + radius * Math.sin(angle) + (Math.random() - 0.5) * 40,
-      vx: 0,
-      vy: 0,
+  // G71·F3 — margin dinámico: el radio del nodo mayor + espacio para
+  // el label. Antes el clamp fijo 60 dejaba nodos grandes clipiados
+  // contra el borde (fac-008 r=68 nacía en top=-8).
+  const maxRadius = Math.max(
+    ...nodes.map((n) => computeNodeRadius(n, nodes)),
+    28,
+  );
+  const margin = maxRadius + 26;
+
+  // G71·F3 — siembra CONSTELACIÓN POR CLUSTER: cada componente
+  // conexo (edges fuertes, el mismo umbral que pinta los rect)
+  // nace compacto alrededor de un centro propio distribuido en
+  // anillo; los huérfanos en anillo exterior. El PRNG va sembrado
+  // por facility_id: determinista de punta a punta.
+  const rng = mulberry32(
+    nodes.reduce((acc, n) => (acc + hashSeed(n.facility_id)) >>> 0, 0x9e3779b9),
+  );
+  const components = connectedComponents(
+    nodes.map((n) => n.facility_id),
+    edges,
+    0.3,
+  );
+  const playableW = Math.max(width - margin * 2, 1);
+  const playableH = Math.max(height - margin * 2, 1);
+  const clusterRing = Math.min(playableW, playableH) * 0.28;
+
+  components.forEach((component, componentIndex) => {
+    const componentAngle =
+      (2 * Math.PI * componentIndex) / Math.max(components.length, 1) -
+      Math.PI / 2;
+    const clusterCx = cx + clusterRing * Math.cos(componentAngle);
+    const clusterCy = cy + clusterRing * Math.sin(componentAngle);
+
+    component.forEach((nodeId) => {
+      const memberAngle = rng() * Math.PI * 2;
+      const memberDist = 18 + rng() * Math.min(clusterRing * 0.55, 90);
+      positions.set(nodeId, {
+        x: clusterCx + memberDist * Math.cos(memberAngle),
+        y: clusterCy + memberDist * Math.sin(memberAngle),
+        vx: 0,
+        vy: 0,
+      });
     });
   });
 
@@ -167,8 +287,8 @@ function computeLayout(
       pos.vy *= DAMPING;
       pos.x += pos.vx;
       pos.y += pos.vy;
-      pos.x = Math.max(60, Math.min(width - 60, pos.x));
-      pos.y = Math.max(60, Math.min(height - 60, pos.y));
+      pos.x = Math.max(margin, Math.min(width - margin, pos.x));
+      pos.y = Math.max(margin, Math.min(height - margin, pos.y));
     }
   }
 
@@ -893,13 +1013,11 @@ export function SpatialGraphView({
 
                   {/* Name */}
                   <text className="glass-fac-graph__node-name" y={-4}>
-                    {node.facility_name.length > 14
-                      ? node.facility_name.slice(0, 12) + "…"
-                      : node.facility_name}
+                    {splitNameForNode(node.facility_name)}
                   </text>
 
                   {/* Occupancy */}
-                  <text className="glass-fac-graph__node-occupancy" y={10}>
+                  <text className="glass-fac-graph__node-occupancy" y={22}>
                     {occPct}%
                   </text>
 

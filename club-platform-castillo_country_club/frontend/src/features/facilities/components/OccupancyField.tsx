@@ -319,10 +319,15 @@ export function OccupancyField({
                   dimensionan contra este contenedor (width=height=--
                   core-size), no contra la columna flex de la isla que
                   incluye el nombre (más alta que ancha → elipses).
-                  Ahora border-radius:50% es un círculo perfecto. */}
+                  Ahora border-radius:50% es un círculo perfecto.
+                  G71·F4 — con px: React NO unita las custom
+                  properties (solo las estándar); sin la unidad el
+                  width:var() es inválido y TODO el círculo (aura,
+                  olas, core) colapsaba a 0×0 — "solo se ven los
+                  números". */}
               <div
                 className="glass-fac-field__island-circle"
-                style={{ "--core-size": island.size } as React.CSSProperties}
+                style={{ "--core-size": `${island.size}px` } as React.CSSProperties}
               >
                 {/* Glow (CSS-driven, not inline) */}
                 <div

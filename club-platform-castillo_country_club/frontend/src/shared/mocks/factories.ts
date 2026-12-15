@@ -557,31 +557,42 @@ export function createExecutiveAiAnalysis(): AiExecutiveReport {
 // ═══════════════════════════════════════════════════════════
 
 export function createWellnessReport(): wellness_report_Contract {
+  // G71·F5 — el over del BACKEND: {status, message, data:{...},
+  // period}. El hook lee report.data?.data y el mock devolvía el
+  // payload PLANO → "Sin datos de bienestar" SIEMPRE en dev (la
+  // 4ª capa del seam: el sobre, no el payload). El breakdown
+  // además habla el dialecto del backend (activity_type +
+  // total_minutes + total_calories) que es el que FamilyMap ya
+  // consume — antes el dialecto mock (activity/count/percentage)
+  // dejaba la barra en NaN.
   return {
     status: "success",
     message: "Participación en wellness creció 12% vs trimestre anterior. Gimnasio y natación lideran.",
-    period_start: "2025-01-01",
-    period_end: "2025-03-31",
-    total_activities: 18,
-    total_minutes: 1_260,
-    total_calories: 48_500,
-    most_frequent_activity: "Gimnasio",
-    activity_breakdown: [
-      { activity: "Gimnasio", count: 6, percentage: 33.3 },
-      { activity: "Natación", count: 4, percentage: 22.2 },
-      { activity: "Yoga", count: 3, percentage: 16.7 },
-      { activity: "Tenis", count: 2, percentage: 11.1 },
-      { activity: "Spa", count: 2, percentage: 11.1 },
-      { activity: "Clase grupal", count: 1, percentage: 5.6 },
-    ],
-    goals_summary: {
-      active: 3,
-      completed: 2,
-      paused: 1,
-      abandoned: 0,
+    period: "2025-01-01 a 2025-03-31",
+    data: {
+      period_start: "2025-01-01",
+      period_end: "2025-03-31",
+      total_activities: 18,
+      total_minutes: 1_260,
+      total_calories: 48_500,
+      most_frequent_activity: "gym",
+      activity_breakdown: [
+        { activity_type: "gym", count: 6, total_minutes: 420, total_calories: 16_200, percentage: 33.3 },
+        { activity_type: "swimming", count: 4, total_minutes: 240, total_calories: 10_800, percentage: 22.2 },
+        { activity_type: "yoga", count: 3, total_minutes: 180, total_calories: 5_400, percentage: 16.7 },
+        { activity_type: "tennis", count: 2, total_minutes: 210, total_calories: 9_800, percentage: 11.1 },
+        { activity_type: "spa", count: 2, total_minutes: 130, total_calories: 3_100, percentage: 11.1 },
+        { activity_type: "class", count: 1, total_minutes: 80, total_calories: 3_200, percentage: 5.6 },
+      ],
+      goals_summary: {
+        active: 3,
+        completed: 2,
+        paused: 1,
+        abandoned: 0,
+      },
+      streak_days: 14,
+      summary: "🏃 18 actividades, 1.260 minutos, 48.500 calorías quemadas. Actividad favorita: gym.",
     },
-    streak_days: 14,
-    summary: "Participación en wellness creció 12% vs trimestre anterior. Gimnasio y natación lideran.",
   };
 }
 

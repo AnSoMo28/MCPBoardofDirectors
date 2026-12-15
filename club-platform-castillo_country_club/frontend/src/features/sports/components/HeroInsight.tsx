@@ -25,6 +25,12 @@ import { Button } from "@/shared/components/ui/Button";
 export interface HeroInsightProps {
   insight: BaseInsight;
   ambientMode: SportsDashboardMode;
+  /** G71·F1 — el click que faltaba: el hero nacía sin onClick y el
+   * botón "Ver equipamiento" de la alerta crítica estaba muerto
+   * (clase 3 de ghost: la UI existe, el wire no). El dashboard
+   * cablea la ejecución (patrón finance G64: tool + stage). */
+  onAction?: (insight: BaseInsight) => void;
+  actionState?: "idle" | "loading" | "done" | "error";
 }
 
 // ═══════════════════════════════════════════════════════════
@@ -40,7 +46,12 @@ const SEVERITY_LABELS: Record<string, string> = {
 // §3 — COMPONENT
 // ═══════════════════════════════════════════════════════════
 
-export function HeroInsight({ insight, ambientMode }: HeroInsightProps) {
+export function HeroInsight({
+  insight,
+  ambientMode,
+  onAction,
+  actionState = "idle",
+}: HeroInsightProps) {
   return (
     <div
       className="spt-hero"
@@ -85,8 +96,15 @@ export function HeroInsight({ insight, ambientMode }: HeroInsightProps) {
             type="button"
             className="spt-hero__action"
             data-approval={insight.action.approval}
+            data-action-state={actionState}
+            disabled={actionState === "loading"}
+            onClick={() => onAction?.(insight)}
           >
-            {insight.action.label}
+            {actionState === "loading"
+              ? "Consultando…"
+              : actionState === "done"
+                ? "✓ Consultado"
+                : insight.action.label}
           </Button>
         </div>
       )}

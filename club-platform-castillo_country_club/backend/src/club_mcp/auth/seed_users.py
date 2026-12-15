@@ -15,7 +15,11 @@ def seed_demo_users() -> list[User]:
             email="carlos@castillo.cr",
             hashed_password=hash_password("admin123"),
             role=UserRole.SOCIO,
-            family_id="fam_001",
+            # G71·F5 — fam-001 (guión): el dialecto de TODA la casa
+            # (catálogo family_search, mock factories, member_360,
+            # seed wellness fam-001..008). Con fam_001 el login
+            # devolvía un ID que ninguna query de dominio encontraba.
+            family_id="fam-001",
         ),
         User(
             id="staff_001",
