@@ -296,6 +296,7 @@ function DayColumn({
   nowHour,
   prefersReduced,
   onSlotClick,
+  onOccupiedSlotClick,
   onReservationClick,
 }: {
   date: string;
@@ -304,6 +305,7 @@ function DayColumn({
   nowHour: number;
   prefersReduced: boolean;
   onSlotClick: (date: string, hour: number) => void;
+  onOccupiedSlotClick: (date: string) => void;
   onReservationClick: (id: string) => void;
 }) {
   const hourMap = useMemo(() => buildHourMap(reservations), [reservations]);
@@ -325,11 +327,20 @@ function DayColumn({
             data-occupied={!!reservation}
             data-current={isCurrentHour ? "true" : undefined}
             onClick={() => {
+              // G72·F1 — la celda de doble acción (retro 17):
+              // vacía → formulario de nueva reserva con la casilla
+              // preseleccionada; ocupada → agenda del día completa
+              // (el chip de la reserva sigue abriendo su detalle).
               if (!reservation) onSlotClick(date, hour);
+              else onOccupiedSlotClick(date);
             }}
-            role={!reservation ? "button" : undefined}
-            tabIndex={!reservation ? 0 : undefined}
-            aria-label={!reservation ? `Crear reserva ${date} ${formatHour(hour)}` : undefined}
+            role="button"
+            tabIndex={0}
+            aria-label={
+              !reservation
+                ? `Crear reserva ${date} ${formatHour(hour)}`
+                : `Ver agenda del día ${date} — reservas de ${formatHour(hour)}`
+            }
           >
             {isCurrentHour && <span className="fac-cal__slot-now-line" />}
             {isStart && reservation && (
@@ -354,6 +365,7 @@ function WeekView({
   prefersReduced,
   reservationsByDate,
   onSlotClick,
+  onOccupiedSlotClick,
   onReservationClick,
 }: {
   weekDates: string[];
@@ -362,6 +374,7 @@ function WeekView({
   prefersReduced: boolean;
   reservationsByDate: Map<string, FacilityReservation[]>;
   onSlotClick: (date: string, hour: number) => void;
+  onOccupiedSlotClick: (date: string) => void;
   onReservationClick: (id: string) => void;
 }) {
   return (
@@ -376,6 +389,7 @@ function WeekView({
           nowHour={nowHour}
           prefersReduced={prefersReduced}
           onSlotClick={onSlotClick}
+          onOccupiedSlotClick={onOccupiedSlotClick}
           onReservationClick={onReservationClick}
         />
       ))}
@@ -431,12 +445,14 @@ function DayView({
   reservations,
   nowHour,
   onSlotClick,
+  onOccupiedSlotClick,
   onReservationClick,
 }: {
   anchorDate: string;
   reservations: FacilityReservation[];
   nowHour: number;
   onSlotClick: (date: string, hour: number) => void;
+  onOccupiedSlotClick: (date: string) => void;
   onReservationClick: (id: string) => void;
 }) {
   const hourMap = useMemo(() => buildHourMap(reservations), [reservations]);
@@ -471,10 +487,12 @@ function DayView({
             data-occupied={!!reservation}
             data-current={isCurrentHour ? "true" : undefined}
             onClick={() => {
+              // G72·F1 — celda de doble acción también en vista día
               if (!reservation) onSlotClick(anchorDate, hour);
+              else onOccupiedSlotClick(anchorDate);
             }}
-            role={!reservation ? "button" : undefined}
-            tabIndex={!reservation ? 0 : undefined}
+            role="button"
+            tabIndex={0}
           >
             <div className="fac-cal__day-row-gutter">
               <span className="fac-cal__day-row-label">{formatHour(hour)}</span>
@@ -502,7 +520,13 @@ function DayView({
 export default function ReservationCalendar({
   ambientMode = "calm",
 }: ReservationCalendarProps) {
-  const { facilityId } = useParams<{ facilityId: string }>();
+  // G72·F1 — LA raíz del "no aparece el registro": la ruta es
+  // /admin/facilities/:id/reservations pero useParams leía
+  // {facilityId} (nombre que NO existe en la ruta) → undefined →
+  // la query nacía enabled:false → "Sin reservas" eterno aunque la
+  // reserva se hubiera creado con éxito (toast verde incluido).
+  const params = useParams<{ id: string }>();
+  const facilityId = params.id;
   const navigate = useNavigate();
   const prefersReduced = useReducedMotion();
   const queryClient = useQueryClient();
@@ -515,6 +539,12 @@ export default function ReservationCalendar({
   // mutation create_facility_reservation vive en SmartBooking.submit).
   const [bookingOpen, setBookingOpen] = useState(false);
   const [preset, setPreset] = useState<{ date?: string; hour?: number }>({});
+
+  // G72·F1 — agenda del día: al clickar una celda ocupada se abre el
+  // cuadro con TODAS las reservas de ese día + "Nueva reserva" arriba
+  // a la derecha (la doble acción de la celda que pedía la retro 17:
+  // vacía → formulario directo; ocupada → agenda del día).
+  const [agendaDate, setAgendaDate] = useState<string | null>(null);
 
   // Catálogo de instalaciones para el formulario (manage_facilities)
   const facilitiesQuery = useMCPQuery<{
@@ -534,9 +564,12 @@ export default function ReservationCalendar({
         message: resp?.message ?? "Reserva creada.",
       });
       setBookingOpen(false);
-      // refrescar el calendario: React Query invalida por key
+      // G72·F1 — refrescar el calendario: la queryKey REAL de
+      // useMCPQuery es [agent, tool, params] (sin prefijo "mcp").
+      // Antes se invalidaba una key inexistente → la reserva creada
+      // NO aparecía hasta recargar la página.
       void queryClient.invalidateQueries({
-        queryKey: ["mcp", "facility_management", "get_facility_reservations"],
+        queryKey: ["facility_management", "get_facility_reservations"],
       });
     },
     onError: (err: Error) => {
@@ -592,6 +625,11 @@ export default function ReservationCalendar({
     },
     [],
   );
+
+  // G72·F1 — la segunda acción de la celda: ocupada → agenda del día
+  const handleOccupiedSlotClick = useCallback((date: string) => {
+    setAgendaDate(date);
+  }, []);
 
   // G70·D1 — el formulario del spec entrega TODO el paquete: socio
   // (nombre + ID autocompletados), conteo de asistentes/socios/no-
@@ -714,6 +752,7 @@ export default function ReservationCalendar({
           </div>
         ) : viewMode === "week" ? (
           <WeekView
+            onOccupiedSlotClick={handleOccupiedSlotClick}
             weekDates={weekDates}
             today={today}
             nowHour={nowHour}
@@ -728,6 +767,7 @@ export default function ReservationCalendar({
             reservations={reservationsByDate.get(anchorDate) ?? []}
             nowHour={nowHour}
             onSlotClick={handleSlotClick}
+            onOccupiedSlotClick={handleOccupiedSlotClick}
             onReservationClick={handleReservationClick}
           />
         )}
@@ -775,6 +815,111 @@ export default function ReservationCalendar({
                 Casilla preseleccionada: {preset.date} — {preset.hour}:00 h
               </p>
             )}
+          </div>
+        </div>
+      )}
+
+      {/* G72·F1 — agenda del día: la segunda acción de la celda
+          ocupada. Lista TODAS las reservas del día con estado,
+          horario, familia e instalación; "Nueva reserva" vive arriba
+          a la derecha (retro 17: "un cuadro con todas las actividades
+          registradas y en ese mismo cuadro en la parte superior
+          derecha un botón que indique Nueva reserva"). */}
+      {agendaDate && (
+        <div
+          className="fac-cal__booking-overlay"
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Agenda del día ${agendaDate}`}
+        >
+          <div
+            className="fac-cal__booking-backdrop glass-modal-overlay"
+            onClick={() => setAgendaDate(null)}
+            aria-hidden="true"
+          />
+          <div className="fac-cal__booking-panel fac-cal__agenda">
+            <div className="fac-cal__booking-header">
+              <div>
+                <h3 className="fac-cal__booking-title">
+                  Agenda · {getFullDateLabel(agendaDate)}
+                </h3>
+                <p className="fac-cal__agenda-count">
+                  {(reservationsByDate.get(agendaDate) ?? []).length}{" "}
+                  reserva{(reservationsByDate.get(agendaDate) ?? []).length !== 1 ? "s" : ""}{" "}
+                  este día
+                </p>
+              </div>
+              <div className="fac-cal__agenda-actions">
+                <Button
+                  variant="unstyled"
+                  type="button"
+                  className="fac-cal__agenda-new-btn"
+                  onClick={() => {
+                    setPreset({ date: agendaDate });
+                    setAgendaDate(null);
+                    setBookingOpen(true);
+                  }}
+                >
+                  <Plus className="fac-cal__new-icon" />
+                  Nueva reserva
+                </Button>
+                <Button
+                  variant="unstyled"
+                  type="button"
+                  className="fac-cal__booking-close"
+                  onClick={() => setAgendaDate(null)}
+                  aria-label="Cerrar"
+                >
+                  ✕
+                </Button>
+              </div>
+            </div>
+            <ul className="fac-cal__agenda-list">
+              {(reservationsByDate.get(agendaDate) ?? [])
+                .slice()
+                .sort((a, b) => a.start_time.localeCompare(b.start_time))
+                .map((res) => {
+                  const cfg = RESERVATION_STATUS_DISPLAY[res.status];
+                  return (
+                    <li
+                      key={res.id}
+                      className="fac-cal__agenda-item"
+                      data-status={res.status}
+                      role="button"
+                      tabIndex={0}
+                      onClick={() => {
+                        setAgendaDate(null);
+                        handleReservationClick(res.id);
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") {
+                          setAgendaDate(null);
+                          handleReservationClick(res.id);
+                        }
+                      }}
+                    >
+                      <span className="fac-cal__agenda-time">
+                        {res.start_time} — {res.end_time}
+                      </span>
+                      <span className="fac-cal__agenda-body">
+                        <span className="fac-cal__agenda-name">
+                          {res.family_name}
+                        </span>
+                        <span className="fac-cal__agenda-meta">
+                          {res.facility_name}
+                          {res.purpose ? ` · ${res.purpose}` : ""}
+                          {res.guest_count > 0
+                            ? ` · ${res.guest_count} invitado${res.guest_count !== 1 ? "s" : ""}`
+                            : ""}
+                        </span>
+                      </span>
+                      <span className="fac-cal__agenda-status">
+                        {cfg?.label ?? res.status}
+                      </span>
+                    </li>
+                  );
+                })}
+            </ul>
           </div>
         </div>
       )}

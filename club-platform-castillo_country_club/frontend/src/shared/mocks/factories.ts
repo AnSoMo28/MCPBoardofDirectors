@@ -14107,13 +14107,18 @@ export function createMockGetFacilityReservations(
 ): GetFacilityReservations_Contract {
   // G62 — semilla + reservas creadas vía mock-store, filtradas por el
   // rango [date_from, date_to] que pide el calendario.
+  // G72·F1 — y por facility_id como el BACKEND (list_reservations:
+  // facility_id or None): antes el mock devolvía TODAS las reservas
+  // en la columna de una sola instalación.
   const from = params?.date_from as string | undefined;
   const to = params?.date_to as string | undefined;
+  const facilityId = params?.facility_id as string | undefined;
   const inRange = (d: string) =>
     (!from || d >= from) && (!to || d <= to);
+  const sameFacility = (f: string) => !facilityId || f === facilityId;
   const storeRes = mockStore.facilityReservations
     .list()
-    .filter((r) => inRange(r.date))
+    .filter((r) => inRange(r.date) && sameFacility(r.facility_id))
     .map((r) => ({
       id: r.id,
       facility_id: r.facility_id,
@@ -14126,7 +14131,7 @@ export function createMockGetFacilityReservations(
       purpose: r.purpose,
       status: r.status,
     })) as unknown as typeof MOCK_RESERVATIONS;
-  const combined = [...storeRes, ...MOCK_RESERVATIONS];
+  const combined = [...storeRes, ...MOCK_RESERVATIONS.filter((r) => sameFacility(r.facility_id))];
   return {
     status: "success",
     message: `📅 ${combined.length} reserva(s) encontrada(s).`,

@@ -709,7 +709,10 @@ export function FacilitiesDashboard(_props: FacilitiesDashboardProps) {
                 ),
 
                 pulse: (
-                  <div className="fac-dashboard__stage-inner">
+                  <div
+                    className="fac-dashboard__stage-inner"
+                    data-stage="pulse"
+                  >
                     <OccupancyField
                       predictions={dashboard.occupancyPredictions}
                       comfortScores={dashboard.comfortScores}
